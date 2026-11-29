@@ -3,21 +3,22 @@
 # PROJEK: PS2-RETRO-NOSTALGIA - PERSONA AI #5: FB PAGE STORIES 24-JAM BERMUZIK (X20)
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-01/X20_fb_retro_story_poster.py
 #
-# FUNGSI UTAMA:
+# FUNGSI UTAMA (MOD HIBRID 50% KAD GRAFIK MINIMALIS / 50% KAD FOTO + TEKS BERTINDIH):
 # 1. Jadual Dinamik 2-3 Hari Sekali (1-2 Story / 66 Jam, 9:35 AM - 10:35 PM MYT):
 #    Menyemak kuota gelongsor Upstash Redis (`fb_stories_dynamic_cycle` dalam
 #    ruang nama `ps2n_stories`) + kebarangkalian rawak setiap jam SEBELUM
 #    memuatkan model AI atau audio supaya masa runner GitHub Actions sifar pembaziran.
-# 2. Tema & Gaya Penceritaan Pelbagai (75% Gaya Hidup/Suasana/Debat + 25% Retro):
-#    Supaya pengikut tidak bosan dan menarik audiens baharu melalui 4 gaya kad
-#    visual menegak `1080x1920` (Pillow):
-#    - STYLE_MOOD_ATMOSPHERE: Kad suasana mengikut waktu MYT & cuaca harian.
-#    - STYLE_NOW_PLAYING_VIBE: Kad pemain muzik ("NOW PLAYING") + gelombang BPM.
-#    - STYLE_COMMUNITY_VERSUS: Kad debat santai "Pilih Mana Satu?" (Team A vs B).
-#    - STYLE_Y2K_CRT_CAPSULE: Kad kapsul digital retro/nostalgia era 2000-an.
+# 2. Enjin Visual Hibrid 1080x1920 (Pillow + Integrasi X18 Unsplash):
+#    - 50% Kad Foto Sebenar + Teks Bertindih (`STYLE_PHOTO_OVERLAY_STORY`):
+#      Menarik foto Unsplash mengikut mood/topik melalui X18, tapisan pantas OpenCV,
+#      potongan tengah 1080x1920, lapisan gelap lutsinar (Dark Gradient Overlay),
+#      kredit jurugambar rasmi, & kunci anti-ulangan 180 hari.
+#    - 50% Kad Teks & Grafik Minimalis (4 Gaya Sedia Ada):
+#      `STYLE_MOOD_ATMOSPHERE`, `STYLE_NOW_PLAYING_VIBE`, `STYLE_COMMUNITY_VERSUS`,
+#      dan `STYLE_Y2K_CRT_CAPSULE`.
 # 3. Video Story 15 Saat Bermuzik (`X15` Librosa + `MoviePy`):
 #    Menggabungkan kad visual `1080x1920` dengan klip muzik latar 15 saat dari
-#    `assets/music/` tanpa memerlukan modul OCR/Vision (sangat pantas ~2-3 minit).
+#    `assets/music/` tanpa memerlukan modul OCR/Vision berat.
 # 4. Penerbitan Rasmi Meta Graph API:
 #    - Laluan Utama: `/{page-id}/video_stories` (3 fasa: start -> upload -> finish).
 #    - Sandaran Automatik: `/{page-id}/photo_stories` jika video gagal.
@@ -27,7 +28,6 @@ import argparse
 import hashlib
 import hmac
 import importlib
-import inspect
 import json
 import os
 import random
@@ -35,13 +35,12 @@ import re
 import sqlite3
 import sys
 import textwrap
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
@@ -50,7 +49,7 @@ from rich.table import Table
 console = Console()
 
 # ------------------------------------------------------------------------------
-# PENYEDIAAN LALUAN, .ENV.LOCAL & IMPORT MODUL TERAS (X01, X03-X06, X15)
+# PENYEDIAAN LALUAN, .ENV.LOCAL & IMPORT MODUL TERAS (X01, X04-X06, X15, X18)
 # ------------------------------------------------------------------------------
 CURRENT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = CURRENT_DIR.parent
@@ -58,41 +57,27 @@ for p in [CURRENT_DIR, PROJECT_ROOT]:
     if p.exists() and str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-
-def _load_env_local_if_present() -> None:
-    env_file = PROJECT_ROOT / ".env.local"
-    if not env_file.exists():
-        return
-    try:
-        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, val = line.split("=", 1)
-            k_clean = key.strip()
-            v_clean = val.strip().strip('"').strip("'")
-            if k_clean and k_clean not in os.environ:
-                os.environ[k_clean] = v_clean
-    except Exception:
-        pass
-
-
-_load_env_local_if_present()
+_x18_mod: Any = importlib.import_module("X18_unsplash_curated_fetcher")
+getattr(_x18_mod, "_load_env_local_if_present")()
 
 cfg: Any = importlib.import_module("X01_config")
-_b2_mod: Any = importlib.import_module("X03_b2_proxy_client")
 _redis_mod: Any = importlib.import_module("X04_redis_sharded")
 _vector_mod: Any = importlib.import_module("X05_vector_sharded")
 _llm_mod: Any = importlib.import_module("X06_local_llm_engine")
 _x15_mod: Any = importlib.import_module("X15_reels_audio_beat_engine")
 
-b2_proxy: Any = getattr(_b2_mod, "b2_proxy")
 PS2RedisShardedManager: Any = getattr(_redis_mod, "PS2RedisShardedManager")
 PS2VectorShardedManager: Any = getattr(_vector_mod, "PS2VectorShardedManager")
 llm_engine: Any = getattr(_llm_mod, "llm_engine")
 clean_and_scrub_bm_story: Any = getattr(_llm_mod, "clean_and_scrub_bm_story")
 prepare_reels_music_track: Any = getattr(_x15_mod, "prepare_reels_music_track")
 mark_music_track_used: Any = getattr(_x15_mod, "mark_music_track_used")
+
+UNSPLASH_CURATED_CATEGORIES: Dict[str, Any] = getattr(_x18_mod, "UNSPLASH_CURATED_CATEGORIES")
+fetch_and_prepare_unsplash_photos: Any = getattr(_x18_mod, "fetch_and_prepare_unsplash_photos")
+download_and_prepare_reserve_photos: Any = getattr(_x18_mod, "download_and_prepare_reserve_photos")
+mark_rejected_face_photos_180d: Any = getattr(_x18_mod, "mark_rejected_face_photos_180d")
+mark_unsplash_photos_used_6_months: Any = getattr(_x18_mod, "mark_unsplash_photos_used_6_months")
 
 ImageClip: Any
 try:
@@ -131,59 +116,66 @@ STORY_EXACT_COOLDOWN_DAYS: int = 180
 
 # Had Saiz SQLite < 30 MB untuk GitHub
 SQLITE_MAX_SAFE_BYTES: int = 26 * 1024 * 1024
-SQLITE_MAX_ARCHIVE_SHARDS: int = 6
 
-# 4 Gaya Visual Kad Story (75% Gaya Hidup/Muzik/Debat Komuniti + 25% Retro)
-STORY_VISUAL_STYLES: List[str] = [
+# 4 Gaya Kad Teks & Grafik Minimalis (50%) + 1 Gaya Kad Foto Sebenar Bertindih (50%)
+MINIMALIST_STORY_STYLES: List[str] = [
     "STYLE_MOOD_ATMOSPHERE",
     "STYLE_NOW_PLAYING_VIBE",
     "STYLE_COMMUNITY_VERSUS",
     "STYLE_Y2K_CRT_CAPSULE",
 ]
+PHOTO_OVERLAY_STYLE: str = "STYLE_PHOTO_OVERLAY_STORY"
 
-# Bank Tema Luas Pelbagai Kategori (Bukan PS2/Konsol Semata-mata)
+# Bank Tema Luas Pelbagai Kategori + Padanan Kategori Unsplash (X18)
 DIVERSE_STORY_TOPICS: List[Dict[str, Any]] = [
     {
         "topic_id": "LIFE_KOPI_REHAT",
         "category": "GAYA_HIDUP_SANTAI",
         "prompt_angle": "Nikmat secawan kopi atau teh tarik panas waktu rehat di tengah kesibukan hari.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK"],
     },
     {
         "topic_id": "LIFE_HUJAN_TENANG",
         "category": "SUASANA_CUACA",
         "prompt_angle": "Suasana hujan renyai di Malaysia yang buat fikiran rasa tenang dan menggamit memori lama.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_RAINY_NIGHT_MOOD", "UNSPLASH_NATURE_SERENITY"],
     },
     {
         "topic_id": "LIFE_LEPAS_KERJA",
         "category": "TERAPI_MINDA",
         "prompt_angle": "Perasaan lega bila dapat balik rumah, tutup lampu utama, dan layan masa sendiri tanpa gangguan.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK", "UNSPLASH_CYBER_NEON_CITY"],
     },
     {
         "topic_id": "LIFE_MEMORI_SEKOLAH",
         "category": "KENANGAN_ZAMAN_DULU",
         "prompt_angle": "Mengimbau zaman balik sekolah dulu—singgah kedai runcit, lepak dengan kawan, dan hidup tanpa stres kerja.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_Y2K_CRT_CAPSULE"],
+        "unsplash_categories": ["UNSPLASH_NOSTALGIC_STREETS"],
     },
     {
         "topic_id": "MUSIC_THERAPY_CHILL",
         "category": "ALUNAN_MUZIK",
         "prompt_angle": "Kuasa muzik latar yang mampu menukar mood penat menjadi tenang dalam masa beberapa minit.",
         "preferred_styles": ["STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_VINYL_RETRO_AUDIO"],
     },
     {
         "topic_id": "WEEKEND_VIBE_MALAYSIA",
         "category": "HUJUNG_MINGGU",
         "prompt_angle": "Suasana hujung minggu di Malaysia—sama ada keluar jalan-jalan cari makan atau lepak santai di rumah.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_NATURE_SERENITY", "UNSPLASH_NOSTALGIC_STREETS"],
     },
     {
         "topic_id": "RETRO_NOSTALGIA_TOUCH",
         "category": "NOSTALGIA_RETRO",
         "prompt_angle": "Bunyi kipas konsol lama dan skrin TV klasik yang sentiasa ada tempat istimewa dalam memori geng era 2000-an.",
         "preferred_styles": ["STYLE_Y2K_CRT_CAPSULE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_RETRO_GAMING", "UNSPLASH_ARCADE_CRT", "UNSPLASH_DESK_SETUP_RGB"],
     },
 ]
 
@@ -328,7 +320,94 @@ def get_dynamic_myt_story_context() -> Dict[str, Any]:
 
 
 # ==============================================================================
-# 2. PENJANA TEKS STORY RINGKAS & PELBAGAI (75 - 165 AKSARA)
+# 2. PENARIK FOTO UNSPLASH PANTAS (UNTUK 50% KAD FOTO + TEKS BERTINDIH)
+# ==============================================================================
+def _detect_front_face_opencv(image_path: Path) -> bool:
+    """Semakan wajah hadapan pantas OpenCV Haar Cascade tanpa memuatkan model VLM."""
+    try:
+        cv2: Any = importlib.import_module("cv2")
+        cascade_dir = getattr(getattr(cv2, "data", None), "haarcascades", "")
+        if not cascade_dir:
+            return False
+        face_cascade = cv2.CascadeClassifier(f"{cascade_dir}haarcascade_frontalface_default.xml")
+        img = cv2.imread(str(image_path))
+        if img is None:
+            return False
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        faces = face_cascade.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=(48, 48))
+        return len(faces) > 0
+    except Exception:
+        return False
+
+
+def fetch_single_clean_story_photo(
+    topic_obj: Dict[str, Any],
+    work_dir: Path,
+    dry_run: bool = False,
+) -> Tuple[Optional[Dict[str, Any]], str, str]:
+    """
+    Menarik 1 keping gambar bersih daripada Unsplash (X18) yang sepadan dengan tema Story,
+    disemak menggunakan OpenCV Haar Cascade + penggantian automatik daripada reserve pool.
+    Memulangkan: (photo_dict_atau_None, unsplash_category, unsplash_query)
+    """
+    cat_choices: List[str] = list(topic_obj.get("unsplash_categories") or ["UNSPLASH_NATURE_SERENITY"])
+    chosen_cat = random.choice(cat_choices)
+    cat_info = UNSPLASH_CURATED_CATEGORIES.get(chosen_cat) or UNSPLASH_CURATED_CATEGORIES["UNSPLASH_NATURE_SERENITY"]
+    chosen_q = random.choice(cat_info["queries"])
+
+    try:
+        pkg = fetch_and_prepare_unsplash_photos(
+            work_dir=work_dir / "unsplash_bg",
+            desired_count=2,
+            custom_query=chosen_q,
+            force_gaming_promo=False,
+            use_ai_keywords=False,
+        )
+    except Exception as exc:
+        console.print(f"[yellow]⚠️ Gagal tarik foto Unsplash untuk Story ({exc}). Beralih ke kad grafik...[/yellow]")
+        return None, chosen_cat, chosen_q
+
+    candidates: List[Dict[str, Any]] = list(pkg.get("photos") or [])
+    reserve_pool: List[Dict[str, Any]] = list(pkg.get("reserve_candidates") or [])
+    seen_shas: Set[str] = set(str(s) for s in (pkg.get("seen_shas") or []) if s)
+    seen_ids: Set[str] = set(str(i) for i in (pkg.get("seen_ids") or []) if i)
+    rejected_ids: List[str] = []
+
+    # Utamakan gambar menegak (portrait/square) supaya ngam 1080x1920
+    candidates.sort(key=lambda x: 1 if int(x.get("height", 0)) >= int(x.get("width", 0)) else 0, reverse=True)
+
+    for _ in range(3):
+        for ph in candidates:
+            pid = str(ph.get("id", ""))
+            local_p = Path(ph["local_path"])
+            if not local_p.exists():
+                continue
+            if _detect_front_face_opencv(local_p):
+                if pid and pid not in rejected_ids:
+                    rejected_ids.append(pid)
+                continue
+
+            if rejected_ids and not dry_run:
+                mark_rejected_face_photos_180d(rejected_ids, post_uid="x20_story_face_reject")
+            return ph, chosen_cat, chosen_q
+
+        if not reserve_pool:
+            break
+        candidates, reserve_pool = download_and_prepare_reserve_photos(
+            reserve_candidates=reserve_pool,
+            work_dir=work_dir / "unsplash_bg",
+            needed_count=2,
+            seen_batch_sha256=seen_shas,
+            existing_ids=seen_ids,
+        )
+
+    if rejected_ids and not dry_run:
+        mark_rejected_face_photos_180d(rejected_ids, post_uid="x20_story_face_reject")
+    return None, chosen_cat, chosen_q
+
+
+# ==============================================================================
+# 3. PENJANA TEKS STORY RINGKAS & PELBAGAI (75 - 165 AKSARA)
 # ==============================================================================
 def _build_failsafe_story_line(
     self_ref: str,
@@ -338,36 +417,36 @@ def _build_failsafe_story_line(
 ) -> str:
     period_low = cal_ctx["period"].lower()
     tid = topic_obj["topic_id"]
-    song = music_info.get("title", "muzik santai")
+    song = str(music_info.get("title", "muzik santai"))
 
     fallbacks: Dict[str, List[str]] = {
         "LIFE_KOPI_REHAT": [
             f"Secawan kopi panas waktu {period_low} macam ni memang ngam untuk tenangkan kepala sekejap.",
-            f"Rehat lima minit layan kopi dulu geng, kerja banyak mana pun kesihatan minda tetap nombor satu.",
+            "Rehat lima minit layan kopi dulu geng, kerja banyak mana pun kesihatan minda tetap nombor satu.",
         ],
         "LIFE_HUJAN_TENANG": [
-            f"Cuaca redup macam ni memang buat fikiran melayang teringat kenangan lama yang tenang.",
+            "Cuaca redup macam ni memang buat fikiran melayang teringat kenangan lama yang tenang.",
             f"Bunyi hujan di luar dengan alunan {song} memang kombinasi paling damai {period_low} ni.",
         ],
         "LIFE_LEPAS_KERJA": [
-            f"Masa paling mahal adalah bila dapat duduk relaks tanpa fikir hal kerja langsung.",
-            f"Tarik nafas dalam-dalam geng, bagi ruang kat diri sendiri untuk rehat secukupnya.",
+            "Masa paling mahal adalah bila dapat duduk relaks tanpa fikir hal kerja langsung.",
+            "Tarik nafas dalam-dalam geng, bagi ruang kat diri sendiri untuk rehat secukupnya.",
         ],
         "LIFE_MEMORI_SEKOLAH": [
-            f"Zaman balik sekolah dulu tak ada duit banyak pun hati tetap rasa cukup dan gembira.",
-            f"Kadang-kadang rindu betul suasana santai tahun 2000-an masa semua benda rasa ringkas.",
+            "Zaman balik sekolah dulu tak ada duit banyak pun hati tetap rasa cukup dan gembira.",
+            "Kadang-kadang rindu betul suasana santai tahun 2000-an masa semua benda rasa ringkas.",
         ],
         "MUSIC_THERAPY_CHILL": [
             f"Layan rentak '{song}' kejap, biar alunan muzik ni sejukkan kepala yang tengah serabut.",
             f"Muzik yang kena dengan jiwa memang boleh ubah terus suasana {period_low} jadi lebih tenang.",
         ],
         "WEEKEND_VIBE_MALAYSIA": [
-            f"Hujung minggu ni korang plan keluar jalan-jalan ke lagi suka lepak santai kat rumah?",
-            f"Selamat bercuti dan berehat semua, semoga urusan korang minggu ni dipermudahkan.",
+            "Hujung minggu ni korang plan keluar jalan-jalan ke lagi suka lepak santai kat rumah?",
+            "Selamat bercuti dan berehat semua, semoga urusan korang minggu ni dipermudahkan.",
         ],
         "RETRO_NOSTALGIA_TOUCH": [
-            f"Bunyi kipas konsol lama pun dah cukup buat geng era 2000-an tersenyum sorang-sorang.",
-            f"Teknologi makin canggih, tapi jiwa hiburan klasik era dulu tetap tak terganti.",
+            "Bunyi kipas konsol lama pun dah cukup buat geng era 2000-an tersenyum sorang-sorang.",
+            "Teknologi makin canggih, tapi jiwa hiburan klasik era dulu tetap tak terganti.",
         ],
     }
     choices = fallbacks.get(tid, fallbacks["LIFE_LEPAS_KERJA"])
@@ -378,6 +457,7 @@ def generate_diverse_story_caption(
     visual_style: str,
     topic_obj: Dict[str, Any],
     versus_obj: Optional[Dict[str, str]],
+    bg_photo: Optional[Dict[str, Any]],
     music_info: Dict[str, Any],
     cal_ctx: Dict[str, Any],
     recent_stories: List[Dict[str, Any]],
@@ -399,6 +479,9 @@ def generate_diverse_story_caption(
     ]
     recent_openings = [o for o in recent_openings if o]
     avoid_line = f"Elakkan mulakan ayat dengan: {', '.join(recent_openings)}." if recent_openings else ""
+    photo_hint = ""
+    if bg_photo and bg_photo.get("description"):
+        photo_hint = f"\nSuasana gambar latar: {str(bg_photo['description'])[:120]}"
 
     system_prompt = (
         f"Kau ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang mengendalikan halaman "
@@ -414,7 +497,7 @@ def generate_diverse_story_caption(
 
     user_prompt = (
         f"Kategori: {topic_obj['category']}\n"
-        f"Idea utama: {topic_obj['prompt_angle']}\n"
+        f"Idea utama: {topic_obj['prompt_angle']}{photo_hint}\n"
         f"Muzik latar Story: '{music_info.get('title', 'Chill Track')}' ({music_info.get('bpm', 100)} BPM)\n\n"
         "Tulis 1 nota Story pendek yang santai (80 - 155 aksara, tanpa emoji):"
     )
@@ -470,7 +553,7 @@ def generate_diverse_story_caption(
 
 
 # ==============================================================================
-# 3. PENJANA KAD VISUAL MENEGAK 1080x1920 (PILLOW) & VIDEO 15 SAAT BERMUZIK
+# 4. PENJANA KAD VISUAL MENEGAK 1080x1920 (50% FOTO BERTINDIH / 50% GRAFIK)
 # ==============================================================================
 def _load_truetype_font(size: int, bold: bool = False) -> Any:
     candidates = (
@@ -495,7 +578,12 @@ def _load_truetype_font(size: int, bold: bool = False) -> Any:
     return ImageFont.load_default()
 
 
-def _create_vertical_gradient(width: int, height: int, top_rgb: Tuple[int, int, int], bot_rgb: Tuple[int, int, int]) -> Image.Image:
+def _create_vertical_gradient(
+    width: int,
+    height: int,
+    top_rgb: Tuple[int, int, int],
+    bot_rgb: Tuple[int, int, int],
+) -> Image.Image:
     base = Image.new("RGB", (width, height), top_rgb)
     draw = ImageDraw.Draw(base)
     for y in range(height):
@@ -505,6 +593,47 @@ def _create_vertical_gradient(width: int, height: int, top_rgb: Tuple[int, int, 
         b = int(top_rgb[2] + (bot_rgb[2] - top_rgb[2]) * ratio)
         draw.line([(0, y), (width, y)], fill=(r, g, b))
     return base
+
+
+def _prepare_photo_background_1080x1920(
+    photo_path: Path,
+    palette: Dict[str, Tuple[int, int, int]],
+) -> Image.Image:
+    """
+    Memotong gambar Unsplash ke 1080x1920 dan melapisinya dengan Dark Gradient Overlay
+    serta kad kaca lutsinar di tengah supaya teks nota di atas foto sentiasa tajam.
+    """
+    with Image.open(photo_path) as raw_im:
+        rgb_im = raw_im.convert("RGB")
+        fitted = ImageOps.fit(rgb_im, (STORY_WIDTH, STORY_HEIGHT), method=Image.Resampling.LANCZOS)
+
+    base_rgba = fitted.convert("RGBA")
+
+    # Lapisan 1: Dark Gradient Overlay keseluruhan skrin
+    tint_rgb = palette["card_bg"]
+    grad_overlay = Image.new("RGBA", (STORY_WIDTH, STORY_HEIGHT), (0, 0, 0, 0))
+    g_draw = ImageDraw.Draw(grad_overlay)
+    for y in range(STORY_HEIGHT):
+        # Lebih gelap di bahagian atas & bawah, lutsinar sederhana di tengah supaya foto jelas
+        norm = abs((y / max(1, STORY_HEIGHT - 1)) - 0.48) * 2.0
+        alpha = int(115 + (norm * 75))  # Julat alpha 115..190
+        g_draw.line([(0, y), (STORY_WIDTH, y)], fill=(tint_rgb[0], tint_rgb[1], tint_rgb[2], min(210, alpha)))
+
+    composited = Image.alpha_composite(base_rgba, grad_overlay)
+
+    # Lapisan 2: Panel Kaca Gelap Lutsinar untuk kawasan teks utama
+    glass_layer = Image.new("RGBA", (STORY_WIDTH, STORY_HEIGHT), (0, 0, 0, 0))
+    gl_draw = ImageDraw.Draw(glass_layer)
+    accent = palette["accent"]
+    gl_draw.rounded_rectangle(
+        [(90, 410), (990, 1410)],
+        radius=44,
+        fill=(10, 14, 24, 178),
+        outline=(accent[0], accent[1], accent[2], 230),
+        width=4,
+    )
+    composited = Image.alpha_composite(composited, glass_layer)
+    return composited.convert("RGB")
 
 
 def _draw_centered_wrapped_text(
@@ -518,7 +647,7 @@ def _draw_centered_wrapped_text(
     line_spacing: int = 16,
 ) -> int:
     lines = textwrap.wrap(text, width=wrap_chars)
-    curr_y = start_y
+    curr_y: int = int(start_y)
     for line in lines:
         bbox = draw.textbbox((0, 0), line, font=font)
         w = int(bbox[2] - bbox[0])
@@ -534,16 +663,25 @@ def render_story_card_image(
     story_text: str,
     topic_obj: Dict[str, Any],
     versus_obj: Optional[Dict[str, str]],
+    bg_photo: Optional[Dict[str, Any]],
     music_info: Dict[str, Any],
     cal_ctx: Dict[str, Any],
 ) -> Path:
-    """Melukis kad visual Story 1080x1920 mengikut 4 gaya berbeza tanpa memerlukan imej luar."""
+    """Melukis kad visual Story 1080x1920 (Foto Sebenar Bertindih atau 4 Gaya Grafik)."""
     output_png_path.parent.mkdir(parents=True, exist_ok=True)
     pal = cal_ctx["palette"]
     accent: Tuple[int, int, int] = pal["accent"]
     card_bg: Tuple[int, int, int] = pal["card_bg"]
 
-    if visual_style == "STYLE_Y2K_CRT_CAPSULE":
+    is_photo_mode = bool(
+        visual_style == PHOTO_OVERLAY_STYLE
+        and bg_photo is not None
+        and Path(bg_photo["local_path"]).exists()
+    )
+
+    if is_photo_mode and bg_photo is not None:
+        img = _prepare_photo_background_1080x1920(Path(bg_photo["local_path"]), pal)
+    elif visual_style == "STYLE_Y2K_CRT_CAPSULE":
         img = _create_vertical_gradient(STORY_WIDTH, STORY_HEIGHT, (10, 18, 48), (22, 46, 112))
     elif visual_style == "STYLE_NOW_PLAYING_VIBE":
         img = _create_vertical_gradient(STORY_WIDTH, STORY_HEIGHT, (18, 20, 36), (48, 34, 76))
@@ -552,12 +690,14 @@ def render_story_card_image(
 
     draw = ImageDraw.Draw(img)
 
-    # Kesan garisan halus retro pada latar belakang
-    for y in range(0, STORY_HEIGHT, 8):
-        draw.line([(0, y), (STORY_WIDTH, y)], fill=(12, 16, 28))
+    # Kesan garisan halus retro hanya untuk mod grafik bergradien (bukan foto sebenar)
+    if not is_photo_mode:
+        for y in range(0, STORY_HEIGHT, 8):
+            draw.line([(0, y), (STORY_WIDTH, y)], fill=(12, 16, 28))
 
     font_tag = _load_truetype_font(30, bold=True)
     font_header = _load_truetype_font(28, bold=False)
+    font_credit = _load_truetype_font(24, bold=False)
     font_main = _load_truetype_font(52, bold=True)
     font_sub = _load_truetype_font(34, bold=False)
     font_vs = _load_truetype_font(44, bold=True)
@@ -574,8 +714,54 @@ def render_story_card_image(
         fill=accent,
     )
 
-    # Kad Tengah Mengikut Gaya Visual
-    if visual_style == "STYLE_COMMUNITY_VERSUS" and versus_obj is not None:
+    if is_photo_mode and bg_photo is not None:
+        # Kad Foto Sebenar + Panel Kaca Lutsinar + Teks Bertindih
+        cat_label = topic_obj["category"].replace("_", " ")
+        _draw_centered_wrapped_text(
+            draw,
+            f"LENSA SANTAI  •  {cat_label}",
+            font_tag,
+            STORY_WIDTH // 2,
+            475,
+            wrap_chars=34,
+            fill=accent,
+        )
+        draw.line([(240, 545), (840, 545)], fill=accent, width=3)
+
+        _draw_centered_wrapped_text(
+            draw,
+            story_text,
+            font_main,
+            STORY_WIDTH // 2,
+            640,
+            wrap_chars=24,
+            fill=(255, 255, 255),
+            line_spacing=22,
+        )
+
+        song_note = f"Muzik Latar: {music_info.get('title', 'Chill Instrumental')}"
+        _draw_centered_wrapped_text(
+            draw,
+            song_note,
+            font_sub,
+            STORY_WIDTH // 2,
+            1295,
+            wrap_chars=36,
+            fill=accent,
+        )
+
+        photog = str(bg_photo.get("photographer_name") or "Unsplash Creator").strip()
+        _draw_centered_wrapped_text(
+            draw,
+            f"Foto: {photog} / Unsplash",
+            font_credit,
+            STORY_WIDTH // 2,
+            1485,
+            wrap_chars=44,
+            fill=(220, 230, 245),
+        )
+
+    elif visual_style == "STYLE_COMMUNITY_VERSUS" and versus_obj is not None:
         draw.rounded_rectangle([(90, 340), (990, 1460)], radius=44, fill=card_bg, outline=accent, width=4)
         _draw_centered_wrapped_text(
             draw,
@@ -597,7 +783,6 @@ def render_story_card_image(
             line_spacing=18,
         )
 
-        # Kotak Pilihan A
         draw.rounded_rectangle([(150, 760), (930, 940)], radius=32, fill=(36, 52, 92), outline=accent, width=3)
         _draw_centered_wrapped_text(
             draw,
@@ -611,7 +796,6 @@ def render_story_card_image(
 
         _draw_centered_wrapped_text(draw, "ATAU", font_tag, STORY_WIDTH // 2, 985, wrap_chars=12, fill=accent)
 
-        # Kotak Pilihan B
         draw.rounded_rectangle([(150, 1055), (930, 1235)], radius=32, fill=(58, 36, 86), outline=accent, width=3)
         _draw_centered_wrapped_text(
             draw,
@@ -645,7 +829,6 @@ def render_story_card_image(
             fill=accent,
         )
 
-        # Lukis bar gelombang spektrum audio berasaskan BPM lagu
         bpm_val = float(music_info.get("bpm") or 100.0)
         bar_count = 22
         bar_w = 18
@@ -685,7 +868,6 @@ def render_story_card_image(
         )
 
     else:
-        # STYLE_MOOD_ATMOSPHERE & STYLE_Y2K_CRT_CAPSULE
         draw.rounded_rectangle([(90, 360), (990, 1430)], radius=44, fill=card_bg, outline=accent, width=4)
         cat_label = topic_obj["category"].replace("_", " ")
         _draw_centered_wrapped_text(
@@ -698,7 +880,6 @@ def render_story_card_image(
             fill=accent,
         )
 
-        # Garis pemisah minimalist
         draw.line([(240, 505), (840, 505)], fill=accent, width=3)
 
         _draw_centered_wrapped_text(
@@ -792,7 +973,7 @@ def render_15s_music_story_video(
 
 
 # ==============================================================================
-# 4. PENERBIT RASMI FACEBOOK PAGE STORIES (VIDEO_STORIES -> FALLBACK PHOTO_STORIES)
+# 5. PENERBIT RASMI FACEBOOK PAGE STORIES (VIDEO_STORIES -> FALLBACK PHOTO_STORIES)
 # ==============================================================================
 class FacebookPageStoryPublisher:
     def __init__(self) -> None:
@@ -815,7 +996,6 @@ class FacebookPageStoryPublisher:
         return params
 
     def publish_story(self, video_path: Path, card_png_path: Path) -> Dict[str, str]:
-        # Laluan 1: Video Story 15 Saat Bermuzik (`/{page-id}/video_stories`)
         video_story_url = f"https://graph.facebook.com/{self.graph_ver}/{self.page_id}/video_stories"
         fallback_reason = ""
 
@@ -873,7 +1053,6 @@ class FacebookPageStoryPublisher:
             fallback_reason = str(exc)
             console.print(f"[yellow]⚠️ video_stories tidak berjaya ({fallback_reason}). Beralih ke photo_stories...[/yellow]")
 
-        # Laluan 2: Sandaran Photo Story (`/{page-id}/photos` -> `/{page-id}/photo_stories`)
         photos_url = f"https://graph.facebook.com/{self.graph_ver}/{self.page_id}/photos"
         photo_story_url = f"https://graph.facebook.com/{self.graph_ver}/{self.page_id}/photo_stories"
 
@@ -906,7 +1085,7 @@ class FacebookPageStoryPublisher:
 
 
 # ==============================================================================
-# 5. PENYELARAS REKOD SQLITE (< 30 MB) & PINTU KUOTA 2-3 HARI
+# 6. PENYELARAS REKOD SQLITE (< 30 MB) & PINTU KUOTA 2-3 HARI
 # ==============================================================================
 def _clean_sqlite_wal_files(db_path: Path) -> None:
     if not db_path.exists():
@@ -951,10 +1130,15 @@ class StoriesHistoryCoordinator:
                     story_hash TEXT NOT NULL,
                     music_filename TEXT NOT NULL,
                     music_bpm REAL DEFAULT 0.0,
+                    unsplash_photo_id TEXT DEFAULT '',
                     fb_post_id TEXT DEFAULT ''
                 )
                 """
             )
+            # Pastikan lajur unsplash_photo_id wujud jika DB dicipta sebelum naik taraf foto
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(fb_stories_history)").fetchall()]
+            if "unsplash_photo_id" not in cols:
+                conn.execute("ALTER TABLE fb_stories_history ADD COLUMN unsplash_photo_id TEXT DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_stories_epoch ON fb_stories_history(posted_epoch DESC)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_stories_hash ON fb_stories_history(story_hash)")
             conn.commit()
@@ -1015,8 +1199,17 @@ class StoriesHistoryCoordinator:
         records.sort(key=lambda x: int(x.get("posted_epoch", 0)), reverse=True)
         return records[:limit]
 
-    def save_record(self, record: Dict[str, Any], music_info: Dict[str, Any]) -> None:
+    def save_record(
+        self,
+        record: Dict[str, Any],
+        music_info: Dict[str, Any],
+        bg_photo: Optional[Dict[str, Any]] = None,
+        unsplash_cat: str = "",
+        unsplash_q: str = "",
+    ) -> None:
         post_uid = record["post_uid"]
+        photo_id_str = str(bg_photo.get("id", "")) if bg_photo else ""
+
         conn = sqlite3.connect(str(STORIES_HISTORY_DB_PATH))
         try:
             conn.execute(
@@ -1024,8 +1217,8 @@ class StoriesHistoryCoordinator:
                 INSERT OR REPLACE INTO fb_stories_history (
                     post_uid, posted_at_iso, posted_epoch, run_env, publish_mode,
                     visual_style, topic_category, topic_id, story_text, story_hash,
-                    music_filename, music_bpm, fb_post_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    music_filename, music_bpm, unsplash_photo_id, fb_post_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     post_uid,
@@ -1040,6 +1233,7 @@ class StoriesHistoryCoordinator:
                     record["story_hash"],
                     music_info["filename"],
                     float(music_info.get("bpm", 0.0)),
+                    photo_id_str,
                     record["fb_post_id"],
                 ),
             )
@@ -1050,6 +1244,14 @@ class StoriesHistoryCoordinator:
         self.enforce_sqlite_size_guard()
 
         mark_music_track_used(music_info=music_info, post_uid=post_uid)
+
+        if bg_photo is not None and unsplash_cat and unsplash_q:
+            mark_unsplash_photos_used_6_months(
+                photos=[bg_photo],
+                category=unsplash_cat,
+                query_str=unsplash_q,
+                post_uid=post_uid,
+            )
 
         dynamic_window = random.choice([60 * 3600, 66 * 3600, 72 * 3600])
         stories_redis.save_published_post(
@@ -1063,6 +1265,7 @@ class StoriesHistoryCoordinator:
                 "visual_style": record["visual_style"],
                 "topic_category": record["topic_category"],
                 "music_filename": music_info["filename"],
+                "unsplash_photo_id": photo_id_str,
             },
             dedup_fingerprint=f"story:quote:{record['story_hash']}",
             dedup_ttl_seconds=STORY_EXACT_COOLDOWN_DAYS * 86400,
@@ -1151,8 +1354,8 @@ def main() -> None:
         "--style",
         type=str,
         default="auto",
-        choices=["auto", "mood", "music", "versus", "retro"],
-        help="Gaya kad visual Story.",
+        choices=["auto", "photo", "mood", "music", "versus", "retro"],
+        help="Gaya kad visual Story (auto = 50% Foto Bertindih / 50% Grafik Minimalis).",
     )
     args = parser.parse_args()
 
@@ -1191,8 +1394,9 @@ def main() -> None:
             )
         )
 
-        # 1. Pilih Gaya Visual & Topik Pelbagai
+        # 1. Pilih Gaya Visual (50% Foto Bertindih vs 50% Grafik Minimalis 4 Gaya)
         style_map = {
+            "photo": PHOTO_OVERLAY_STYLE,
             "mood": "STYLE_MOOD_ATMOSPHERE",
             "music": "STYLE_NOW_PLAYING_VIBE",
             "versus": "STYLE_COMMUNITY_VERSUS",
@@ -1201,10 +1405,13 @@ def main() -> None:
         if args.style in style_map:
             chosen_style = style_map[args.style]
         else:
-            chosen_style = stories_redis.pick_least_used_item(
-                "story_visual_styles",
-                STORY_VISUAL_STYLES,
-            ) or random.choice(STORY_VISUAL_STYLES)
+            if random.random() < 0.50:
+                chosen_style = PHOTO_OVERLAY_STYLE
+            else:
+                chosen_style = stories_redis.pick_least_used_item(
+                    "story_visual_styles",
+                    MINIMALIST_STORY_STYLES,
+                ) or random.choice(MINIMALIST_STORY_STYLES)
 
         versus_obj: Optional[Dict[str, str]] = None
         if chosen_style == "STYLE_COMMUNITY_VERSUS":
@@ -1215,7 +1422,12 @@ def main() -> None:
                 "topic_id": versus_obj["vs_id"],
                 "category": "DEBAT_KOMUNITI",
                 "prompt_angle": versus_obj["question"],
+                "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK"],
             }
+        elif chosen_style == PHOTO_OVERLAY_STYLE:
+            t_ids = [t["topic_id"] for t in DIVERSE_STORY_TOPICS]
+            picked_tid = stories_redis.pick_least_used_item("story_topics", t_ids) or random.choice(t_ids)
+            topic_obj = next((t for t in DIVERSE_STORY_TOPICS if t["topic_id"] == picked_tid), DIVERSE_STORY_TOPICS[0])
         else:
             matching_topics = [
                 t for t in DIVERSE_STORY_TOPICS if chosen_style in t.get("preferred_styles", [])
@@ -1224,23 +1436,38 @@ def main() -> None:
             picked_tid = stories_redis.pick_least_used_item("story_topics", t_ids) or random.choice(t_ids)
             topic_obj = next((t for t in matching_topics if t["topic_id"] == picked_tid), matching_topics[0])
 
-        # 2. Pilih Muzik Latar 15 Saat daripada assets/music/ (X15)
-        with console.status("[bold cyan]1. Memilih lagu segar dari assets/music/ (15 saat)...[/bold cyan]"):
+        # 2. Jika mod Foto Bertindih terpilih, tarik 1 foto bersih Unsplash melalui X18
+        bg_photo: Optional[Dict[str, Any]] = None
+        unsplash_cat = ""
+        unsplash_q = ""
+        if chosen_style == PHOTO_OVERLAY_STYLE:
+            with console.status("[bold cyan]1a. Menarik foto latar Unsplash & semakan wajah OpenCV (X18)...[/bold cyan]"):
+                bg_photo, unsplash_cat, unsplash_q = fetch_single_clean_story_photo(
+                    topic_obj=topic_obj,
+                    work_dir=WORK_DIR,
+                    dry_run=bool(args.dry_run),
+                )
+            if bg_photo is None:
+                chosen_style = "STYLE_MOOD_ATMOSPHERE"
+
+        # 3. Pilih Muzik Latar 15 Saat daripada assets/music/ (X15)
+        with console.status("[bold cyan]1b. Memilih lagu segar dari assets/music/ (15 saat)...[/bold cyan]"):
             audio_clip, music_info = prepare_reels_music_track(target_duration_sec=int(STORY_DURATION_SEC))
 
-        # 3. Jana Nota Story Santai (75 - 165 Aksara)
+        # 4. Jana Nota Story Santai (75 - 165 Aksara)
         with console.status("[bold cyan]2. Menjana nota santai Story 24-jam...[/bold cyan]"):
             story_text, story_hash, gen_meta = generate_diverse_story_caption(
                 visual_style=chosen_style,
                 topic_obj=topic_obj,
                 versus_obj=versus_obj,
+                bg_photo=bg_photo,
                 music_info=music_info,
                 cal_ctx=cal_ctx,
                 recent_stories=recent_stories,
             )
         llm_engine.unload()
 
-        # 4. Lukis Kad Visual 1080x1920 & Cantum Video 15 Saat Bermuzik
+        # 5. Lukis Kad Visual 1080x1920 & Cantum Video 15 Saat Bermuzik
         card_png = WORK_DIR / f"story_card_{cal_ctx['now_epoch']}.png"
         out_mp4 = WORK_DIR / f"story_video_{cal_ctx['now_epoch']}.mp4"
         with console.status("[bold cyan]3. Melukis kad visual 1080x1920 & mencantum video muzik 15s...[/bold cyan]"):
@@ -1250,6 +1477,7 @@ def main() -> None:
                 story_text=story_text,
                 topic_obj=topic_obj,
                 versus_obj=versus_obj,
+                bg_photo=bg_photo,
                 music_info=music_info,
                 cal_ctx=cal_ctx,
             )
@@ -1260,16 +1488,22 @@ def main() -> None:
                 duration_sec=STORY_DURATION_SEC,
             )
 
+        photo_detail = (
+            f"{bg_photo['id']} ({bg_photo['photographer_name']} | '{unsplash_q}')"
+            if bg_photo
+            else "Mod Grafik Minimalis (Tanpa Foto)"
+        )
         summary_tbl = Table(title="Ringkasan Produksi FB Story 24-Jam (X20)", box=box.ROUNDED, header_style="bold yellow")
         summary_tbl.add_column("Komponen", style="bold white")
         summary_tbl.add_column("Butiran", style="cyan")
         summary_tbl.add_row("Gaya Visual", chosen_style)
+        summary_tbl.add_row("Foto Latar", photo_detail)
         summary_tbl.add_row("Kategori & Topik", f"{topic_obj['category']} ({topic_obj['topic_id']})")
         summary_tbl.add_row("Muzik Latar (15s)", f"{music_info['title']} ({music_info['bpm']} BPM)")
         summary_tbl.add_row("Teks Kad Story", f"{story_text} ({len(story_text)} aksara)")
         console.print(summary_tbl)
 
-        # 5. Terbitkan ke Facebook Page Stories (video_stories -> fallback photo_stories)
+        # 6. Terbitkan ke Facebook Page Stories (video_stories -> fallback photo_stories)
         fb_res = {"publish_mode": "DRY_RUN", "fb_post_id": "DRY_RUN", "fallback_reason": ""}
         if not args.dry_run:
             with console.status("[bold cyan]4. Menerbitkan ke Facebook Page Stories (24 Jam)...[/bold cyan]"):
@@ -1289,6 +1523,8 @@ def main() -> None:
             "run_env": run_env,
             "publish_mode": fb_res["publish_mode"],
             "visual_style": chosen_style,
+            "unsplash_photo_id": str(bg_photo["id"]) if bg_photo else "",
+            "photographer": str(bg_photo["photographer_name"]) if bg_photo else "",
             "topic_category": topic_obj["category"],
             "topic_id": topic_obj["topic_id"],
             "game_title": f"Story 24h ({topic_obj['category']})",
@@ -1304,7 +1540,13 @@ def main() -> None:
         }
 
         if not args.dry_run:
-            coordinator.save_record(record=final_record, music_info=music_info)
+            coordinator.save_record(
+                record=final_record,
+                music_info=music_info,
+                bg_photo=bg_photo,
+                unsplash_cat=unsplash_cat,
+                unsplash_q=unsplash_q,
+            )
             console.print("[bold green]✅ Rekod Story disimpan ke SQLite (<30MB), Redis 180-hari & Vector.[/bold green]")
 
         LAST_OUTPUT_JSON.write_text(json.dumps(final_record, indent=2, ensure_ascii=False), encoding="utf-8")

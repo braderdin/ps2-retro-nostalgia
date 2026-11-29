@@ -18,12 +18,13 @@ on:
         default: "true"
         type: boolean
       style:
-        description: "Gaya Kad Visual Story (auto / mood / music / versus / retro)"
+        description: "Gaya Kad Visual Story (auto / photo / mood / music / versus / retro)"
         required: false
         default: "auto"
         type: choice
         options:
           - "auto"
+          - "photo"
           - "mood"
           - "music"
           - "versus"
@@ -35,7 +36,7 @@ permissions:
 jobs:
   fb-page-story-post:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
 
     steps:
       - name: 1. Nyahsekat DNS Runner (Guna Cloudflare 1.1.1.1 & Google 8.8.8.8)
@@ -98,6 +99,9 @@ jobs:
           PS2N_FB_GRAPH_VERSION: ${{ secrets.PS2N_FB_GRAPH_VERSION }}
           CF_WORKER_B2_PROXY_STORAGE: ${{ secrets.CF_WORKER_B2_PROXY_STORAGE }}
           PS2N_PROXY_SECRET: ${{ secrets.PS2N_PROXY_SECRET }}
+          PS2N_UNSPLASH_APPLICATION_ID: ${{ secrets.PS2N_UNSPLASH_APPLICATION_ID }}
+          PS2N_UNSPLASH_ACCESS_KEY: ${{ secrets.PS2N_UNSPLASH_ACCESS_KEY }}
+          PS2N_UNSPLASH_SECRET_KEY: ${{ secrets.PS2N_UNSPLASH_SECRET_KEY }}
         run: |
           EXTRA_ARGS=""
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
@@ -118,6 +122,9 @@ jobs:
           PS2N_FB_PAGE_TOKEN: ${{ secrets.PS2N_FB_PAGE_TOKEN }}
           PS2N_FB_APP_SECRET: ${{ secrets.PS2N_FB_APP_SECRET }}
           PS2N_PROXY_SECRET: ${{ secrets.PS2N_PROXY_SECRET }}
+          PS2N_UNSPLASH_APPLICATION_ID: ${{ secrets.PS2N_UNSPLASH_APPLICATION_ID }}
+          PS2N_UNSPLASH_ACCESS_KEY: ${{ secrets.PS2N_UNSPLASH_ACCESS_KEY }}
+          PS2N_UNSPLASH_SECRET_KEY: ${{ secrets.PS2N_UNSPLASH_SECRET_KEY }}
         run: |
           POST_STATUS=""
           if [ -f "temp/x20_last_story_post.json" ]; then
