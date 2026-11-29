@@ -33,6 +33,7 @@ import os
 import random
 import re
 import sqlite3
+import subprocess
 import sys
 import textwrap
 from datetime import datetime, timedelta, timezone
@@ -79,13 +80,6 @@ download_and_prepare_reserve_photos: Any = getattr(_x18_mod, "download_and_prepa
 mark_rejected_face_photos_180d: Any = getattr(_x18_mod, "mark_rejected_face_photos_180d")
 mark_unsplash_photos_used_6_months: Any = getattr(_x18_mod, "mark_unsplash_photos_used_6_months")
 
-ImageClip: Any
-try:
-    _mpy: Any = importlib.import_module("moviepy")
-    ImageClip = getattr(_mpy, "ImageClip")
-except Exception:
-    _mpy_ed: Any = importlib.import_module("moviepy.editor")
-    ImageClip = getattr(_mpy_ed, "ImageClip")
 
 # Ruang nama khusus Facebook Stories pada Upstash Redis & Upstash Vector
 stories_redis = PS2RedisShardedManager(namespace="ps2n_stories")
@@ -924,52 +918,72 @@ def render_15s_music_story_video(
     audio_clip: Optional[Any],
     output_mp4_path: Path,
     duration_sec: float = STORY_DURATION_SEC,
+    music_info: Optional[Dict[str, Any]] = None,
 ) -> Path:
-    """Menggabungkan kad PNG 1080x1920 dengan audio muzik 15 saat menjadi MP4 menegak."""
+    """Menggabungkan kad PNG 1080x1920 dengan audio muzik 15 saat terus melalui FFmpeg."""
     output_mp4_path.parent.mkdir(parents=True, exist_ok=True)
-    img_clip: Any = None
-    final_clip: Any = None
+    if audio_clip is not None:
+        try:
+            audio_clip.close()
+        except Exception:
+            pass
 
-    try:
-        raw_img_clip = ImageClip(str(card_png_path))
-        dur_fn = getattr(raw_img_clip, "with_duration", None) or getattr(raw_img_clip, "set_duration")
-        img_clip = dur_fn(duration_sec)
-        final_clip = img_clip
+    m_info = music_info or {}
+    raw_path = str(m_info.get("filepath") or m_info.get("path") or "").strip()
+    fname = str(m_info.get("filename") or "").strip()
+    audio_path = Path(raw_path) if raw_path else (PROJECT_ROOT / "assets" / "music" / fname)
+    start_sec = max(0.0, float(m_info.get("start_sec") or m_info.get("clip_start_sec") or 0.0))
 
-        if audio_clip is not None:
-            a_dur = float(audio_clip.duration or duration_sec)
-            use_dur = min(a_dur, duration_sec)
-            a_sub_fn = getattr(audio_clip, "subclipped", None) or getattr(audio_clip, "subclip")
-            trimmed_audio = a_sub_fn(0, use_dur)
-            aud_fn = getattr(img_clip, "with_audio", None) or getattr(img_clip, "set_audio")
-            final_clip = aud_fn(trimmed_audio)
+    if audio_path.exists() and audio_path.is_file():
+        for offset in ([start_sec, 0.0] if start_sec > 0 else [0.0]):
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-loop", "1",
+                "-framerate", "24",
+                "-i", str(card_png_path),
+                "-ss", f"{offset:.2f}",
+                "-t", f"{duration_sec:.2f}",
+                "-i", str(audio_path),
+                "-t", f"{duration_sec:.2f}",
+                "-c:v", "libx264",
+                "-tune", "stillimage",
+                "-pix_fmt", "yuv420p",
+                "-r", "24",
+                "-c:a", "aac",
+                "-b:a", "192k",
+                "-ar", "44100",
+                "-ac", "2",
+                "-movflags", "+faststart",
+                str(output_mp4_path),
+            ]
+            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if res.returncode == 0 and output_mp4_path.exists() and output_mp4_path.stat().st_size > 10_000:
+                return output_mp4_path
 
-        final_clip.write_videofile(
-            str(output_mp4_path),
-            fps=24,
-            codec="libx264",
-            audio_codec="aac",
-            preset="fast",
-            threads=4,
-            logger=None,
-        )
-        return output_mp4_path
-    finally:
-        if final_clip is not None and final_clip is not img_clip:
-            try:
-                final_clip.close()
-            except Exception:
-                pass
-        if img_clip is not None:
-            try:
-                img_clip.close()
-            except Exception:
-                pass
-        if audio_clip is not None:
-            try:
-                audio_clip.close()
-            except Exception:
-                pass
+    # Sandaran audio senyap stereo jika fail lagu tiada
+    silent_cmd = [
+        "ffmpeg",
+        "-y",
+        "-loop", "1",
+        "-framerate", "24",
+        "-i", str(card_png_path),
+        "-f", "lavfi",
+        "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+        "-t", f"{duration_sec:.2f}",
+        "-c:v", "libx264",
+        "-tune", "stillimage",
+        "-pix_fmt", "yuv420p",
+        "-r", "24",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-movflags", "+faststart",
+        str(output_mp4_path),
+    ]
+    res_silent = subprocess.run(silent_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if res_silent.returncode != 0 or not output_mp4_path.exists():
+        raise RuntimeError(f"FFmpeg gagal menjana video Story: {res_silent.stderr[-250:]}")
+    return output_mp4_path
 
 
 # ==============================================================================
@@ -1486,6 +1500,7 @@ def main() -> None:
                 audio_clip=audio_clip,
                 output_mp4_path=out_mp4,
                 duration_sec=STORY_DURATION_SEC,
+                music_info=music_info,
             )
 
         photo_detail = (
