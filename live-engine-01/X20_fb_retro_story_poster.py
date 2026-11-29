@@ -33,6 +33,7 @@ import os
 import random
 import re
 import sqlite3
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -913,6 +914,21 @@ def render_story_card_image(
     return output_png_path
 
 
+def _resolve_ffmpeg_binary() -> str:
+    """Mendapatkan laluan binari FFmpeg selamat untuk GitHub Actions & WSL."""
+    try:
+        iio_ffmpeg = importlib.import_module("imageio_ffmpeg")
+        exe = str(iio_ffmpeg.get_ffmpeg_exe()).strip()
+        if exe and Path(exe).exists():
+            return exe
+    except Exception:
+        pass
+    sys_exe = shutil.which("ffmpeg")
+    if sys_exe:
+        return sys_exe
+    raise FileNotFoundError("Binari FFmpeg tidak ditemui melalui imageio_ffmpeg atau PATH sistem.")
+
+
 def render_15s_music_story_video(
     card_png_path: Path,
     audio_clip: Optional[Any],
@@ -920,7 +936,7 @@ def render_15s_music_story_video(
     duration_sec: float = STORY_DURATION_SEC,
     music_info: Optional[Dict[str, Any]] = None,
 ) -> Path:
-    """Menggabungkan kad PNG 1080x1920 dengan audio muzik 15 saat terus melalui FFmpeg."""
+    """Menggabungkan kad PNG 1080x1920 dengan audio muzik 15 saat menggunakan imageio_ffmpeg."""
     output_mp4_path.parent.mkdir(parents=True, exist_ok=True)
     if audio_clip is not None:
         try:
@@ -928,16 +944,22 @@ def render_15s_music_story_video(
         except Exception:
             pass
 
+    ffmpeg_exe = _resolve_ffmpeg_binary()
     m_info = music_info or {}
-    raw_path = str(m_info.get("filepath") or m_info.get("path") or "").strip()
+    raw_path = str(
+        m_info.get("file_path")
+        or m_info.get("filepath")
+        or m_info.get("path")
+        or ""
+    ).strip()
     fname = str(m_info.get("filename") or "").strip()
     audio_path = Path(raw_path) if raw_path else (PROJECT_ROOT / "assets" / "music" / fname)
-    start_sec = max(0.0, float(m_info.get("start_sec") or m_info.get("clip_start_sec") or 0.0))
+    start_sec = max(0.0, float(m_info.get("clip_start_sec") or m_info.get("start_sec") or 0.0))
 
     if audio_path.exists() and audio_path.is_file():
         for offset in ([start_sec, 0.0] if start_sec > 0 else [0.0]):
             cmd = [
-                "ffmpeg",
+                ffmpeg_exe,
                 "-y",
                 "-loop", "1",
                 "-framerate", "24",
@@ -961,9 +983,9 @@ def render_15s_music_story_video(
             if res.returncode == 0 and output_mp4_path.exists() and output_mp4_path.stat().st_size > 10_000:
                 return output_mp4_path
 
-    # Sandaran audio senyap stereo jika fail lagu tiada
+    # Sandaran audio senyap stereo jika fail lagu tidak dijumpai
     silent_cmd = [
-        "ffmpeg",
+        ffmpeg_exe,
         "-y",
         "-loop", "1",
         "-framerate", "24",
@@ -984,7 +1006,6 @@ def render_15s_music_story_video(
     if res_silent.returncode != 0 or not output_mp4_path.exists():
         raise RuntimeError(f"FFmpeg gagal menjana video Story: {res_silent.stderr[-250:]}")
     return output_mp4_path
-
 
 # ==============================================================================
 # 5. PENERBIT RASMI FACEBOOK PAGE STORIES (VIDEO_STORIES -> FALLBACK PHOTO_STORIES)
