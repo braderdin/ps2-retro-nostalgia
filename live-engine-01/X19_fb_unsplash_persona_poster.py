@@ -3,26 +3,24 @@
 # PROJEK: PS2-RETRO-NOSTALGIA - PERSONA AI #4: UNSPLASH GALLERY STORYTELLER (X19)
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-01/X19_fb_unsplash_persona_poster.py
 #
-# FUNGSI UTAMA:
-# 1. Jadual Dinamik 2-3 Hari Sekali (1-2 Hantaran / 60-72 Jam, 8:25 AM - 11:25 PM MYT):
+# FUNGSI UTAMA (EDISI TUNING BAHASA SANTAI + OCR STATELESS 1-GAMBAR/SESI):
+# 1. Jadual Dinamik 2-3 Hari Sekali (1-2 Hantaran / 66 Jam, 8:25 AM - 11:25 PM MYT):
 #    Menyemak kuota gelongsor Upstash Redis (`fb_unsplash_dynamic_cycle` dalam
 #    ruang nama `ps2n_unsplash`) + kebarangkalian rawak setiap jam SEBELUM
 #    memuatkan model AI supaya masa runner GitHub Actions sifar pembaziran.
 # 2. Penarikan & Penggantian Pintar Gambar Unsplash (X18 + X07):
 #    - Tarik maksimum 30 gambar dalam 1 panggilan API (`per_page=30`), pilih
 #      secara dinamik 2 hingga 4 gambar terbaik, dan simpan `reserve_candidates`.
-#    - Jalankan OCR stateless (`384px`, `<= 20 KB`, 2 gambar/panggilan) ke
-#      `temp/x19_ocr_sessions.json` & `temp/x19_unsplash_ocr_state.db`.
+#    - Jalankan OCR stateless 1 gambar per panggilan (`OCR_BATCH_SIZE=1`, `384px`,
+#      `<= 20 KB`) ke `temp/x19_ocr_sessions.json` & `temp/x19_unsplash_ocr_state.db`
+#      supaya context window VLM sentiasa ringan dan tepat.
 #    - Jika ada gambar dikesan berwajah hadapan/crowd, kunci 180 hari di Redis
 #      (`unsplash:face_reject:<id>`) dan gantikan terus daripada `reserve_candidates`.
-# 3. Penceritaan Hidup Berbilang Gambar (2-4 Gambar) + Anti-Priming + Failsafe:
-#    - 7 watak harian berbeza (Isnin-Ahad) + 5 slot masa MYT + kalendar Malaysia.
-#    - Menyusun alur cerita mengikut urutan gambar (Gambar 1 -> Gambar 2..4),
-#      menyekat pembuka ayat lama, serta menyertakan atribusi rasmi Unsplash.
-# 4. Album Multi-Photo Facebook (Tanpa Muzik Luaran) + Komen Hibrid 70% / 30%:
-#    - 70% Komen interaksi santai (20 variasi) untuk menarik follower baharu.
-#    - 30% Komen produk Shopee bersasar dengan 18 templat berbeza.
-# 5. Rekod SQLite Tempatan (< 30 MB), Arkib Backblaze B2 (X03), & Laporan X12.
+# 3. Penceritaan Santai Berbilang Gambar (240 - 550 Aksara, max_tokens=550):
+#    - Arahan ringkas & bebas (tanpa tekanan syarat kalendar berlapis) supaya
+#      model Qwen3.5-4B menulis ayat teratur seperti manusia sebenar.
+#    - Menyertakan atribusi rasmi jurugambar Unsplash & hashtag dinamik.
+# 4. Album Multi-Photo Facebook + Komen Hibrid 70% Interaksi / 30% Shopee (18 Templat).
 # ==============================================================================
 
 import argparse
@@ -100,23 +98,21 @@ LAST_OUTPUT_JSON: Path = TEMP_DIR / "x19_last_unsplash_post.json"
 OCR_LEDGER_JSON: Path = TEMP_DIR / "x19_ocr_sessions.json"
 OCR_LEDGER_DB: Path = TEMP_DIR / "x19_unsplash_ocr_state.db"
 
-# Kawalan Kuota Dinamik: 1-2 Hantaran Setiap 2-3 Hari (60 - 72 Jam)
+# Kawalan Kuota Dinamik: 1-2 Hantaran Setiap 2-3 Hari (66 Jam)
 UNSPLASH_QUOTA_KEY: str = "fb_unsplash_dynamic_cycle"
-UNSPLASH_MIN_WINDOW_SEC: int = 60 * 3600   # 2.5 Hari
-UNSPLASH_MAX_WINDOW_SEC: int = 72 * 3600   # 3.0 Hari
 
-# Kawalan Gambar & OCR Stateless
+# Kawalan Gambar & OCR Stateless (1 Gambar = 1 Panggilan Segar Tanpa Sejarah Chat)
 MIN_CLEAN_PHOTOS_TARGET: int = 2
 MAX_FACE_REPLACEMENT_ROUNDS: int = 2
-OCR_BATCH_SIZE: int = 2
-OCR_MAX_TOKENS: int = 1280
+OCR_BATCH_SIZE: int = 1
+OCR_MAX_TOKENS: int = 768
 UNSPLASH_VISION_MAX_DIM: int = int(os.getenv("PS2N_UNSPLASH_VISION_MAX_DIM", "384"))
 UNSPLASH_VISION_TARGET_BYTES: int = int(os.getenv("PS2N_UNSPLASH_VISION_TARGET_BYTES", str(20 * 1024)))
 
-# Kawalan Teks & Anti-Ulangan
-CAPTION_MIN_CHARS: int = 360
-CAPTION_MAX_CHARS: int = 600
-CAPTION_SOFT_TRIM: int = 580
+# Kawalan Teks & Anti-Ulangan (Julat Bebas 240 - 550 Aksara)
+CAPTION_MIN_CHARS: int = 240
+CAPTION_MAX_CHARS: int = 550
+CAPTION_SOFT_TRIM: int = 540
 STORY_EXACT_COOLDOWN_DAYS: int = 180
 STORY_SEMANTIC_EXACT_DAYS: int = 60
 STORY_SEMANTIC_SIMILAR_DAYS: int = 5
@@ -141,109 +137,49 @@ CROWD_AND_FRONT_FACE_HINTS: Set[str] = {
     "kumpulan orang",
 }
 
-# Sudut Pembuka Dinamik (Anti-Priming)
-DYNAMIC_HOOK_ANGLES: List[Dict[str, str]] = [
-    {
-        "hook_id": "HOOK_ALBUM_CERITA",
-        "directive": (
-            "Mulakan ayat pertama dengan mengajak pembaca meneliti susunan gambar dalam hantaran ni "
-            "(contoh: 'Cuba korang perhati satu-satu gambar ni...', 'Bila tengok sudut dalam gambar pertama ni...', 'Sekali pandang koleksi gambar kali ni...')."
-        ),
-    },
-    {
-        "hook_id": "HOOK_SOALAN_KOMUNITI",
-        "directive": (
-            "Mulakan ayat pertama dengan SOALAN santai kepada geng/korang "
-            "(contoh: 'Pernah tak korang rasa...', 'Siapa kat sini yang masih...', 'Korang perasan tak...')."
-        ),
-    },
-    {
-        "hook_id": "HOOK_NOSTALGIA_ERA",
-        "directive": (
-            "Mulakan ayat pertama dengan mengimbau kenangan zaman sekolah atau suasana tahun 2000-an "
-            "(contoh: 'Zaman balik sekolah dulu...', 'Kalau ingat balik era 2000-an...', 'Dulu masa lepak depan TV...')."
-        ),
-    },
-    {
-        "hook_id": "HOOK_SUASANA_RUANG",
-        "directive": (
-            "Mulakan ayat pertama dengan menggambarkan pencahayaan, warna, atau ketenangan ruang dalam gambar "
-            "(contoh: 'Gabungan cahaya dan suasana dalam gambar ni...', 'Kadang-kadang sudut ringkas macam ni...', 'Tenang je mata bila tengok...')."
-        ),
-    },
-    {
-        "hook_id": "HOOK_REHAT_MINDA",
-        "directive": (
-            "Mulakan ayat pertama dengan mengajak pembaca berehat sekejap daripada kesibukan kerja "
-            "(contoh: 'Lepas seharian menghadap kerja...', 'Tarik nafas sekejap geng...', 'Sekali-sekala berhenti sekejap dari rutin...')."
-        ),
-    },
-]
-
-# 7 Watak Baharu Khusus Persona AI #4 (Berbeza daripada X17)
+# 7 Watak Santai Harian (Ringkas & Bersahaja)
 WEEKLY_UNSPLASH_CHARACTERS: List[Dict[str, str]] = [
     {
         "day_idx": "0",
         "char_id": "UNSPLASH_ISNIN_KOLEKTOR",
-        "label": "Pengumpul Barang Klasik & Memori",
-        "persona_guide": (
-            "Gaya lelaki Malaysia 35 tahun yang gemar mengumpul dan menjaga barangan lama supaya kekal hidup. "
-            "Bercerita dengan nada menghargai nilai sentimental setiap objek dan sudut ruang."
-        ),
+        "label": "Pengumpul Barang Klasik",
+        "persona_guide": "Gaya abang-abang santai yang suka menghargai barangan klasik dan perkakasan lama.",
     },
     {
         "day_idx": "1",
         "char_id": "UNSPLASH_SELASA_PENULIS",
-        "label": "Pencerita Santai Kedai Kopi",
-        "persona_guide": (
-            "Gaya abang-abang bercerita bersahaja di meja kopi bersama kawan lama, mengaitkan visual "
-            "dalam gambar dengan pengalaman hidup dan zaman membesar era 2000-an."
-        ),
+        "label": "Sembang Santai Kedai Kopi",
+        "persona_guide": "Bercerita bersahaja macam bersembang dengan kawan lama di kedai kopi.",
     },
     {
         "day_idx": "2",
         "char_id": "UNSPLASH_RABU_GALERI",
-        "label": "Kurator Galeri Visual & Cahaya",
-        "persona_guide": (
-            "Peka dengan permainan cahaya, bayang, dan warna retro dalam fotografi. Menjelaskan "
-            "kenapa gabungan beberapa gambar ini membangkitkan rasa tenang."
-        ),
+        "label": "Kurator Visual & Cahaya",
+        "persona_guide": "Menghayati suasana, pencahayaan, dan ketenangan ruang dalam gambar.",
     },
     {
         "day_idx": "3",
         "char_id": "UNSPLASH_KHAMIS_TEKNOLOGI",
-        "label": "Pemerhati Evolusi Teknologi Klasik",
-        "persona_guide": (
-            "Suka membandingkan kesederhanaan perkakasan dan hiburan era lama dengan dunia serba pantas "
-            "hari ini tanpa bunyi macam pensyarah—kekal santai dan membumi."
-        ),
+        "label": "Pemerhati Teknologi Klasik",
+        "persona_guide": "Mengimbau keseronokan hiburan dan gajet era 2000-an dengan nada santai.",
     },
     {
         "day_idx": "4",
         "char_id": "UNSPLASH_JUMAAT_PENGEMBARA",
-        "label": "Perantau Malam & Suasana Bandar",
-        "persona_guide": (
-            "Menghayati suasana petang Jumaat hingga malam minggu—lampu jalan, hujan renyai, "
-            "dan ruang bilik yang jadi tempat paling selesa selepas seminggu bekerja."
-        ),
+        "label": "Kaki Lepak Hujung Minggu",
+        "persona_guide": "Nada ceria dan relaks melepaskan penat selepas seminggu bekerja.",
     },
     {
         "day_idx": "5",
         "char_id": "UNSPLASH_SABTU_ARKITEK_RUANG",
-        "label": "Pereka Sudut Santai & Meja",
-        "persona_guide": (
-            "Gemar melihat susun atur meja, lampu meja hangat, dan inspirasi ruang kecil yang kemas "
-            "untuk lepak atau layan hobi hujung minggu."
-        ),
+        "label": "Peminat Setup & Sudut Meja",
+        "persona_guide": "Suka berkongsi inspirasi susun atur ruang dan sudut santai di rumah.",
     },
     {
         "day_idx": "6",
         "char_id": "UNSPLASH_AHAD_NOSTALGIA",
         "label": "Penjaga Arkib Era 2000-an",
-        "persona_guide": (
-            "Nada hangat, mesra, dan penuh rasa syukur menikmati hari Ahad bersama keluarga atau "
-            "mengimbau kenangan manis zaman remaja."
-        ),
+        "persona_guide": "Nada mesra dan hangat meluangkan masa lapang hujung minggu di rumah.",
     },
 ]
 
@@ -295,37 +231,8 @@ UNSPLASH_SHOPEE_COMMENTS_18: List[str] = [
 
 
 # ==============================================================================
-# 1. KONTEKS KALENDAR MALAYSIA (MYT), WATAK HARIAN & SLOT MASA DINAMIK
+# 1. KONTEKS MASA MALAYSIA (MYT) & WATAK HARIAN RINGKAS
 # ==============================================================================
-def get_malaysia_calendar_note(now: datetime) -> str:
-    m, d, wd = now.month, now.day, now.weekday()
-    notes: List[str] = []
-
-    fixed = {
-        (1, 1): "Sambutan Tahun Baru di Malaysia",
-        (2, 1): "Hari Wilayah Persekutuan",
-        (3, 4): "Ulang Tahun Pelancaran PlayStation 2 (4 Mac 2000)",
-        (5, 1): "Hari Pekerja — cuti rehat santai di rumah",
-        (8, 31): "Hari Kebangsaan (Merdeka)",
-        (9, 16): "Hari Malaysia",
-        (12, 25): "Hari Krismas & musim cuti hujung tahun",
-    }
-    if (m, d) in fixed:
-        notes.append(fixed[(m, d)])
-
-    if m in (11, 12):
-        notes.append("Musim cuti sekolah hujung tahun & cuaca hujan monsun di Malaysia")
-    elif m in (5, 6) and d <= 15:
-        notes.append("Musim cuti pertengahan tahun sekolah")
-
-    if wd == 4 and now.hour >= 17:
-        notes.append("Malam minggu (Jumaat malam) — waktu paling santai lepaskan penat seminggu")
-    elif wd in (5, 6):
-        notes.append("Hujung minggu (Sabtu/Ahad) — masa lapang santai di rumah")
-
-    return " | ".join(notes) if notes else "Hari biasa — suasana santai komuniti Malaysia"
-
-
 def get_dynamic_myt_context() -> Dict[str, Any]:
     now = datetime.now(tz=MYT)
     days_bm = ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu", "Ahad"]
@@ -339,33 +246,23 @@ def get_dynamic_myt_context() -> Dict[str, Any]:
 
     if 5 <= hour < 12:
         period = "Pagi"
-        mood = "Segar, tenang & membangkitkan semangat pagi"
-        allowed_cues = "pagi ni, awal pagi ni, hari ni"
-        forbidden_cues = "tengah hari ni, petang ni, petang tadi, malam ni, malam tadi, tengah malam"
+        allowed_cues = "pagi ni, hari ni"
         forbidden_re = r"\b(tengah hari ni|petang ni|petang tadi|malam ni|malam tadi|tengah malam)\b"
     elif 12 <= hour < 15:
         period = "Tengah Hari"
-        mood = "Santai waktu rehat tengah hari"
-        allowed_cues = "tengah hari ni, waktu rehat ni, hari ni"
-        forbidden_cues = "pagi ni, pagi tadi, selamat pagi, petang ni, malam ni, tengah malam"
+        allowed_cues = "tengah hari ni, hari ni"
         forbidden_re = r"\b(pagi ni|pagi ini|pagi tadi|selamat pagi|petang ni|malam ni|tengah malam)\b"
     elif 15 <= hour < 19:
         period = "Petang"
-        mood = "Relaks lepas habis waktu kerja atau sekolah"
-        allowed_cues = "petang ni, lewat petang ni, hari ni"
-        forbidden_cues = "pagi ni, pagi tadi, selamat pagi, tengah hari ni, malam ni, tengah malam"
+        allowed_cues = "petang ni, hari ni"
         forbidden_re = r"\b(pagi ni|pagi ini|pagi tadi|selamat pagi|tengah hari ni|malam ni|tengah malam)\b"
     elif 19 <= hour < 23:
         period = "Malam"
-        mood = "Nostalgia malam & lepak santai"
-        allowed_cues = "malam ni, malam-malam macam ni, waktu malam ni"
-        forbidden_cues = "pagi ni, pagi ini, pagi tadi, selamat pagi, tengah hari ni, petang ni, tengah malam ni"
+        allowed_cues = "malam ni, malam-malam macam ni"
         forbidden_re = r"\b(pagi ni|pagi ini|pagi tadi|selamat pagi|tengah hari ni|petang ni|tengah malam ni)\b"
     else:
         period = "Lewat Malam"
-        mood = "Sunyi, mendalam & layan fikiran lewat malam"
-        allowed_cues = "lewat malam ni, tengah malam ni, malam ni"
-        forbidden_cues = "pagi yang cerah, selamat pagi, tengah hari ni, petang ni, petang tadi"
+        allowed_cues = "lewat malam ni, malam ni"
         forbidden_re = r"\b(pagi yang cerah|selamat pagi|tengah hari ni|petang ni|petang tadi)\b"
 
     ts_display = (
@@ -378,18 +275,15 @@ def get_dynamic_myt_context() -> Dict[str, Any]:
         "hour": hour,
         "day_name": days_bm[wd],
         "period": period,
-        "mood": mood,
         "allowed_cues": allowed_cues,
-        "forbidden_cues": forbidden_cues,
         "forbidden_regex": forbidden_re,
-        "special_note": get_malaysia_calendar_note(now),
         "timestamp_display": ts_display,
         "character": character,
     }
 
 
 # ==============================================================================
-# 2. LEJAR OCR STATELESS (.JSON & .DB) + PENAPIS WAJAH 2-LAPISAN + REPLACEMENT
+# 2. LEJAR OCR STATELESS 1-GAMBAR/PANGGILAN (.JSON & .DB) + PENAPIS WAJAH
 # ==============================================================================
 class UnsplashOcrBatchLedger:
     """Merekodkan hasil OCR setiap gambar sesi demi sesi ke temp/*.json & temp/*.db."""
@@ -517,19 +411,19 @@ def build_multi_photo_story_brief(
     records: List[Dict[str, Any]],
     photos: List[Dict[str, Any]],
 ) -> str:
-    """Menyusun urutan penceritaan visual mengikut susunan gambar (Gambar 1 -> Gambar 2..4)."""
+    """Menyusun ringkasan visual ringkas mengikut urutan gambar (Gambar 1 -> Gambar 2..4)."""
     if not records:
-        return "Koleksi visual estetik penuh pencahayaan klasik yang menggamit nostalgia era 2000-an."
+        return "Koleksi gambar estetik dengan pencahayaan tenang yang menggamit nostalgia."
 
     by_id = {str(r["photo_id"]): r for r in records}
     ordered = [by_id[str(p["id"])] for p in photos if str(p["id"]) in by_id] or records
 
     lines: List[str] = []
     for idx, rec in enumerate(ordered, 1):
-        objs = ", ".join(rec.get("detected_objects", [])[:4]) or "suasana estetik"
+        objs = ", ".join(rec.get("detected_objects", [])[:4]) or "suasana santai"
         ocr_val = str(rec.get("ocr_text", "None")).strip()
         ocr_note = f" | Teks: {ocr_val}" if (ocr_val and ocr_val.lower() != "none") else ""
-        desc = rec.get("scene_description") or "Sudut visual menarik yang tenang."
+        desc = rec.get("scene_description") or "Sudut visual menarik."
         lines.append(f"- Gambar {idx}: {desc} (Objek: {objs}{ocr_note})")
     return "\n".join(lines)
 
@@ -540,9 +434,10 @@ def analyze_photos_with_smart_face_replacement(
     dry_run_redis: bool = False,
 ) -> Dict[str, Any]:
     """
-    Memampat & menganalisis 2-4 gambar Unsplash secara stateless (2 gambar/panggilan @ 384px),
-    menyimpan rekod terus ke `.json` & `.db`, menyingkirkan gambar berwajah (kunci 180 hari),
-    dan menggantikannya daripada `reserve_candidates` sehingga mencukupi sasaran gambar bersih.
+    Memampat & menganalisis setiap gambar Unsplash secara berasingan tanpa sejarah chat
+    (1 gambar = 1 panggilan OCR @ 384px), menyimpan hasil terus ke `.json` & `.db`,
+    menyingkirkan gambar berwajah (kunci 180 hari), dan menggantikannya daripada
+    `reserve_candidates` sehingga mencukupi sasaran gambar bersih.
     """
     desired_target = max(MIN_CLEAN_PHOTOS_TARGET, int(pex_pkg.get("target_photos_requested") or len(pex_pkg["photos"])))
     queue_photos: List[Dict[str, Any]] = list(pex_pkg["photos"])
@@ -553,7 +448,7 @@ def analyze_photos_with_smart_face_replacement(
     ledger = UnsplashOcrBatchLedger(json_path=OCR_LEDGER_JSON, db_path=OCR_LEDGER_DB)
     verified_clean_photos: List[Dict[str, Any]] = []
     rejected_face_ids: List[str] = []
-    batch_counter = 0
+    call_counter = 0
     order_counter = 0
     replacement_rounds = 0
 
@@ -575,20 +470,20 @@ def analyze_photos_with_smart_face_replacement(
                 else:
                     vlm_candidates.append((order_counter, ph))
 
-            # Lapisan 2: Panggilan OCR stateless (maksimum 2 gambar per panggilan @ 384px)
-            for start_i in range(0, len(vlm_candidates), OCR_BATCH_SIZE):
-                batch_counter += 1
-                chunk = vlm_candidates[start_i : start_i + OCR_BATCH_SIZE]
-                chunk_paths = [Path(item[1]["local_path"]) for item in chunk]
+            # Lapisan 2: Panggilan OCR berasingan 1-gambar-per-sesi (stateless @ 384px)
+            for p_ord, ph_obj in vlm_candidates:
+                call_counter += 1
+                pid = str(ph_obj["id"])
+                single_path = [Path(ph_obj["local_path"])]
 
                 console.print(
-                    f"  [cyan]🔍 [Panggilan OCR #{batch_counter}][/cyan] "
-                    f"Memampat & menganalisis {len(chunk_paths)} gambar Unsplash @ {UNSPLASH_VISION_MAX_DIM}px..."
+                    f"  [cyan]🔍 [Panggilan OCR #{call_counter} — Gambar #{p_ord}][/cyan] "
+                    f"Memampat & menganalisis 1 gambar secara berasingan @ {UNSPLASH_VISION_MAX_DIM}px..."
                 )
 
                 ok_v, v_items, v_meta = vision_analyzer.analyze_images(
-                    image_sources=chunk_paths,
-                    save_compressed_dir=work_dir / f"ocr_batch_{batch_counter:02d}",
+                    image_sources=single_path,
+                    save_compressed_dir=work_dir / f"ocr_single_{call_counter:02d}",
                     auto_unload=False,
                     max_tokens=OCR_MAX_TOKENS,
                     context_hint=(
@@ -602,55 +497,50 @@ def analyze_photos_with_smart_face_replacement(
                 )
 
                 if not ok_v or not v_items:
-                    # Jika VLM gagal pulangkan JSON lengkap, gunakan metadata Unsplash sebagai sandaran selamat
-                    for p_ord, ph_obj in chunk:
-                        pid = str(ph_obj["id"])
-                        rec = {
-                            "batch_no": batch_counter,
-                            "photo_order": p_ord,
-                            "photo_id": pid,
-                            "compressed_kb": 0.0,
-                            "detected_objects": [pex_pkg["query"]],
-                            "ocr_text": "None",
-                            "console_platform": "General Gaming",
-                            "is_ps2_relevant": bool(pex_pkg["is_gaming_promo_eligible"]),
-                            "has_human_face": False,
-                            "visual_category": "cat_unsplash_curated",
-                            "scene_description": ph_obj.get("description") or f"Visual {pex_pkg['query']} dengan pencahayaan kemas.",
-                            "recorded_at_iso": datetime.now(tz=MYT).isoformat(),
-                        }
-                        ledger.add_record(rec)
-                        round_clean.append(ph_obj)
-                    continue
-
-                for local_idx, (p_ord, ph_obj) in enumerate(chunk):
-                    pid = str(ph_obj["id"])
-                    v_res = v_items[local_idx] if local_idx < len(v_items) else v_items[-1]
-                    flagged = _is_photo_flagged_face_or_crowd(v_res)
-                    if flagged:
-                        round_rejected.append(pid)
-                        continue
-
                     rec = {
-                        "batch_no": batch_counter,
+                        "batch_no": call_counter,
                         "photo_order": p_ord,
                         "photo_id": pid,
-                        "compressed_kb": float(v_res.get("compressed_kb", 0.0)),
-                        "detected_objects": list(v_res.get("detected_objects", [])),
-                        "ocr_text": str(v_res.get("ocr_text", "None")).strip(),
-                        "console_platform": str(v_res.get("console_platform", "General Gaming")).strip(),
-                        "is_ps2_relevant": bool(v_res.get("is_ps2_relevant", False)),
+                        "compressed_kb": 0.0,
+                        "detected_objects": [pex_pkg["query"]],
+                        "ocr_text": "None",
+                        "console_platform": "General Gaming",
+                        "is_ps2_relevant": bool(pex_pkg["is_gaming_promo_eligible"]),
                         "has_human_face": False,
-                        "visual_category": str(v_res.get("visual_category", "cat_unsplash_curated")).strip(),
-                        "scene_description": str(v_res.get("retro_nostalgia_angle", "")).strip(),
+                        "visual_category": "cat_unsplash_curated",
+                        "scene_description": ph_obj.get("description") or f"Visual {pex_pkg['query']} dengan pencahayaan kemas.",
                         "recorded_at_iso": datetime.now(tz=MYT).isoformat(),
                     }
                     ledger.add_record(rec)
                     round_clean.append(ph_obj)
+                    continue
+
+                v_res = v_items[0]
+                flagged = _is_photo_flagged_face_or_crowd(v_res)
+                if flagged:
+                    round_rejected.append(pid)
+                    continue
+
+                rec = {
+                    "batch_no": call_counter,
+                    "photo_order": p_ord,
+                    "photo_id": pid,
+                    "compressed_kb": float(v_res.get("compressed_kb", 0.0)),
+                    "detected_objects": list(v_res.get("detected_objects", [])),
+                    "ocr_text": str(v_res.get("ocr_text", "None")).strip(),
+                    "console_platform": str(v_res.get("console_platform", "General Gaming")).strip(),
+                    "is_ps2_relevant": bool(v_res.get("is_ps2_relevant", False)),
+                    "has_human_face": False,
+                    "visual_category": str(v_res.get("visual_category", "cat_unsplash_curated")).strip(),
+                    "scene_description": str(v_res.get("retro_nostalgia_angle", "")).strip(),
+                    "recorded_at_iso": datetime.now(tz=MYT).isoformat(),
+                }
+                ledger.add_record(rec)
+                round_clean.append(ph_obj)
 
                 console.print(
-                    f"  [green]✅ Panggilan OCR #{batch_counter} selesai & disimpan ke .json/.db[/green] "
-                    f"({v_meta.get('inference_sec', 0)}s | Max saiz: {v_meta.get('max_compressed_kb', 0)} KB)"
+                    f"  [green]✅ Panggilan OCR #{call_counter} selesai & disimpan ke .json/.db[/green] "
+                    f"({v_meta.get('inference_sec', 0)}s | Saiz: {v_meta.get('max_compressed_kb', 0)} KB)"
                 )
 
             for c_ph in round_clean:
@@ -859,7 +749,7 @@ class UnsplashHistoryCoordinator:
         while len(all_shards) > SQLITE_MAX_ARCHIVE_SHARDS:
             all_shards.pop(0).unlink(missing_ok=True)
 
-    def get_recent_unsplash_posts(self, limit: int = 12) -> List[Dict[str, Any]]:
+    def get_recent_unsplash_posts(self, limit: int = 8) -> List[Dict[str, Any]]:
         records: List[Dict[str, Any]] = []
         seen = set()
 
@@ -1125,7 +1015,6 @@ class UnsplashHistoryCoordinator:
             post_uid=post_uid,
         )
 
-        # Kunci cerita & kuota dinamik 2.5 - 3 hari (60 - 72 jam) dalam Upstash Redis (`ps2n_unsplash`)
         dynamic_window = random.choice([60 * 3600, 66 * 3600, 72 * 3600])
         unsplash_redis.save_published_post(
             post_uid=post_uid,
@@ -1199,9 +1088,9 @@ class UnsplashHistoryCoordinator:
 
 
 # ==============================================================================
-# 4. PENJANA CERITA BERBILANG GAMBAR ANTI-PRIMING + SELF-CORRECTION + FAILSAFE
+# 4. PENJANA CERITA SANTAI (240 - 550 AKSARA, MAX_TOKENS=550, HASHTAG DINAMIK)
 # ==============================================================================
-def _extract_forbidden_openings(recent_posts: List[Dict[str, Any]], limit: int = 12) -> List[str]:
+def _extract_forbidden_openings(recent_posts: List[Dict[str, Any]], limit: int = 6) -> List[str]:
     openings: List[str] = []
     for p in recent_posts[:limit]:
         words = re.findall(r"\b[a-zA-Z0-9]{2,}\b", str(p.get("story_bm", "")).strip())
@@ -1219,9 +1108,11 @@ def polish_unsplash_bm_phrasing(text: str, self_ref: str) -> str:
     local_fixes = {
         r"\btetesan\b": "titisan",
         r"\btetes\b": "titis",
+        r"\bberputur\b": "berputar",
         r"\bfinally\b": "akhirnya",
         r"\bkejauhan\b": "dari jauh",
         r"\blewat masuk\b": "menembusi",
+        r"\bsenario\b": "suasana",
     }
     for pat, rep in local_fixes.items():
         text = re.sub(pat, rep, text, flags=re.IGNORECASE)
@@ -1241,6 +1132,33 @@ def _format_unsplash_credit_line(photos: List[Dict[str, Any]]) -> str:
     return f"Foto: {', '.join(unique_names)} / Unsplash"
 
 
+def _build_dynamic_hashtags(topic_category: str, period: str) -> str:
+    """Membina gabungan 3-4 hashtag dinamik mengikut kategori dan slot waktu."""
+    base_tag = "#PS2RetroNostalgia"
+    category_pools: Dict[str, List[str]] = {
+        "UNSPLASH_RETRO_GAMING": ["#PS2Malaysia", "#RetroGaming", "#KonsolKlasik", "#Nostalgia2000an", "#GengPS2"],
+        "UNSPLASH_ARCADE_CRT": ["#RetroArcade", "#CRTSetup", "#Nostalgia2000an", "#GamingMalaysia", "#EraKlasik"],
+        "UNSPLASH_DESK_SETUP_RGB": ["#SetupMeja", "#GamingSetupMY", "#SudutSantai", "#RetroVibes", "#WorkspaceMY"],
+        "UNSPLASH_TECH_HARDWARE": ["#GajetKlasik", "#TeknologiRetro", "#PS2Malaysia", "#OPLPS2", "#KoleksiLama"],
+        "UNSPLASH_RAINY_NIGHT_MOOD": ["#SuasanaHujan", "#SantaiMalaysia", "#NostalgiaMalaysia", "#TenangFikiran", "#Era2000an"],
+        "UNSPLASH_CYBER_NEON_CITY": ["#RetroVibes", "#NeonNights", "#EstetikaMalam", "#NostalgiaMalaysia", "#Santai"],
+        "UNSPLASH_NATURE_SERENITY": ["#TenangMata", "#SantaiMalaysia", "#RehatMinda", "#SuasanaDamai", "#Nostalgia"],
+        "UNSPLASH_COZY_COFFEE_DESK": ["#SembangKopi", "#SudutSantai", "#MasaRehat", "#SantaiMalaysia", "#NostalgiaMalaysia"],
+        "UNSPLASH_VINYL_RETRO_AUDIO": ["#AudioKlasik", "#RetroVibes", "#BunyiNostalgia", "#Era2000an", "#KoleksiKlasik"],
+        "UNSPLASH_NOSTALGIC_STREETS": ["#KenanganLama", "#Era2000an", "#NostalgiaMalaysia", "#RetroVibes", "#SuasanaKlasik"],
+    }
+    pool = list(category_pools.get(topic_category, ["#NostalgiaMalaysia", "#RetroVibes", "#SantaiMalaysia", "#Era2000an"]))
+    random.shuffle(pool)
+    picked = pool[: random.choice([2, 3])]
+
+    if period in ("Malam", "Lewat Malam") and "#SantaiMalam" not in picked:
+        picked.append("#SantaiMalam")
+    elif period == "Pagi" and "#SalamPagi" not in picked:
+        picked.append("#SalamPagi")
+
+    return " ".join([base_tag] + picked[:3])
+
+
 def build_failsafe_unsplash_story(
     self_ref: str,
     topic_category: str,
@@ -1250,17 +1168,17 @@ def build_failsafe_unsplash_story(
 ) -> str:
     period_low = str(cal_ctx.get("period", "Santai")).lower()
     openers = [
-        f"Cuba korang perhati susunan {photo_count} gambar bertema {unsplash_query} kali ni, terus rasa tenang pandangan mata.",
-        f"Sekali pandang koleksi {photo_count} gambar ni, suasana pencahayaan dan sudut ruang dia memang menggamit nostalgia.",
-        f"Bila tengok satu-satu gambar dalam album kali ni, {self_ref} terus teringat zaman santai era 2000-an dulu.",
+        f"Cuba korang tengok susunan {photo_count} gambar bertema {unsplash_query} kali ni, memang tenang je pandangan mata.",
+        f"Sekali pandang koleksi {photo_count} gambar ni, pencahayaan dan sudut ruang dia terus menggamit kenangan lama.",
+        f"Bila belek satu-satu gambar dalam hantaran kali ni, {self_ref} terus teringat suasana santai era 2000-an dulu.",
     ]
     chosen_open = random.choice(openers)
     middle = (
         f" Gabungan visual bertema {topic_category.replace('UNSPLASH_', '').replace('_', ' ').lower()} ni "
-        f"memang ngam untuk menemani waktu {period_low} {self_ref} dan korang semua di Malaysia."
+        f"memang sesuai untuk menemani waktu {period_low} {self_ref} dan korang semua."
     )
     closing = (
-        " Kadang-kadang benda ringkas macam ni pun dah cukup buat fikiran rasa lapang lepas seharian sibuk urus kerja."
+        " Kadang-kadang benda ringkas macam ni pun dah cukup buat kepala rasa lapang selepas seharian sibuk urus kerja."
     )
     return f"{chosen_open}{middle}{closing}"
 
@@ -1277,116 +1195,101 @@ def generate_curated_unsplash_story(
     char_obj = cal_ctx["character"]
     photo_count = len(photos)
     credit_line = _format_unsplash_credit_line(photos)
+    hashtags = _build_dynamic_hashtags(topic_category, cal_ctx["period"])
 
-    forbidden_openings = _extract_forbidden_openings(recent_posts, limit=12)
-    forbidden_open_str = ", ".join(f"'{o}'" for o in forbidden_openings) if forbidden_openings else "'Malam ni', 'Geng, malam'"
-
-    recent_themes = [
-        f"- {p.get('topic_category', '-')}: {p.get('unsplash_query', '-')}"
-        for p in recent_posts[:6]
-    ]
-    themes_block = "\n".join(recent_themes) if recent_themes else "- Tiada rekod tema lepas."
-
-    hooks_shuffled = list(DYNAMIC_HOOK_ANGLES)
-    random.shuffle(hooks_shuffled)
-
-    hashtags = (
-        "#PS2RetroNostalgia #PS2Malaysia #RetroGaming #GamingMalaysia #Nostalgia2000an"
-        if "GAMING" in topic_category or "ARCADE" in topic_category or "SETUP" in topic_category
-        else "#PS2RetroNostalgia #NostalgiaMalaysia #RetroVibes #SantaiMalaysia #Era2000an"
+    forbidden_openings = _extract_forbidden_openings(recent_posts, limit=6)
+    avoid_note = (
+        f"Elakkan mulakan ayat dengan frasa: {', '.join(forbidden_openings)}."
+        if forbidden_openings
+        else "Mulakan ayat dengan gaya santai dan segar."
     )
 
     retry_feedback = ""
     last_diag: Dict[str, Any] = {}
 
-    for attempt in range(1, 5):
-        hook_choice = hooks_shuffled[(attempt - 1) % len(hooks_shuffled)]
-        adj_temp = min(0.88, round(0.72 + ((attempt - 1) * 0.04), 2))
+    for attempt in range(1, 4):
+        adj_temp = round(0.68 + ((attempt - 1) * 0.04), 2)
 
+        # Prompt ringkas, santai dan bebas tanpa tekanan syarat berlapis
         system_prompt = (
-            f"Kau ialah '{self_ref}', lelaki Malaysia berusia 35 tahun yang mengendalikan halaman "
-            "Facebook 'PS2 Retro Nostalgia'.\n\n"
-            f"WATAK HARI INI ({cal_ctx['day_name']} — {char_obj['label']}):\n"
-            f"{char_obj['persona_guide']}\n\n"
-            f"ARAHAN GAYA PEMBUKA AYAT WAJIB ({hook_choice['hook_id']}):\n"
-            f"{hook_choice['directive']}\n\n"
-            "PERATURAN KETAT:\n"
-            f"1. HARAM mulakan ayat dengan frasa pembuka yang sudah digunakan ini: {forbidden_open_str}.\n"
-            f"2. Hantaran ini memaparkan {photo_count} keping gambar berturutan. Tulis 1 perenggan cerita hidup "
-            "dan santai dalam Bahasa Melayu Malaysia harian (macam abang-abang bersembang di kedai kopi, sifar campuran Bahasa Inggeris).\n"
-            f"3. Bahasakan diri sebagai '{self_ref}' (DILARANG guna 'aku' atau 'saya') dan sapa pembaca sebagai 'korang' atau 'geng'.\n"
-            f"4. MASA SEBENAR MALAYSIA: {cal_ctx['timestamp_display']} | Mood: {cal_ctx['mood']} | Suasana: {cal_ctx['special_note']}.\n"
-            f"   Jika sebut waktu, HANYA guna '{cal_ctx['allowed_cues']}' dan HARAM sebut '{cal_ctx['forbidden_cues']}'.\n"
-            "5. Panjang teks antara 380 hingga 560 aksara, SIFAR emoji, tanpa tajuk di baris atas, tanpa link URL atau harga RM, "
-            "dan tutup dengan tanda noktah (.) yang lengkap."
+            f"Kau ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang mengendalikan halaman "
+            "Facebook 'PS2 Retro Nostalgia'.\n"
+            f"Watak hari ni: {char_obj['label']} — {char_obj['persona_guide']}\n\n"
+            "Panduan menulis:\n"
+            f"- Tulis 2 hingga 3 ayat cerita santai dalam Bahasa Melayu Malaysia harian (macam sembang kedai kopi) "
+            f"mengenai {photo_count} keping gambar dalam hantaran ini.\n"
+            f"- Bahasakan diri sebagai '{self_ref}' (jangan guna 'aku' atau 'saya') dan sapa pembaca sebagai 'korang' atau 'geng'.\n"
+            f"- Waktu sekarang ialah {cal_ctx['period']} ({cal_ctx['allowed_cues']}).\n"
+            f"- {avoid_note}\n"
+            "- Panjang teks antara 260 hingga 500 aksara, tanpa emoji, tanpa link URL atau harga RM, dan ayat mesti teratur serta lengkap."
         )
 
-        feedback_section = f"\n\nPEMBETULAN WAJIB DARI CUBAAN SEBELUM INI:\n{retry_feedback}\n" if retry_feedback else ""
+        feedback_line = f"\nNota pembetulan: {retry_feedback}\n" if retry_feedback else ""
 
         user_prompt = (
-            f"KATEGORI ALBUM ({topic_category} — {photo_count} GAMBAR): {unsplash_query}\n\n"
-            f"ALUR VISUAL GAMBAR (HASIL OCR):\n{story_brief}\n\n"
-            f"TEMA LEPAS (ELAKKAN SUDUT SAMA):\n{themes_block}"
-            f"{feedback_section}\n"
-            f"Tulis kapsyen cerita {photo_count} gambar daripada watak '{self_ref}' (380 - 560 aksara, tanpa emoji):"
+            f"Tema gambar ({photo_count} keping): {unsplash_query}\n"
+            f"Ringkasan gambar:\n{story_brief}\n"
+            f"{feedback_line}\n"
+            f"Tulis kapsyen santai daripada '{self_ref}' (260 - 500 aksara, tanpa emoji):"
         )
 
+        # Naikkan max_tokens=550 supaya model bebas menghabiskan ayat dengan kemas tanpa terpotong
         inf = llm_engine.generate_chat(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             temperature=adj_temp,
-            max_tokens=400,
+            max_tokens=550,
         )
 
         cleaned = clean_and_scrub_bm_story(inf["raw_text"], max_chars=CAPTION_SOFT_TRIM)
         cleaned = polish_unsplash_bm_phrasing(cleaned, self_ref=self_ref)
 
         if len(cleaned) < CAPTION_MIN_CHARS or len(cleaned) > CAPTION_MAX_CHARS:
-            retry_feedback = f"Cubaan lepas mempunyai {len(cleaned)} aksara. Pastikan panjang antara 390 hingga 540 aksara."
+            retry_feedback = f"Panjang teks tadi {len(cleaned)} aksara; pastikan antara 260 hingga 500 aksara."
             last_diag = {"attempt": attempt, "status": f"Panjang luar julat ({len(cleaned)} aksara)"}
             continue
 
         low = cleaned.lower()
         if "http://" in low or "https://" in low or re.search(r"\brm\s?\d+", low):
-            retry_feedback = "Dilarang meletakkan URL atau harga RM dalam kapsyen."
+            retry_feedback = "Jangan letak pautan URL atau harga RM."
             last_diag = {"attempt": attempt, "status": "Dikesan URL atau harga RM"}
             continue
 
         if re.search(cal_ctx["forbidden_regex"], low):
-            retry_feedback = f"Jangan sebut waktu yang salah. Sekarang ialah slot waktu {cal_ctx['period']}."
+            retry_feedback = f"Sekarang ialah waktu {cal_ctx['period']}, jangan sebut waktu lain."
             last_diag = {"attempt": attempt, "status": f"Percanggahan waktu dengan slot {cal_ctx['period']}"}
             continue
 
         cand_hash = hashlib.sha256(low.encode("utf-8")).hexdigest()
         cand_words = re.findall(r"\b[a-z0-9]{3,}\b", low)
-        cand_open_4 = cand_words[:4]
+        cand_open_3 = cand_words[:3]
         cand_set = set(cand_words)
 
         is_clone = False
-        for prev in recent_posts[:12]:
+        for prev in recent_posts[:6]:
             p_low = str(prev.get("story_bm", "")).lower()
             p_hash = str(prev.get("story_hash") or hashlib.sha256(p_low.encode("utf-8")).hexdigest())
             if cand_hash == p_hash:
                 is_clone = True
-                retry_feedback = "Ayat terlalu sama dengan rekod lepas. Tulis sudut penceritaan baharu."
-                last_diag = {"attempt": attempt, "status": "Ayat 100% sama dengan rekod lepas"}
+                retry_feedback = "Ayat sama dengan hantaran lepas, tulis gaya baharu."
+                last_diag = {"attempt": attempt, "status": "Ayat sama dengan rekod lepas"}
                 break
 
             p_words = re.findall(r"\b[a-z0-9]{3,}\b", p_low)
-            if len(cand_open_4) >= 4 and cand_open_4 == p_words[:4]:
+            if len(cand_open_3) >= 3 and cand_open_3 == p_words[:3]:
                 is_clone = True
-                bad_open = " ".join(cand_open_4)
-                retry_feedback = f"Permulaan '{bad_open}' sama dengan rekod lepas. Tukar perkataan pertama ayat."
-                last_diag = {"attempt": attempt, "status": f"4 perkataan pembuka sama ('{bad_open}')"}
+                bad_open = " ".join(cand_open_3)
+                retry_feedback = f"Tukar perkataan pertama supaya tidak bermula dengan '{bad_open}'."
+                last_diag = {"attempt": attempt, "status": f"Pembuka sama ('{bad_open}')"}
                 break
 
             p_set = set(p_words)
             if cand_set and p_set:
                 jaccard = len(cand_set & p_set) / max(1, len(cand_set | p_set))
-                if jaccard >= 0.72:
+                if jaccard >= 0.78:
                     is_clone = True
-                    retry_feedback = "Terlalu banyak perkataan sama dengan post lepas. Gunakan perbendaharaan kata baharu."
-                    last_diag = {"attempt": attempt, "status": f"Pertindihan kata terlalu tinggi ({jaccard*100:.0f}%)"}
+                    retry_feedback = "Gunakan susunan ayat yang lebih segar."
+                    last_diag = {"attempt": attempt, "status": f"Pertindihan kata tinggi ({jaccard*100:.0f}%)"}
                     break
 
         if is_clone:
@@ -1394,21 +1297,21 @@ def generate_curated_unsplash_story(
 
         dup_r, _ = unsplash_redis.is_duplicate_fingerprint(f"unsplash:story:{cand_hash}")
         if dup_r:
-            retry_feedback = "Cerita ini sudah wujud dalam rekod Redis 180 hari."
-            last_diag = {"attempt": attempt, "status": "Hash cerita dikunci dalam Redis (180 hari)"}
+            retry_feedback = "Cerita sudah pernah diterbitkan, tulis sudut baharu."
+            last_diag = {"attempt": attempt, "status": "Hash cerita dikunci dalam Redis"}
             continue
 
         is_dup_vec, dup_match, vec_shard = unsplash_vector.check_semantic_duplicate(
             game_title=f"unsplash:{topic_category}:{unsplash_query}",
             candidate_story=cleaned,
-            similarity_threshold=0.76,
+            similarity_threshold=0.80,
             exact_threshold=0.95,
             exact_cooldown_days=STORY_SEMANTIC_EXACT_DAYS,
             similar_cooldown_days=STORY_SEMANTIC_SIMILAR_DAYS,
             now_epoch=cal_ctx["now_epoch"],
         )
         if is_dup_vec:
-            retry_feedback = "Maksud cerita terlalu mirip dengan post kebelakangan ini. Tukar sudut cerita."
+            retry_feedback = "Cerita agak mirip dengan hantaran baru-baru ini."
             last_diag = {"attempt": attempt, "status": f"Ditolak Vector (#{vec_shard}): {dup_match}"}
             continue
 
@@ -1422,13 +1325,12 @@ def generate_curated_unsplash_story(
             "vector_shard": vec_shard,
             "llm_metrics": {
                 "attempt": attempt,
-                "hook_id": hook_choice["hook_id"],
                 "temperature_used": adj_temp,
                 "elapsed_sec": inf["elapsed_sec"],
                 "completion_tokens": inf["completion_tokens"],
                 "tok_per_sec": inf["tok_per_sec"],
                 "story_chars": len(cleaned),
-                "status": "Lulus Unik (Anti-Priming + Redis + Vector)",
+                "status": "Lulus Santai (Redis + Vector)",
             },
         }
 
@@ -1451,7 +1353,7 @@ def generate_curated_unsplash_story(
         "story_hash": fb_hash,
         "vector_shard": 0,
         "llm_metrics": {
-            "attempt": 5,
+            "attempt": 4,
             "temperature_used": 0.0,
             "elapsed_sec": 0.0,
             "completion_tokens": 0,
@@ -1571,12 +1473,11 @@ class FacebookMultiPhotoPublisher:
 def should_execute_unsplash_slot(force_run: bool = False) -> Tuple[bool, str]:
     """
     Mengawal kekerapan hantaran Unsplash supaya terbit 1 hingga 2 kali setiap
-    2 hingga 3 hari (60-72 jam) pada jam rawak antara 8:25 AM hingga 11:25 PM MYT.
+    2 hingga 3 hari (66 jam) pada jam rawak antara 8:25 AM hingga 11:25 PM MYT.
     """
     if force_run:
         return True, "Mod --force aktif (melepasi pintu rawak & kuota)."
 
-    # Giliran dinamik: maksimum 1 atau 2 hantaran dalam tetingkap 66 jam (~2.75 hari)
     max_events_cycle = 2 if (datetime.now(tz=MYT).isocalendar().week % 2 == 0) else 1
     window_sec = 66 * 3600
 
@@ -1595,7 +1496,6 @@ def should_execute_unsplash_slot(force_run: bool = False) -> Tuple[bool, str]:
     now = datetime.now(tz=MYT)
     remaining_needed = max_events_cycle - used_in_cycle
 
-    # Terdapat 16 slot jam sehari (8:25 AM .. 11:25 PM MYT) -> ~44 slot dalam 66 jam
     hours_left_today = max(1, 24 - max(8, now.hour))
     estimated_remaining_slots = hours_left_today + 24
 
@@ -1646,7 +1546,7 @@ def main() -> None:
 
     try:
         coordinator = UnsplashHistoryCoordinator()
-        recent_posts = coordinator.get_recent_unsplash_posts(limit=12)
+        recent_posts = coordinator.get_recent_unsplash_posts(limit=8)
         char_obj = cal_ctx["character"]
 
         console.print(
@@ -1670,9 +1570,9 @@ def main() -> None:
         if len(pex_pkg["photos"]) < MIN_CLEAN_PHOTOS_TARGET:
             raise RuntimeError(f"Hanya {len(pex_pkg['photos'])} gambar Unsplash sah ditemui. Stats: {pex_pkg['stats']}")
 
-        # 2. Mampat & Analisis OCR Stateless (384px, 2 Gambar/Panggilan) + Penggantian Gambar Berwajah
+        # 2. Mampat & Analisis OCR Stateless (1 Gambar/Panggilan @ 384px) + Penggantian Gambar Berwajah
         console.print(
-            "[bold cyan]2. Memampat & menganalisis OCR berperingkat 384px + Penapis Wajah Pintar...[/bold cyan]"
+            "[bold cyan]2. Memampat & menganalisis OCR berasingan 1-gambar/sesi @ 384px + Penapis Wajah...[/bold cyan]"
         )
         ocr_pkg = analyze_photos_with_smart_face_replacement(
             pex_pkg=pex_pkg,
@@ -1683,8 +1583,8 @@ def main() -> None:
         if not clean_photos:
             raise RuntimeError("Tiada gambar bersih tanpa wajah manusia selepas gelung penggantian.")
 
-        # 3. Penjanaan Cerita Berbilang Gambar Anti-Priming + Pembetulan Kendiri + Failsafe
-        with console.status("[bold cyan]3. Menjana cerita berbilang gambar Persona AI (Anti-Priming + Redis + Vector)...[/bold cyan]"):
+        # 3. Penjanaan Cerita Santai (240 - 550 Aksara, max_tokens=550, Hashtag Dinamik)
+        with console.status("[bold cyan]3. Menjana cerita santai Persona AI (240-550 aksara + Redis + Vector)...[/bold cyan]"):
             ok_gen, gen_pkg = generate_curated_unsplash_story(
                 story_brief=ocr_pkg["story_brief"],
                 topic_category=pex_pkg["category"],
