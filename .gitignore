@@ -227,6 +227,10 @@ text-archive/
 .env.local
 .env.gh.secret
 key-generate/
+key-generate/output/
+key-generate/output_02/
 temp/
 *.db-wal
 *.db-shm
+scraper-data/dummy-ps2-iso/
+scraper-data/temp
