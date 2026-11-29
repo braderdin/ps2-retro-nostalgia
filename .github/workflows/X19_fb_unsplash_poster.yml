@@ -51,40 +51,53 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - name: 1. Checkout Repositori
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: 2. Konfigurasi DNS Pantas & Ruang SSD + 10GB Swap
+      - name: 1. Nyahsekat DNS Runner (Guna Cloudflare 1.1.1.1 & Google 8.8.8.8)
         run: |
-          echo -e "nameserver 1.1.1.1\nnameserver 8.8.8.8" | sudo tee /etc/resolv.conf > /dev/null
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
+          sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
+          head -n 4 /etc/resolv.conf
+
+      - name: 2. Peruntukan Ruang SSD Runner (Kosongkan ~15GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile || true
+          df -h
+
+      - name: 3. Bina 10GB Swap Memory di Runner
+        run: |
+          free -h
+          sudo swapoff -a || true
           sudo fallocate -l 10G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
-          df -h /
+          sudo sysctl vm.swappiness=60
+          free -h
 
-      - name: 3. Sediakan Python 3.12 & Cache Pustaka
+      - name: 4. Checkout Repositori
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 5. Sediakan Python 3.12 & Cache Pustaka
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: "requirements.txt"
 
-      - name: 4. Pasang Kebergantungan Python
+      - name: 6. Pasang Kebergantungan Python
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: 5. Cache Model GGUF Hugging Face
+      - name: 7. Cache Model GGUF Hugging Face
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: hf-gguf-qwen35-4b-v1
 
-      - name: 6. Jalankan Persona AI #4 Unsplash Gallery (X19)
+      - name: 8. Jalankan Persona AI #4 Unsplash Gallery (X19)
         id: fb_unsplash_post
         env:
           B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
@@ -120,7 +133,7 @@ jobs:
           fi
           eval "python3 live-engine-01/X19_fb_unsplash_persona_poster.py $EXTRA_ARGS"
 
-      - name: 7. Hantar Laporan ke Telegram (X12)
+      - name: 9. Hantar Laporan ke Telegram (X12)
         if: always()
         env:
           TELEGRAM_ALL_KEY_JSON: ${{ secrets.TELEGRAM_ALL_KEY_JSON }}
@@ -151,7 +164,7 @@ jobs:
             echo "ℹ️ Slot jam ini dilangkau ($POST_STATUS). Laporan Telegram tidak perlu dihantar."
           fi
 
-      - name: 8. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
+      - name: 10. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
         if: always()
         run: |
           git config --global user.name "github-actions[bot]"
@@ -204,7 +217,7 @@ jobs:
           done
           exit 1
 
-      - name: 9. Muat Naik Artifak Laporan JSON
+      - name: 11. Muat Naik Artifak Laporan JSON
         if: always()
         uses: actions/upload-artifact@v4
         with:
