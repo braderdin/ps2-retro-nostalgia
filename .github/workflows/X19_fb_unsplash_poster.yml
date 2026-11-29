@@ -1,0 +1,214 @@
+name: X19 - Persona AI 4 Unsplash Gallery Auto-Poster
+
+on:
+  schedule:
+    # Minit ke-25 setiap jam dari 8:25 Pagi hingga 11:25 Malam MYT (00:25 - 15:25 UTC)
+    # Selang 5 minit daripada X17 (minit ke-20) & ditapis kuota dinamik 2-3 hari sekali
+    - cron: "25 0-15 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Mod Ujian Tanpa Pos Sebenar ke Facebook (true/false)"
+        required: false
+        default: "false"
+        type: boolean
+      force:
+        description: "Paksa Jalan Tanpa Pintu Rawak & Kuota 2-3 Hari (true/false)"
+        required: false
+        default: "true"
+        type: boolean
+      query:
+        description: "Kata Kunci Carian Unsplash Khusus (kosongkan untuk AI auto)"
+        required: false
+        default: ""
+        type: string
+      photos:
+        description: "Bilangan Gambar (0=Dinamik 2-4, atau pilih 2/3/4)"
+        required: false
+        default: "0"
+        type: choice
+        options:
+          - "0"
+          - "2"
+          - "3"
+          - "4"
+      promo_mode:
+        description: "Mod Komen Pertama (auto=70% Interaksi / 30% Shopee)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - "auto"
+          - "organic"
+          - "shopee"
+
+permissions:
+  contents: write
+
+jobs:
+  fb-unsplash-gallery-post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 1. Checkout Repositori
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 2. Konfigurasi DNS Pantas & Ruang SSD + 10GB Swap
+        run: |
+          echo -e "nameserver 1.1.1.1\nnameserver 8.8.8.8" | sudo tee /etc/resolv.conf > /dev/null
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
+          sudo fallocate -l 10G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          df -h /
+
+      - name: 3. Sediakan Python 3.12 & Cache Pustaka
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: 4. Pasang Kebergantungan Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 5. Cache Model GGUF Hugging Face
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-gguf-qwen35-4b-v1
+
+      - name: 6. Jalankan Persona AI #4 Unsplash Gallery (X19)
+        id: fb_unsplash_post
+        env:
+          B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          TELEGRAM_ALL_KEY_JSON: ${{ secrets.TELEGRAM_ALL_KEY_JSON }}
+          PS2N_FB_APP_ID: ${{ secrets.PS2N_FB_APP_ID }}
+          PS2N_FB_APP_SECRET: ${{ secrets.PS2N_FB_APP_SECRET }}
+          PS2N_FB_PAGE_ID: ${{ secrets.PS2N_FB_PAGE_ID }}
+          PS2N_FB_PAGE_TOKEN: ${{ secrets.PS2N_FB_PAGE_TOKEN }}
+          PS2N_FB_GRAPH_VERSION: ${{ secrets.PS2N_FB_GRAPH_VERSION }}
+          CF_WORKER_B2_PROXY_STORAGE: ${{ secrets.CF_WORKER_B2_PROXY_STORAGE }}
+          PS2N_PROXY_SECRET: ${{ secrets.PS2N_PROXY_SECRET }}
+          PS2N_UNSPLASH_APPLICATION_ID: ${{ secrets.PS2N_UNSPLASH_APPLICATION_ID }}
+          PS2N_UNSPLASH_ACCESS_KEY: ${{ secrets.PS2N_UNSPLASH_ACCESS_KEY }}
+          PS2N_UNSPLASH_SECRET_KEY: ${{ secrets.PS2N_UNSPLASH_SECRET_KEY }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force"
+          fi
+          if [ -n "${{ github.event.inputs.query }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --query \"${{ github.event.inputs.query }}\""
+          fi
+          if [ -n "${{ github.event.inputs.photos }}" ] && [ "${{ github.event.inputs.photos }}" != "0" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --photos ${{ github.event.inputs.photos }}"
+          fi
+          if [ -n "${{ github.event.inputs.promo_mode }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --promo-mode ${{ github.event.inputs.promo_mode }}"
+          fi
+          eval "python3 live-engine-01/X19_fb_unsplash_persona_poster.py $EXTRA_ARGS"
+
+      - name: 7. Hantar Laporan ke Telegram (X12)
+        if: always()
+        env:
+          TELEGRAM_ALL_KEY_JSON: ${{ secrets.TELEGRAM_ALL_KEY_JSON }}
+          PS2N_FB_PAGE_TOKEN: ${{ secrets.PS2N_FB_PAGE_TOKEN }}
+          PS2N_FB_APP_SECRET: ${{ secrets.PS2N_FB_APP_SECRET }}
+          PS2N_PROXY_SECRET: ${{ secrets.PS2N_PROXY_SECRET }}
+        run: |
+          POST_STATUS=""
+          if [ -f "temp/x19_last_unsplash_post.json" ]; then
+            POST_STATUS=$(python3 -c 'import json; print(json.load(open("temp/x19_last_unsplash_post.json")).get("status", ""))' 2>/dev/null || echo "")
+          fi
+
+          if [ "${{ job.status }}" != "success" ]; then
+            python3 live-engine-01/X12_telegram_notifier.py \
+              --status failure \
+              --report-json temp/x19_last_unsplash_post.json \
+              --platform "Facebook Unsplash Gallery (Persona AI #4)" \
+              --channel default \
+              --also-dm \
+              --error-step "fb_unsplash_post (outcome=${{ steps.fb_unsplash_post.outcome }}, job=${{ job.status }})"
+          elif [ "$POST_STATUS" = "PUBLISHED" ] || [ "$POST_STATUS" = "DRY_RUN" ]; then
+            python3 live-engine-01/X12_telegram_notifier.py \
+              --status success \
+              --report-json temp/x19_last_unsplash_post.json \
+              --platform "Facebook Unsplash Gallery (Persona AI #4)" \
+              --channel default
+          else
+            echo "ℹ️ Slot jam ini dilangkau ($POST_STATUS). Laporan Telegram tidak perlu dihantar."
+          fi
+
+      - name: 8. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
+        if: always()
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 -c '
+          import glob, os, sqlite3
+          for db_file in glob.glob("data/*.db"):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+
+          git add -f data/*.db 2>/dev/null || true
+
+          if ! git diff --cached --quiet; then
+            git commit -m "cron(x19): sync unsplash sqlite history & shopee counters [skip ci]"
+          else
+            echo "ℹ️ Tiada perubahan rekod pangkalan data baharu untuk di-commit."
+            exit 0
+          fi
+
+          git checkout -- . 2>/dev/null || true
+
+          for i in 1 2 3; do
+            git fetch origin main
+            if git rebase origin/main; then
+              if git push origin main; then
+                echo "✅ Berjaya rebase & sync pangkalan data .db (X19) ke GitHub!"
+                exit 0
+              fi
+            else
+              git rebase --abort 2>/dev/null || true
+              if git merge -X ours --no-edit origin/main; then
+                if git push origin main; then
+                  echo "✅ Berjaya merge & push pangkalan data .db (X19) ke GitHub!"
+                  exit 0
+                fi
+              fi
+            fi
+            echo "⚠️ Percubaan $i gagal kerana remote berubah, mencuba semula..."
+            sleep 2
+          done
+          exit 1
+
+      - name: 9. Muat Naik Artifak Laporan JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x19-fb-unsplash-post-report
+          path: temp/x19_last_unsplash_post.json
+          retention-days: 7
+          if-no-files-found: ignore
