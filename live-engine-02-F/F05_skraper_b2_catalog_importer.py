@@ -837,8 +837,8 @@ def process_single_game_import(
             if up_ok:
                 break
             low_err = up_msg.lower()
-            if any(k in low_err for k in ("503", "no tomes available", "service_unavailable", "500", "429", "timeout")):
-                time.sleep(_retry * 3)
+            if any(k in low_err for k in ("503", "520", "502", "504", "no tomes available", "service_unavailable", "500", "429", "timeout", "reset", "connection")):
+                time.sleep(_retry * 4)
                 continue
             break
         if not up_ok:
