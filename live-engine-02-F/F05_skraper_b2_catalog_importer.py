@@ -820,18 +820,27 @@ def process_single_game_import(
             bytes_uploaded_now += m_info["size_bytes"]
             continue
 
-        up_ok, up_res, up_msg = ps2art_b2_proxy.upload_file(
-            local_file=m_info["local_path"],
-            remote_path=m_info["remote_path"],
-            target_account=chosen_bucket_acc,
-            asset_meta={
-                "asset_uid": f"{game_uid}_{key_prefix}",
-                "game_norm_key": norm_key,
-                "game_title": title,
-                "asset_type": folder_slug,
-            },
-            skip_if_sha256_exists=True,
-        )
+        up_ok, up_res, up_msg = False, {}, ""
+        for _retry in range(1, 5):
+            up_ok, up_res, up_msg = ps2art_b2_proxy.upload_file(
+                local_file=m_info["local_path"],
+                remote_path=m_info["remote_path"],
+                target_account=chosen_bucket_acc,
+                asset_meta={
+                    "asset_uid": f"{game_uid}_{key_prefix}",
+                    "game_norm_key": norm_key,
+                    "game_title": title,
+                    "asset_type": folder_slug,
+                },
+                skip_if_sha256_exists=True,
+            )
+            if up_ok:
+                break
+            low_err = up_msg.lower()
+            if any(k in low_err for k in ("503", "no tomes available", "service_unavailable", "500", "429", "timeout")):
+                time.sleep(_retry * 3)
+                continue
+            break
         if not up_ok:
             if "9.5 GB" in up_msg or "BERHENTI MUAT NAIK" in up_msg:
                 return {"halted_9_5gb": True, "game_uid": game_uid, "title": title}
@@ -846,6 +855,7 @@ def process_single_game_import(
         if not up_res.get("deduplicated"):
             files_uploaded_now += 1
             bytes_uploaded_now += int(m_info["size_bytes"])
+        time.sleep(0.5)
 
     complete_cnt = sum(int(prepared_media[k]["uploaded"]) for k in ("box2d", "screenshot", "video"))
     if prepared_media["box2d"]["uploaded"] == 1 and prepared_media["screenshot"]["uploaded"] == 1:
