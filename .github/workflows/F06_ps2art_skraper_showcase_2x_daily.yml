@@ -45,58 +45,28 @@ jobs:
           sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
           head -n 4 /etc/resolv.conf
 
-      - name: 2. Peruntukan Ruang SSD Runner (Kosongkan ~15GB)
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo swapoff -a || true
-          sudo rm -f /mnt/swapfile || true
-          df -h
-
-      - name: 3. Bina 10GB Swap Memory di Runner
-        run: |
-          free -h
-          sudo swapoff -a || true
-          sudo fallocate -l 10G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
-          sudo sysctl vm.swappiness=60
-          free -h
-
-      - name: 4. Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: 5. Setup Python 3.12 & Cache Dependencies
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
-
-      - name: 6. Install Python Libraries
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: 7. Cache Model GGUF (Qwen3.5-4B-Q4_K_M)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/huggingface
-          key: hf-qwen35-4b-gguf-v1
-
-      - name: 8. Gerbang Jam Rawak Harian (1x Pagi 8AM-12PM & 1x Petang/Malam 1PM-10PM MYT)
+      - name: 2. Gerbang Jam Rawak Harian (1x Pagi 8AM-12PM & 1x Petang/Malam 1PM-10PM MYT)
         id: gate
         run: |
           python3 - <<'EOF'
-          import hashlib, os, sys
+          import hashlib
+          import json
+          import os
+          import sys
+          import urllib.parse
+          import urllib.request
+          import zlib
           from datetime import datetime, timedelta, timezone
-          sys.path.insert(0, "live-engine-02-F")
-          from F03_scraper_redis_sharded import ps2art_redis
+
+          def write_out(should_run: str, slot_key: str = "") -> None:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  f.write(f"should_run={should_run}\n")
+                  f.write(f"slot_key={slot_key}\n")
 
           event_name = os.getenv("GITHUB_EVENT_NAME", "")
           if event_name == "workflow_dispatch":
               print("✅ Larian manual (workflow_dispatch) — dibenarkan terus.")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-                  f.write("should_run=true\n")
+              write_out("true", "")
               sys.exit(0)
 
           myt = timezone(timedelta(hours=8))
@@ -112,30 +82,100 @@ jobs:
               allowed_hours = [13, 14, 15, 16, 17, 18, 19, 20, 21]
           else:
               print(f"⏭️ Luar tetingkap jadual ({now_myt.strftime('%H:%M MYT')}).")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-                  f.write("should_run=false\n")
+              write_out("false", "")
               sys.exit(0)
 
+          # Pilih 1 jam rawak deterministik bagi tarikh & sesi hari ini
           seed = hashlib.sha256(f"ps2art:{day_str}:{window_name}".encode("utf-8")).digest()
           target_hour = allowed_hours[int.from_bytes(seed[:4], "big") % len(allowed_hours)]
-
           slot_done_key = f"slot_done:{day_str}:{window_name}"
-          already_done = ps2art_redis.get_json(slot_done_key)
+
+          if curr_hour != target_hour and curr_hour != allowed_hours[-1]:
+              print(f"⏳ Menunggu jam sasaran hari ini ({target_hour:02d}:35 MYT). Sekarang: {now_myt.strftime('%H:%M MYT')}.")
+              write_out("false", slot_done_key)
+              sys.exit(0)
+
+          # Semak Upstash Redis secara terus menggunakan pustaka standard Python (tanpa pip/checkout)
+          already_done = False
+          raw_redis = os.getenv("PS2ART_REDIS_MULTI_ACCOUNTS", "").strip()
+          if raw_redis:
+              try:
+                  parsed = json.loads(raw_redis)
+                  if isinstance(parsed, dict):
+                      shards = parsed.get("accounts") or parsed.get("shards") or list(parsed.values())
+                  else:
+                      shards = list(parsed)
+                  shards = sorted(shards, key=lambda x: int(x.get("index", 0))) if shards else []
+
+                  if shards:
+                      prefix = os.getenv("PS2ART_REDIS_PREFIX", "ps2art").strip() or "ps2art"
+                      full_key = f"{prefix}:kv:{slot_done_key}"
+                      shard_idx = zlib.crc32(full_key.encode("utf-8")) % len(shards)
+                      sh = shards[shard_idx]
+                      rest_url = str(sh.get("url") or sh.get("rest_url") or sh.get("UPSTASH_REDIS_REST_URL") or "").rstrip("/")
+                      rest_tok = str(sh.get("token") or sh.get("rest_token") or sh.get("UPSTASH_REDIS_REST_TOKEN") or "").strip()
+
+                      if rest_url and rest_tok:
+                          req_url = f"{rest_url}/get/{urllib.parse.quote(full_key, safe='')}"
+                          req = urllib.request.Request(req_url, headers={"Authorization": f"Bearer {rest_tok}"})
+                          with urllib.request.urlopen(req, timeout=10) as resp:
+                              payload = json.loads(resp.read().decode("utf-8"))
+                              if payload.get("result") is not None:
+                                  already_done = True
+              except Exception as exc:
+                  print(f"⚠️ Amaran semakan pantas Redis (teruskan semakan biasa): {exc}")
 
           if already_done:
               print(f"⏭️ Sesi {window_name} untuk {day_str} sudah selesai diterbitkan.")
-              should_run = "false"
-          elif curr_hour == target_hour or curr_hour == allowed_hours[-1]:
-              print(f"🚀 Masa tepat ({now_myt.strftime('%H:%M MYT')}, sasaran jam {target_hour:02d}:35 MYT) — melancarkan F06!")
-              should_run = "true"
+              write_out("false", slot_done_key)
           else:
-              print(f"⏳ Menunggu jam sasaran hari ini ({target_hour:02d}:35 MYT). Sekarang: {now_myt.strftime('%H:%M MYT')}.")
-              should_run = "false"
-
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"should_run={should_run}\n")
-              f.write(f"slot_key={slot_done_key}\n")
+              print(f"🚀 Masa tepat ({now_myt.strftime('%H:%M MYT')}, sasaran jam {target_hour:02d}:35 MYT) — melancarkan F06!")
+              write_out("true", slot_done_key)
           EOF
+
+      - name: 3. Peruntukan Ruang SSD Runner (Kosongkan ~15GB)
+        if: steps.gate.outputs.should_run == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile || true
+          df -h
+
+      - name: 4. Bina 10GB Swap Memory di Runner
+        if: steps.gate.outputs.should_run == 'true'
+        run: |
+          free -h
+          sudo swapoff -a || true
+          sudo fallocate -l 10G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          sudo sysctl vm.swappiness=60
+          free -h
+
+      - name: 5. Checkout Repository
+        if: steps.gate.outputs.should_run == 'true'
+        uses: actions/checkout@v4
+
+      - name: 6. Setup Python 3.12 & Cache Dependencies
+        if: steps.gate.outputs.should_run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: 7. Install Python Libraries
+        if: steps.gate.outputs.should_run == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 8. Cache Model GGUF (Qwen3.5-4B-Q4_K_M)
+        if: steps.gate.outputs.should_run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-qwen35-4b-gguf-v1
 
       - name: 9. Terbitkan Siaran Katalog PS2 (F06)
         if: steps.gate.outputs.should_run == 'true'
