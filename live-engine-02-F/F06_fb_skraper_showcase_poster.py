@@ -1152,6 +1152,75 @@ def _fb_post_text_comment(fb_target_id: str, message_text: str) -> str:
     return str(data["id"])
 
 
+def _fb_publish_page_reel(video_url: str, description_text: str) -> str:
+    """
+    Menerbitkan video MP4 terus ke Facebook Page Reels melalui Meta Graph API
+    (upload_phase: start -> rupload -> finish) menggunakan kapsyen sama Post #2.
+    """
+    reels_endpoint = f"{fcfg.PS2N_FB_GRAPH_BASE}/{fcfg.PS2N_FB_PAGE_ID}/video_reels"
+
+    # Fasa 1: Mulakan sesi muat naik Reels
+    init_resp = requests.post(
+        reels_endpoint,
+        data={
+            "upload_phase": "start",
+            "access_token": fcfg.PS2N_FB_PAGE_TOKEN,
+        },
+        timeout=45,
+    )
+    init_data = init_resp.json()
+    if init_resp.status_code != 200 or "video_id" not in init_data or "upload_url" not in init_data:
+        raise RuntimeError(f"Gagal memulakan sesi FB Reels: {init_data}")
+
+    reel_video_id = str(init_data["video_id"])
+    upload_url = str(init_data["upload_url"])
+
+    # Fasa 2: Muat naik video melalui file_url (dengan sandaran strim binari)
+    up_resp = requests.post(
+        upload_url,
+        headers={
+            "Authorization": f"OAuth {fcfg.PS2N_FB_PAGE_TOKEN}",
+            "file_url": video_url,
+        },
+        timeout=120,
+    )
+    if up_resp.status_code != 200:
+        dl_resp = requests.get(video_url, timeout=90)
+        dl_resp.raise_for_status()
+        raw_bytes = dl_resp.content
+        up_resp = requests.post(
+            upload_url,
+            headers={
+                "Authorization": f"OAuth {fcfg.PS2N_FB_PAGE_TOKEN}",
+                "offset": "0",
+                "file_size": str(len(raw_bytes)),
+                "Content-Type": "application/octet-stream",
+            },
+            data=raw_bytes,
+            timeout=120,
+        )
+        if up_resp.status_code != 200:
+            raise RuntimeError(f"Gagal memuat naik video ke rupload Reels ({up_resp.status_code}): {up_resp.text}")
+
+    # Fasa 3: Sahkan & terbitkan ke suapan FB Reels dengan kapsyen sama Post #2
+    fin_resp = requests.post(
+        reels_endpoint,
+        data={
+            "upload_phase": "finish",
+            "video_id": reel_video_id,
+            "video_state": "PUBLISHED",
+            "description": description_text,
+            "access_token": fcfg.PS2N_FB_PAGE_TOKEN,
+        },
+        timeout=60,
+    )
+    fin_data = fin_resp.json()
+    if fin_resp.status_code != 200 or not fin_data.get("success"):
+        raise RuntimeError(f"Gagal menerbitkan FB Reels ({reel_video_id}): {fin_data}")
+
+    return reel_video_id
+
+
 def publish_two_posts_to_facebook(
     game: Dict[str, Any],
     post1_caption: str,
@@ -1200,6 +1269,7 @@ def publish_two_posts_to_facebook(
     # --- POST #2: Video Gameplay MP4 Sahaja + Ayat Sambungan ---
     post2_video_id = ""
     post2_comment_id = "SKIPPED_NO_VIDEO"
+    post3_reel_id = "SKIPPED_NO_VIDEO"
 
     if has_video:
         time.sleep(3.5)
@@ -1259,11 +1329,23 @@ def publish_two_posts_to_facebook(
             console.print(f"[yellow]⚠️ Info: Komen Post #2 dilangkau (video sedang diproses FB): {last_c_err}[/yellow]")
             post2_comment_id = "SKIPPED_FB_VIDEO_PROCESSING"
 
+        # --- POST #3: Kongsi Terus ke Facebook Page Reels dengan Ayat Sama Post #2 ---
+        time.sleep(2.0)
+        try:
+            post3_reel_id = _fb_publish_page_reel(
+                video_url=vid_url,
+                description_text=post2_video_caption,
+            )
+        except Exception as r_exc:
+            console.print(f"[yellow]⚠️ Info: Kongsi ke FB Reels dilangkau: {r_exc}[/yellow]")
+            post3_reel_id = "SKIPPED_REEL_API_ERROR"
+
     return {
         "post1_album_id": post1_id,
         "post1_shopee_comment_id": post1_comment_id,
         "post2_video_id": post2_video_id or "NO_VIDEO_AVAILABLE",
         "post2_interaction_comment_id": post2_comment_id,
+        "post3_reel_id": post3_reel_id,
     }
 
 
@@ -1357,8 +1439,9 @@ def main() -> None:
                 f"[bold white]{post2_video_caption}[/bold white]\n\n"
                 f"[bold cyan]Komen Interaksi Post #2 (Templat {vid_tpl_id} | Siap Emoji, Tanpa Link):[/bold cyan]\n"
                 f"[white]{post2_interaction_comment}[/white]\n\n"
+                f"[bold green]Auto-Share ke FB Reels:[/bold green] Aktif (guna ayat sama seperti Post #2)\n"
                 f"[dim]Sumber Video MP4 B2: {game.get('video_proxy_url') or 'Tiada'}[/dim]",
-                title=f"[bold magenta]POST #2 :: VIDEO GAMEPLAY SAHAJA ({len(post2_video_caption)} aksara)[/bold magenta]",
+                title=f"[bold magenta]POST #2 & REELS :: VIDEO GAMEPLAY ({len(post2_video_caption)} aksara)[/bold magenta]",
                 border_style="magenta",
             )
         )
@@ -1385,6 +1468,7 @@ def main() -> None:
                 "post1_shopee_comment_id": fb_res["post1_shopee_comment_id"],
                 "post2_video_id": fb_res["post2_video_id"],
                 "post2_interaction_comment_id": fb_res["post2_interaction_comment_id"],
+                "post3_reel_id": fb_res["post3_reel_id"],
                 "game_uid": game["game_uid"],
                 "game_title": game["title"],
                 "region": game["region"],
@@ -1438,6 +1522,7 @@ def main() -> None:
         tbl.add_row("Komen Post #1 (Shopee DB)", f"{shopee_prod['product_code']} -> {shopee_prod['shopee_url']}")
         tbl.add_row("Post #2 (Video Gameplay Sahaja)", f"{fb_res['post2_video_id']} ({len(post2_video_caption)} aksara)")
         tbl.add_row("Komen Post #2 (Interaksi)", fb_res["post2_interaction_comment_id"])
+        tbl.add_row("Post #3 (Auto-Share FB Reels)", fb_res["post3_reel_id"])
         tbl.add_row("Masa Siap Keseluruhan", f"{elapsed} saat")
         console.print(tbl)
 
