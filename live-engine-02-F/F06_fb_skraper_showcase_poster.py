@@ -1,33 +1,24 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# PROJEK: PS2-RETRO-NOSTALGIA - ENJIN PENERBITAN KATALOG SKRAPER KE FB (F06)
+# PROJEK: PS2-RETRO-NOSTALGIA - ENJIN PENERBITAN 2-POST KATALOG SKRAPER FB (F06)
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-02-F/F06_fb_skraper_showcase_poster.py
 #
-# FUNGSI UTAMA:
-# 1. Memilih 1 game PS2 berstatus `READY` & `UNPOSTED` daripada:
-#    `/home/braderdin/ps2-retro-nostalgia/data/ps2_skraper_catalog.db`
-#    (mengecualikan 100% rekod `NOT_FOUND`, menyemak kunci pendua di 10 shard
-#    Redis `F03`, dan mengitar semula pusingan hanya apabila semua game sah
-#    telah selesai diterbitkan).
-# 2. Menggilirkan 4 Mod Penalaan Model `Qwen3.5-4B-Q4_K_M.gguf` secara adil:
-#    - M1_FAKTA_KETAT       (temp=0.35, top_p=0.82, top_k=30, repeat_penalty=1.15)
-#    - M2_ULASAN_KOLEKTOR   (temp=0.45, top_p=0.85, top_k=35, repeat_penalty=1.16)
-#    - M3_PLOT_SINEMATIK    (temp=0.65, top_p=0.90, top_k=45, repeat_penalty=1.15)
-#    - M4_NOSTALGIA_EKSPRESIF (temp=0.72, top_p=0.92, top_k=50, repeat_penalty=1.18)
-# 3. Pemprosesan Berasingan Tanpa Sejarah Chat (`1 Tugasan = 1 Panggilan Stateless`):
-#    - Panggilan 1: Kapsyen utama Bahasa Melayu (450–850 aksara) berpandukan
-#      sinopsis rasmi + soalan interaksi di penghujung ayat.
-#    - Panggilan 2: Komen Pertama (soalan interaksi pembaca spesifik sinopsis).
-# 4. Muat naik serentak 3 aset media B2 (`Box 2D` + `Screenshot` + `Video Gameplay`):
-#    - Album Utama FB: Foto #1 `Box 2D` + Foto #2 `Screenshot Gameplay`.
-#    - Komen #1: Soalan interaksi janaan AI + pautan tontonan klip `Video Gameplay`.
-#    - Komen #2: 18 variasi templat promosi santai + pautan produk Shopee.
+# ALIRAN PENERBITAN 2 HANTARAN BERASINGAN DI FACEBOOK PAGE:
+# 1. POST PERTAMA (Album 2 Foto: Box 2D + Screenshot):
+#    - Kapsyen AI #1 (Stateless, 450–850 aksara Bahasa Melayu Malaysia)
+#      berpandukan sinopsis rasmi + interaksi pembaca di akhir ayat.
+#    - 1 Komen Sahaja (Tanpa foto/video): Templat promosi bergilir + pautan
+#      produk sebenar daripada `data/ps2_shopee_products.db`.
+# 2. POST KEDUA (Video Gameplay MP4 Sahaja):
+#    - Kapsyen AI #2 (Stateless, 240–420 aksara): Ayat sambungan daripada Post #1
+#      yang memperkenalkan klip video gameplay permainan tersebut.
+#    - 1 Komen Interaksi Selamat (Fail-safe, tanpa media/link): Soalan sembang
+#      santai untuk memancing komen tanpa risiko ralat pemprosesan video FB.
 # ==============================================================================
 
 import argparse
 import importlib.util
 import json
-import random
 import re
 import sqlite3
 import sys
@@ -73,8 +64,12 @@ ps2art_vector = f04.ps2art_vector
 MYT = timezone(timedelta(hours=8))
 
 SKRAPER_DB_PATH: Path = fcfg.DATA_DIR / "ps2_skraper_catalog.db"
-MIN_CAPTION_CHARS = 450
-MAX_CAPTION_CHARS = 850
+SHOPEE_PRODUCTS_DB_PATH: Path = fcfg.DATA_DIR / "ps2_shopee_products.db"
+
+MIN_POST1_CHARS = 450
+MAX_POST1_CHARS = 850
+MIN_POST2_CHARS = 220
+MAX_POST2_CHARS = 450
 
 # ==============================================================================
 # 1. EMPAT MOD PENALAAN AI TERPILIH (BERGILIR-GILIR SECARA ADIL)
@@ -88,7 +83,7 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
         "top_k": 30,
         "repeat_penalty": 1.15,
         "style_prompt": (
-            "Gaya penceritaan berfakta, jelas, dan tersusun dalam Bahasa Melayu santai Malaysia. "
+            "Gaya penceritaan berfakta, jelas, dan tersusun dalam Bahasa Melayu Malaysia yang santai. "
             "Huraikan jalan cerita utama, watak, dan tarikan permainan ini berpandukan 100% sinopsis "
             "rasmi tanpa menambah maklumat rekaan. Akhiri perenggan terakhir dengan satu ayat soalan "
             "ringkas yang mengajak pembaca berkongsi kenangan mereka."
@@ -118,7 +113,7 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
         "style_prompt": (
             "Gaya penceritaan dramatik yang memikat perhatian sejak ayat pertama. "
             "Gambarkan konflik utama atau misi mendebarkan permainan ini mengikut fakta sinopsis asal "
-            "dalam Bahasa Melayu semula jadi, dan akhiri dengan ajakan bersembang di ruangan komen."
+            "dalam Bahasa Melayu Malaysia semula jadi, dan akhiri dengan ajakan bersembang di ruangan komen."
         ),
     },
     {
@@ -137,162 +132,548 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
 ]
 
 # ==============================================================================
-# 2. LAPAN BELAS (18) VARIASI TEMPLAT KOMEN PROMOSI PRODUK SHOPEE
+# 2. LIMA PULUH (50) VARIASI TEMPLAT KOMEN PRODUK SHOPEE (POST #1 SAHAJA)
 # ==============================================================================
-SHOPEE_COMMENT_TEMPLATES: List[Dict[str, str]] = [
+SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
     {
         "id": "SHP_T01",
         "text": (
-            "Rindu nak layan balik game {title} atau koleksi PS2 zaman dulu? Kami ada sediakan "
-            "Pendrive Game PS2 Plug & Play siap isi game pilihan terus cucuk kat konsol:\n"
-            "👉 {pendrive_url}"
+            "🎮 Rindu nak layan semula game {title} atau koleksi klasik PS2 kat rumah tanpa pening kepala CD calar? "
+            "Boleh tengok pakej {product_name} ({game_hint}) kat Shopee ni geng:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T02",
         "text": (
-            "Konsol PS2 lama kat rumah masih elok tapi CD dah calar? Boleh guna Pendrive PS2 siap game "
-            "macam {title} dan puluhan tajuk klasik lain, terus main tanpa pening kepala:\n"
-            "🎮 {pendrive_url}"
+            "🕹️ Konsol PS2 lama kat rumah masih elok tapi disk dah susah nak baca? Boleh terus guna "
+            "{product_name} ({game_hint}) siap isi game pilihan macam {title}:
+"
+            "🔥 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T03",
         "text": (
-            "Nak simpan progress misi {title} supaya tak hilang bila tutup konsol? Pastikan guna "
-            "Memory Card PS2 yang stabil serta Pendrive Game siap pasang di sini:\n"
-            "💾 Memory Card: {mc_url}\n"
-            "🕹️ Pendrive Game: {pendrive_url}"
+            "💾 Nak simpan progress misi {title} dengan selamat dan main terus melalui USB? Semak pilihan "
+            "{product_name} ({game_hint}) di kedai Shopee kami:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T04",
         "text": (
-            "Bagi peminat genre {genre}, memang puas hati kalau dapat layan semula {title} di skrin TV. "
-            "Boleh tengok pakej Pendrive PS2 & aksesori lengkap kedai kami di Shopee:\n"
-            "🛒 {pendrive_url}"
+            "🛒 Bagi peminat genre {genre}, memang puas hati kalau dapat layan balik {title} kat TV ruang tamu. "
+            "Usha pakej {product_name} ({game_hint}) di sini:
+"
+            "✨ {shopee_url}"
         ),
     },
     {
         "id": "SHP_T05",
         "text": (
-            "Hujung minggu ni kalau nak mengimbau nostalgia era 2000-an dengan {title}, kami ada "
-            "stok Pendrive PS2 siap uji satu per satu sebelum pos:\n"
-            "🔥 {pendrive_url}"
+            "🔥 Hujung minggu ni kalau nak mengimbau kenangan zaman 2000-an dengan {title}, kami ada sediakan "
+            "{product_name} ({game_hint}) siap uji sebelum pos:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T06",
         "text": (
-            "Tak perlu susah payah cari CD lama lagi—cucuk sahaja Pendrive PS2 terus boleh layan "
-            "koleksi klasik termasuk {title}. Semak pilihan kapasiti di sini:\n"
-            "👉 {pendrive_url}"
+            "⚡ Tak perlu susah payah cari CD lama lagi—cucuk je terus boleh layan koleksi klasik termasuk {title}. "
+            "Tengok butiran {product_name} kat sini:
+"
+            "🎮 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T07",
         "text": (
-            "Tengah mencari Memory Card PS2 untuk save game {title} atau nak tambah koleksi game "
-            "dalam Pendrive? Singgah tengok senarai penuh di Shopee kami:\n"
-            "💾 {mc_url}\n"
-            "🎮 {pendrive_url}"
+            "🕹️ Khas untuk geng PS2 Fat & Slim yang nak hidupkan semula konsol lama kat rumah untuk main {title}! "
+            "Klik pautan {product_name} ({game_hint}) di bawah:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T08",
         "text": (
-            "Ramai tanya kat mana nak dapat koleksi game PS2 macam {title} yang terus boleh main kat "
-            "PS2 Fat atau Slim. Boleh terus semak pautan kedai Shopee di bawah:\n"
-            "🕹️ {pendrive_url}"
+            "✨ Ramai tanya kat mana nak dapat set game PS2 macam {title} yang terus Plug & Play. "
+            "Boleh semak {product_name} ({game_hint}) di Shopee rasmi kami:
+"
+            "🛒 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T09",
         "text": (
-            "Simpan nostalgia PS2 anda elok-elok! Untuk yang nak tambah koleksi game retro seperti "
-            "{title} dalam satu pendrive kemas, boleh tengok kat sini:\n"
-            "✨ {pendrive_url}"
+            "🎮 Simpan nostalgia PS2 anda elok-elok! Untuk yang nak tambah koleksi game retro seperti {title}, "
+            "boleh pilih pakej {product_name} di sini:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T10",
         "text": (
-            "Layan {title} memang makan berjam-jam nak habiskan setiap misi. Jangan lupa sediakan "
-            "Memory Card PS2 yang cukup ruang save & Pendrive game siap isi:\n"
-            "💾 {mc_url}\n"
-            "🔥 {pendrive_url}"
+            "🔥 Layan {title} memang makan berjam-jam nak habiskan setiap misi. Pastikan konsol korang lengkap dengan "
+            "{product_name} ({game_hint}) dari kedai kami:
+"
+            "💾 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T11",
         "text": (
-            "Khas untuk geng PS2 Malaysia yang masih simpan konsol legenda kat rumah—boleh tambah "
-            "koleksi {title} dan ratusan tajuk lain melalui Pendrive PS2 kami:\n"
-            "👉 {pendrive_url}"
+            "🏆 Untuk geng PS2 Malaysia yang masih simpan konsol legenda dalam almari—boleh tambah tajuk {title} "
+            "melalui {product_name} ({game_hint}) kat sini:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T12",
         "text": (
-            "Lens PS2 dah lemah nak baca cakera? Tukar ke cara moden guna Pendrive Game PS2—lebih "
-            "lancar untuk layan {title} dan game kegemaran anda:\n"
-            "🎮 {pendrive_url}"
+            "📀 Laser PS2 dah lemah nak baca cakera? Tukar ke sistem USB yang lebih lancar untuk layan {title} "
+            "dengan {product_name} ({game_hint}):
+"
+            "⚡ {shopee_url}"
         ),
     },
     {
         "id": "SHP_T13",
         "text": (
-            "Nak hadiahkan diri sendiri kenangan zaman sekolah dulu dengan {title}? Jom usha "
-            "pakej Pendrive Game PS2 siap pasang di kedai Shopee kami:\n"
-            "🛒 {pendrive_url}"
+            "🛒 Nak imbau semula kenangan zaman sekolah dulu dengan {title}? Jom tengok pilihan "
+            "{product_name} ({game_hint}) di kedai Shopee kami:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T14",
         "text": (
-            "Setiap pendrive PS2 kami diuji terlebih dahulu supaya anda tinggal cucuk dan terus "
-            "main tajuk klasik seperti {title}. Lihat pilihan di sini:\n"
-            "🕹️ {pendrive_url}"
+            "🛡️ Setiap unit {product_name} kami uji satu per satu supaya anda tinggal cucuk dan terus main "
+            "tajuk klasik seperti {title}. Semak di sini:
+"
+            "🕹️ {shopee_url}"
         ),
     },
     {
         "id": "SHP_T15",
         "text": (
-            "Dari game aksi sampai ke sukan dan pengembaraan macam {title}, semuanya boleh dimuatkan "
-            "dalam Pendrive PS2 mengikut pilihan saiz anda:\n"
-            "👉 {pendrive_url}"
+            "🎯 Dari game aksi sampai ke sukan dan pengembaraan macam {title}, semuanya boleh disusun dalam "
+            "{product_name} ({game_hint}) mengikut pilihan anda:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T16",
         "text": (
-            "Pastikan save data {title} anda selamat dengan Memory Card PS2 yang diuji berfungsi "
-            "baik, atau dapatkan sekali set Pendrive Game PS2 di sini:\n"
-            "💾 {mc_url}\n"
-            "🎮 {pendrive_url}"
+            "⚡ Jangan biarkan PS2 lama tersadai berhabuk kat rumah! Hidupkan semula untuk layan {title} "
+            "menggunakan {product_name} ({game_hint}) kat sini:
+"
+            "🔥 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T17",
         "text": (
-            "Bila tengok balik paparan {title} ni memang rasa nak pasang semula PS2 malam ni! "
-            "Kalau perlukan Pendrive siap game PS2, boleh terus klik pautan ini:\n"
-            "🔥 {pendrive_url}"
+            "📺 Bila tengok balik paparan {title} ni memang rasa nak pasang semula PS2 malam ni! "
+            "Kalau perlukan {product_name}, boleh terus klik pautan ini:
+"
+            "👉 {shopee_url}"
         ),
     },
     {
         "id": "SHP_T18",
         "text": (
-            "Koleksi lengkap era PlayStation 2 termasuk {title} sedia untuk dibawa pulang dalam "
-            "Pendrive Plug & Play. Semak harga & senarai game di Shopee:\n"
-            "🛒 {pendrive_url}"
+            "🌟 Koleksi era PlayStation 2 termasuk {title} sedia untuk dibawa pulang dengan "
+            "{product_name} ({game_hint}). Semak senarai penuh di Shopee:
+"
+            "🛒 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T19",
+        "text": (
+            "🚀 Dah penat tiup CD PS2 tapi masih sangkut kat skrin loading? Jom beralih ke {product_name} "
+            "({game_hint}) untuk layan {title} dengan tenang:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T20",
+        "text": (
+            "👾 Geng retro 30-an & 40-an! Jom hidupkan balik bunyi boot ikonik PS2 kat TV ruang tamu dengan {title}. "
+            "Usha pakej {product_name} di sini:
+"
+            "🎮 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T21",
+        "text": (
+            "💡 Tip mudah dari min: main {title} terus melalui USB supaya lens PS2 tak cepat rosak! "
+            "Tengok pilihan {product_name} ({game_hint}) kat Shopee:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T22",
+        "text": (
+            "🎉 Nak layan {title} beramai-ramai dengan adik-beradik atau anak-anak cuti nanti? "
+            "Sediakan siap-siap {product_name} ({game_hint}) kat sini:
+"
+            "🛒 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T23",
+        "text": (
+            "🔧 Tak kira konsol PS2 Fat atau Slim kat rumah, kami ada set {product_name} ({game_hint}) "
+            "yang serasi untuk main {title}. Klik sini geng:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T24",
+        "text": (
+            "📲 Boleh pilih sendiri senarai tajuk game PS2 kegemaran korang termasuk {title}! "
+            "Tekan pautan {product_name} ({game_hint}) di bawah:
+"
+            "🔥 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T25",
+        "text": (
+            "🏁 Jangan tunggu lama-lama kalau dah teringin nak habiskan misi {title}! "
+            "Dapatkan {product_name} ({game_hint}) terus dari kedai Shopee kami:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T26",
+        "text": (
+            "💎 Khazanah game {genre} terbaik zaman PlayStation 2 macam {title} memang rugi kalau tak simpan. "
+            "Semak pakej {product_name} di sini:
+"
+            "✨ {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T27",
+        "text": (
+            "🕹️ Nak pasang balik DualShock 2 dan layan {title} sampai pagi macam zaman bujang dulu? "
+            "Klik sini untuk tengok {product_name} ({game_hint}):
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T28",
+        "text": (
+            "📦 Penghantaran pantas dari Malaysia & dibungkus kemas dengan bubble wrap! "
+            "Order {product_name} ({game_hint}) siap game {title} kat sini:
+"
+            "🛒 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T29",
+        "text": (
+            "🎮 Masih tercari-cari kat mana nak beli game PS2 macam {title} dalam bentuk pendrive atau hardisk? "
+            "Terus klik {product_name} di bawah:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T30",
+        "text": (
+            "⚡ Jimat masa & jimat duit! Satu {product_name} ({game_hint}) dah cukup untuk muatkan {title} "
+            "bersama puluhan tajuk popular lain:
+"
+            "🔥 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T31",
+        "text": (
+            "💾 Risau save data {title} hilang tengah jalan? Lengkapkan set PS2 anda dengan "
+            "{product_name} ({game_hint}) yang diuji stabil:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T32",
+        "text": (
+            "🌟 Buat kejutan untuk suami, abang, atau member kaki game PS2 dengan menghadiahkan {title}! "
+            "Tengok {product_name} ({game_hint}) di Shopee:
+"
+            "🎁 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T33",
+        "text": (
+            "🕹️ Tak payah pening kepala setting rumit—terima barang terus cucuk kat port USB PS2 dan main {title}! "
+            "Semak {product_name} di sini:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T34",
+        "text": (
+            "🔥 Antara tajuk paling ramai peminat {genre} minta masukkan dalam pendrive ialah {title}! "
+            "Korang pun boleh tempah {product_name} ({game_hint}) kat sini:
+"
+            "🛒 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T35",
+        "text": (
+            "🎯 Nak kumpul balik semua siri legenda PlayStation 2 termasuk {title}? "
+            "Pilih kapasiti {product_name} ({game_hint}) ikut bajet anda:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T36",
+        "text": (
+            "📺 Hidupkan suasana kedai game zaman 2000-an terus di ruang tamu rumah anda dengan {title}! "
+            "Klik {product_name} ({game_hint}) di bawah:
+"
+            "🎮 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T37",
+        "text": (
+            "🛡️ Kami hanya guna storan berkualiti tinggi supaya loading {title} di PS2 lancar tanpa sangkut. "
+            "Lihat pakej {product_name} di sini:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T38",
+        "text": (
+            "🚀 Dari PS2 Fat tebal sampai ke PS2 Slim nipis, semua boleh layan {title} dengan set yang tepat! "
+            "Semak {product_name} ({game_hint}) kat Shopee:
+"
+            "⚡ {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T39",
+        "text": (
+            "🎮 Dulu kena sewa kat kedai game sejam dua je, sekarang boleh main {title} puas-puas kat rumah! "
+            "Dapatkan {product_name} ({game_hint}) di sini:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T40",
+        "text": (
+            "✨ Nak tahu berapa banyak game PS2 boleh muat sekali dengan {title}? "
+            "Klik pautan {product_name} ({game_hint}) untuk tengok senarai penuh:
+"
+            "🛒 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T41",
+        "text": (
+            "🕹️ Jangan simpan PS2 kesayangan dalam kotak lama-lama! Keluarkan balik dan layan {title} "
+            "guna {product_name} ({game_hint}):
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T42",
+        "text": (
+            "🔥 Mood retro dah sampai bila tengok gambar {title} ni! Jom tambah koleksi game PS2 korang "
+            "dengan {product_name} ({game_hint}) kat sini:
+"
+            "🎮 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T43",
+        "text": (
+            "💾 Lengkapkan setup PlayStation 2 kat rumah dengan {product_name} ({game_hint})—senang nak "
+            "layan {title} bila-bila masa tanpa cakera:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T44",
+        "text": (
+            "🏆 Pilihan nombor satu peminat konsol klasik Malaysia! Tempah {product_name} ({game_hint}) "
+            "siap masukkan {title} di Shopee kami:
+"
+            "🛒 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T45",
+        "text": (
+            "🎯 Tak jumpa CD {title} kat kedai biasa? Jangan risau, kami boleh masukkan terus dalam "
+            "{product_name} ({game_hint}) untuk anda:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T46",
+        "text": (
+            "⚡ Plug, Play & terus layan nostalgia {title}! Semak stok terkini {product_name} ({game_hint}) "
+            "di kedai Shopee rasmi kami:
+"
+            "🔥 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T47",
+        "text": (
+            "🕹️ Sambil-sambil imbau kenangan {title}, jom tengok pakej {product_name} ({game_hint}) "
+            "yang sedia dihantar terus ke pintu rumah anda:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T48",
+        "text": (
+            "🎮 Satu pendrive penuh dengan memori zaman sekolah! Masukkan {title} dalam senarai tempahan "
+            "{product_name} ({game_hint}) anda kat sini:
+"
+            "✨ {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T49",
+        "text": (
+            "📺 Lagi syok layan {title} bila semua game tersusun kemas dalam menu OPL! "
+            "Dapatkan {product_name} ({game_hint}) di Shopee sekarang:
+"
+            "👉 {shopee_url}"
+        ),
+    },
+    {
+        "id": "SHP_T50",
+        "text": (
+            "🚀 Klik pautan di bawah untuk lihat koleksi lengkap PS2 termasuk {title} dalam pakej "
+            "{product_name} ({game_hint})—terus main tanpa tunggu lama:
+"
+            "🛒 {shopee_url}"
         ),
     },
 ]
 
+# ==============================================================================
+# 2B. LIMA PULUH (50) VARIASI TEMPLAT KOMEN INTERAKSI POST #2 (VIDEO GAMEPLAY)
+# ==============================================================================
+VIDEO_INTERACTION_TEMPLATES_50: List[Dict[str, str]] = [
+    {"id": "VID_I01", "text": "🎮 Tengok balik klip gameplay {title} ni memang menggamit memori zaman PS2 dulu! Korang dulu sempat habiskan sampai tamat ke?"},
+    {"id": "VID_I02", "text": "🕹️ Siapa kat sini pernah layan {title} ({release_year}) masa zaman sekolah atau kolej dulu? Cuba komen sikit part mana paling best!"},
+    {"id": "VID_I03", "text": "🔥 Padu betul bila tengok semula aksi {title} kat PS2 ni! Korang dulu main solo ke bergilir-gilir dengan member kat ruang tamu?"},
+    {"id": "VID_I04", "text": "📺 Bila dengar bunyi & tengok paparan gameplay {title} ni terus teringat TV kotak kat rumah dulu. Korang bagi berapa bintang untuk game ni?"},
+    {"id": "VID_I05", "text": "💾 Masa main {title} dulu, berapa banyak ruang Memory Card 8MB korang habis simpan save data game ni?"},
+    {"id": "VID_I06", "text": "⚡ Antara banyak-banyak game genre {genre} kat PS2, {title} ni memang ada aura tersendiri. Pernah main tak geng?"},
+    {"id": "VID_I07", "text": "🎯 Jujur cakap, masa korang layan {title} dulu senang ke susah nak lepas misi-misi awal dia?"},
+    {"id": "VID_I08", "text": "🏆 Kalau korang masih simpan konsol PS2 kat rumah, {title} ni memang antara tajuk wajib ada dalam senarai main semula!"},
+    {"id": "VID_I09", "text": "👾 Nostalgia betul tengok grafik & pergerakan {title} ni! Agak-agak kalau main balik malam ni masih ingat lagi tak kawalan butang dia?"},
+    {"id": "VID_I10", "text": "🕹️ Geng PS2 Malaysia! Siapa kat sini kenal sangat dengan tajuk {title} ni? Cuba angkat tangan sikit kat ruangan komen 👇"},
+    {"id": "VID_I11", "text": "🔥 Dulu kat kedai game atau rumah kawan, {title} ni antara yang selalu jadi pilihan! Korang paling suka bahagian mana dalam gameplay ni?"},
+    {"id": "VID_I12", "text": "🎬 Baru tengok sedutan video {title} ni pun dah rasa nak pasang balik DualShock 2! Korang pernah tamatkan game ni berapa kali?"},
+    {"id": "VID_I13", "text": "💬 Min nak tanya geng retro semua—apa kenangan paling kelakar atau epik korang masa layan {title} zaman PS2 dulu?"},
+    {"id": "VID_I14", "text": "🚀 Zaman PS2 dulu tak payah internet laju pun dah cukup puas hati layan {title} berjam-jam! Setuju tak geng?"},
+    {"id": "VID_I15", "text": "🎮 Antara {title} dengan game-game {genre} PS2 yang lain, mana satu paling lama melekat dalam memori korang?"},
+    {"id": "VID_I16", "text": "🛡️ Siapa dulu main {title} jenis terus redah misi tanpa tengok panduan, dan siapa jenis guna kod cheat atau buku panduan? 😆"},
+    {"id": "VID_I17", "text": "✨ Tengok gameplay {title} ({release_year}) ni buat min teringat zaman kumpul duit belanja semata-mata nak beli CD game baru!"},
+    {"id": "VID_I18", "text": "🕹️ Kalau diberi peluang hidupkan semula PS2 hujung minggu ni, korang nak layan balik {title} ni dulu atau game lain?"},
+    {"id": "VID_I19", "text": "🔥 Gameplay klasik macam {title} ni walaupun dah berbelas tahun, feel dia kat konsol PS2 tetap tak boleh lawan!"},
+    {"id": "VID_I20", "text": "🎯 Cuba teka—dalam {title} ni, bahagian mana yang selalu buat korang rasa paling mencabar masa mula-mula main dulu?"},
+    {"id": "VID_I21", "text": "📺 Dulu berebut alat kawalan dengan adik-beradik kat rumah semata-mata nak giliran main {title}! Siapa pernah macam ni? 😄"},
+    {"id": "VID_I22", "text": "💾 Nasib baik zaman sekarang dah boleh simpan ratusan game PS2 termasuk {title} dalam satu pendrive. Korang dah cuba ke belum?"},
+    {"id": "VID_I23", "text": "🌟 Satu perkataan untuk menggambarkan pengalaman korang main {title} di PlayStation 2 dulu—apa dia geng?"},
+    {"id": "VID_I24", "text": "🎮 Ramai peminat PS2 terlepas pandang tajuk {title} ni dulu, padahal gameplay dia memang layan! Korang sempat cuba tak?"},
+    {"id": "VID_I25", "text": "🕹️ Lepas tengok video gameplay {title} ni, terus rasa rindu bunyi boot skrin merah/biru PS2 kan? Komen sikit geng!"},
+    {"id": "VID_I26", "text": "⏱️ Paling lama korang pernah duduk depan TV layan {title} tanpa henti berapa jam geng? Min dulu sampai mak panggil makan pun tak dengar 😂"},
+    {"id": "VID_I27", "text": "🎧 Bunyi kesan khas & muzik latar dalam {title} ni memang ikonik! Siapa masih ingat lagi suasana masa main game ni?"},
+    {"id": "VID_I28", "text": "🥇 Dalam skala 1 sampai 10, berapa markah korang bagi untuk keseronokan gameplay {title} ({release_year}) ni?"},
+    {"id": "VID_I29", "text": "🕹️ Siapa kat sini pernah pinjam atau tukar-tukar CD {title} dengan kawan sekolah dulu? Mengaku cepat! 😆"},
+    {"id": "VID_I30", "text": "🔥 Tengok pergerakan watak & aksi dalam klip {title} ni—memang tak hairan kenapa PS2 jadi konsol paling legenda sepanjang zaman!"},
+    {"id": "VID_I31", "text": "🎮 Kalau korang jumpa balik kawan lama yang pernah main {title} sama-sama dulu, mesti terus borak panjang punya! Tag member korang kat bawah 👇"},
+    {"id": "VID_I32", "text": "💥 Momen paling cemas masa main {title} dulu—bila tengah lawan musuh kuat tapi terlupa nak save game kat Memory Card! Pernah kena tak? 😅"},
+    {"id": "VID_I33", "text": "🌟 Apa yang buat {title} ni lain daripada game {genre} biasa pada era PlayStation 2 dulu? Kongsi pendapat korang sikit!"},
+    {"id": "VID_I34", "text": "🕹️ Dulu kalau pergi kedai game sewa sejam RM2, sempat ke nak habiskan satu misi {title} ni geng? 😂"},
+    {"id": "VID_I35", "text": "🎬 Sedutan video {title} ni bukti grafik PS2 tahun {release_year} memang dah cukup padu pada zamannya! Setuju tak?"},
+    {"id": "VID_I36", "text": "👾 Antara semua watak atau kenderaan dalam {title}, mana satu yang selalu jadi pilihan utama korang masa mula-mula main?"},
+    {"id": "VID_I37", "text": "🔥 Siapa kat sini jenis suka ulang main {title} walaupun dah pernah tamatkan jalan cerita dia? Memang legend!"},
+    {"id": "VID_I38", "text": "🎯 Cuba bagitahu satu sebab kenapa generasi gamer sekarang patut cuba rasa pengalaman main {title} di PS2!"},
+    {"id": "VID_I39", "text": "📺 Dulu masa main {title}, korang duduk bersila atas lantai depan TV ke baring atas sofa? Nostalgia betul bila ingat balik!"},
+    {"id": "VID_I40", "text": "⚡ Tengok aksi pantas dalam klip {title} ni—butang X, Petak, Segitiga, Bulat kat DualShock 2 memang berpeluh jari menekan!"},
+    {"id": "VID_I41", "text": "🏆 Kalau ada pertandingan {title} antara geng PS2 Retro Nostalgia, agak-agak korang boleh menang tak? 💪"},
+    {"id": "VID_I42", "text": "🎮 Siapa yang baru pertama kali tengok gameplay {title} ({release_year}) ni, nampak menarik tak untuk dicuba hujung minggu ni?"},
+    {"id": "VID_I43", "text": "💾 Zaman dulu sanggup padam save data game lain kat Memory Card 8MB semata-mata nak bagi ruang untuk {title}! Siapa pernah buat macam ni? 😆"},
+    {"id": "VID_I44", "text": "🌟 Antara grafik, jalan cerita, dengan kawalan gameplay dalam {title}—mana satu yang paling korang puji?"},
+    {"id": "VID_I45", "text": "🕹️ Rindu betul zaman balik sekolah terus campak beg dan tekan butang kuasa PS2 untuk sambung misi {title}!"},
+    {"id": "VID_I46", "text": "🔥 Tengok klip {title} ni baru teringat betapa kreatifnya pembangun game era PS2 dulu—setiap tajuk ada identiti sendiri!"},
+    {"id": "VID_I47", "text": "🎯 Geng {genre} sejati mesti kenal punya dengan {title}! Cuba komen emoji 🔥 kalau korang pernah layan game ni!"},
+    {"id": "VID_I48", "text": "🎬 Minit mana dalam klip gameplay {title} ni yang paling buat korang rasa teruja nak pasang konsol balik?"},
+    {"id": "VID_I49", "text": "👾 Walaupun konsol moden sekarang grafik lagi realistik, keseronokan lepak main {title} kat PS2 tetap tiada tandingan!"},
+    {"id": "VID_I50", "text": "🕹️ Siapa masih simpan lagi salinan atau save data lama {title} kat rumah sampai hari ni? Korang memang pengumpul sejati! 👏"},
+]
+
+# Penapis perkataan Indonesia supaya kekal 100% Bahasa Melayu Malaysia
+INDONESIAN_REPLACEMENTS: List[Tuple[str, str]] = [
+    (r"\bayo\b", "jom"),
+    (r"\byuk\b", "jom"),
+    (r"\bbisa\b", "boleh"),
+    (r"\bbanget\b", "sangat"),
+    (r"\bnggak\b", "tak"),
+    (r"\bngak\b", "tak"),
+    (r"\bgak\b", "tak"),
+    (r"\bbikin\b", "buat"),
+    (r"\bgampang\b", "senang"),
+    (r"\bcobain\b", "cuba"),
+    (r"\bcoba\b", "cuba"),
+    (r"\bcocok\b", "sesuai"),
+    (r"\bkalian\b", "korang"),
+    (r"\bteman-teman\b", "kawan-kawan"),
+    (r"\bkeren\b", "hebat"),
+    (r"\bseru\b", "menarik"),
+    (r"\bgame ini\b", "game ni"),
+    (r"\bkepribadian\b", "perwatakan"),
+    (r"\bkerusakan\b", "kerosakan"),
+    (r"\bmaupun\b", "mahupun"),
+    (r"\bmenantang\b", "mencabar"),
+    (r"\bkesian\b", "teruja"),
+    (r"\baku\b", "min"),
+    (r"\bsaya\b", "min"),
+]
+
 
 # ==============================================================================
-# 3. PEMILIHAN GAME PINTAR (ELAK NOT_FOUND & KITAR SEMULA BILA SEMUA HABIS)
+# 3. PEMBACA PRODUK SHOPEE SEBENAR (`data/ps2_shopee_products.db`) & GAME KATALOG
 # ==============================================================================
 def _clean_wal(db_path: Path) -> None:
     if not db_path.exists():
@@ -309,6 +690,68 @@ def _clean_wal(db_path: Path) -> None:
         Path(f"{db_path}{suffix}").unlink(missing_ok=True)
 
 
+def pick_rotating_shopee_product_from_db(
+    db_path: Path = SHOPEE_PRODUCTS_DB_PATH,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """
+    Membaca 10 produk Shopee sebenar (`SHP_001` .. `SHP_010`) terus daripada
+    `/home/braderdin/ps2-retro-nostalgia/data/ps2_shopee_products.db` dan menggilirkan
+    setiap link secara adil menggunakan Redis (`ps2art:rotate:shopee_products`).
+    """
+    if not db_path.exists():
+        raise FileNotFoundError(f"Pangkalan data produk Shopee tidak ditemui di: {db_path}")
+
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM shopee_products WHERE is_active = 1 ORDER BY times_promoted ASC, id ASC"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+    if not rows:
+        raise RuntimeError("Tiada produk aktif ditemui dalam data/ps2_shopee_products.db!")
+
+    by_code = {str(r["product_code"]): r for r in rows}
+    last_code = str(ps2art_redis.get_json("showcase:last_shopee_code") or "")
+    exclude_list = [last_code] if (last_code and len(by_code) > 1) else []
+
+    picked_code = ps2art_redis.pick_least_used_item(
+        pool_name="shopee_products",
+        candidate_ids=list(by_code.keys()),
+        exclude_ids=exclude_list,
+    )
+    chosen = by_code.get(picked_code or "", rows[0])
+
+    if not dry_run:
+        ps2art_redis.increment_rotation_score("shopee_products", str(chosen["product_code"]), delta=1.0)
+        ps2art_redis.set_json("showcase:last_shopee_code", str(chosen["product_code"]), ttl_seconds=30 * 86400)
+
+        now_iso = datetime.now(tz=MYT).isoformat()
+        conn_w = sqlite3.connect(str(db_path))
+        try:
+            conn_w.execute(
+                """
+                UPDATE shopee_products
+                SET times_promoted = times_promoted + 1,
+                    last_promoted_at = ?
+                WHERE product_code = ?
+                """,
+                (now_iso, str(chosen["product_code"])),
+            )
+            conn_w.commit()
+        finally:
+            conn_w.close()
+        _clean_wal(db_path)
+
+    return chosen
+
+
 def get_active_cycle_number() -> int:
     val = ps2art_redis.get_json("showcase:cycle_number")
     if isinstance(val, int) and val >= 1:
@@ -316,11 +759,10 @@ def get_active_cycle_number() -> int:
     return 1
 
 
-def select_next_unposted_game(db_path: Path) -> Tuple[Optional[Dict[str, Any]], int]:
+def select_next_unposted_game(db_path: Path = SKRAPER_DB_PATH) -> Tuple[Optional[Dict[str, Any]], int]:
     """
     Memilih 1 tajuk game berstatus `READY` (mengabaikan `NOT_FOUND` sepenuhnya)
-    yang belum diterbitkan pada pusingan semasa. Jika kesemua tajuk sah sudah
-    diterbitkan, pusingan ditetapkan semula secara automatik.
+    yang belum diterbitkan pada pusingan semasa.
     """
     if not db_path.exists():
         raise FileNotFoundError(f"Pangkalan data katalog tidak ditemui: {db_path}")
@@ -347,7 +789,6 @@ def select_next_unposted_game(db_path: Path) -> Tuple[Optional[Dict[str, Any]], 
             """
         ).fetchall()
 
-        # Jika semua game READY dalam DB sudah POSTED -> mulakan pusingan baharu
         if not candidates:
             ready_total = conn.execute(
                 "SELECT COUNT(*) FROM skraper_games WHERE catalog_status = 'READY'"
@@ -358,11 +799,7 @@ def select_next_unposted_game(db_path: Path) -> Tuple[Optional[Dict[str, Any]], 
             cycle_no += 1
             ps2art_redis.set_json("showcase:cycle_number", cycle_no)
             conn.execute(
-                """
-                UPDATE skraper_games
-                SET fb_post_status = 'UNPOSTED'
-                WHERE catalog_status = 'READY'
-                """
+                "UPDATE skraper_games SET fb_post_status = 'UNPOSTED' WHERE catalog_status = 'READY'"
             )
             conn.commit()
 
@@ -452,27 +889,36 @@ def load_qwen_text_engine() -> Llama:
     )
 
 
+def _scrub_indonesian_to_bm_malaysia(text: str) -> str:
+    out = text
+    for pattern, repl in INDONESIAN_REPLACEMENTS:
+        out = re.sub(pattern, repl, out, flags=re.IGNORECASE)
+    return out
+
+
 def _clean_ai_output(raw_text: str) -> str:
     txt = raw_text or ""
     txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.DOTALL | re.IGNORECASE)
     txt = re.sub(
-        r"^(?:kapsyen|komen|tajuk|cerita|hasil|output)\s*:\s*",
+        r"^(?:kapsyen|komen|tajuk|cerita|hasil|output|post\s*\d*)\s*:\s*",
         "",
         txt.strip(),
         flags=re.IGNORECASE,
     )
     txt = re.sub(r"https?://\S+", "", txt)
     txt = re.sub(r"#\w+", "", txt)
+    txt = _scrub_indonesian_to_bm_malaysia(txt)
+    txt = re.sub(r"[^\x00-\x7F]+", " ", txt)
     lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in txt.splitlines()]
     return "\n\n".join(ln for ln in lines if ln).strip()
 
 
-def _trim_at_sentence_boundary(text: str, max_chars: int) -> str:
+def _trim_at_sentence_boundary(text: str, max_chars: int, min_chars: int = 120) -> str:
     if len(text) <= max_chars:
         return text
     cut_zone = text[:max_chars]
     last_stop = max(cut_zone.rfind("."), cut_zone.rfind("!"), cut_zone.rfind("?"))
-    if last_stop >= MIN_CAPTION_CHARS:
+    if last_stop >= min_chars:
         return cut_zone[: last_stop + 1].strip()
     return cut_zone.rstrip(" ,;:-") + "."
 
@@ -486,27 +932,27 @@ def pick_next_ai_mood() -> Dict[str, Any]:
     return AI_MOOD_PRESETS[0]
 
 
-def generate_main_caption_stateless(
+def generate_post1_album_caption_stateless(
     llm: Llama,
     mood: Dict[str, Any],
     game: Dict[str, Any],
 ) -> str:
     """
-    Panggilan AI #1 (Stateless): Menjana kapsyen utama 450–850 aksara berdasarkan
-    sinopsis rasmi game berserta ayat interaksi pembaca di bahagian akhir.
+    Panggilan AI #1 (Stateless): Menjana kapsyen Post #1 (Album 2 Foto: Box 2D +
+    Screenshot) sepanjang 450–850 aksara dalam Bahasa Melayu Malaysia berserta
+    soalan interaksi pembaca di bahagian akhir.
     """
     system_prompt = (
-        "Anda ialah penulis kandungan halaman Facebook 'PS2 Retro Nostalgia' di Malaysia.\n"
+        "Anda ialah admin lelaki Malaysia berumur 35 tahun bagi halaman Facebook 'PS2 Retro Nostalgia'.\n"
         "PERATURAN WAJIB:\n"
-        "1. Tulis dalam Bahasa Melayu Malaysia yang natural, lancar, dan sedap dibaca.\n"
-        "2. PANJANG SASARAN: Mesti antara 520 hingga 820 aksara (had mutlak 450–850 aksara) "
-        "supaya penceritaan sempat dihabiskan dengan sempurna.\n"
-        "3. ANTI-HALUSINASI: Gunakan HANYA fakta daripada maklumat game dan sinopsis rasmi yang "
-        "diberikan. Jangan reka watak atau jalan cerita palsu.\n"
-        "4. INTERAKSI PEMBACA: Pada akhir perenggan terakhir, wajib sertakan satu ayat soalan atau "
-        "ajakan komen santai yang berkait terus dengan jalan cerita game ini.\n"
-        "5. FORMAT BERSIH: Terus tulis 2 hingga 3 perenggan tanpa label 'Kapsyen:', tanpa hashtag (#), "
-        "dan tanpa sebarang pautan URL."
+        "1. Tulis dalam Bahasa Melayu Malaysia yang santai dan semula jadi (bahasakan diri sebagai 'min' atau 'admin', sapa pembaca sebagai 'korang' atau 'geng'). DILARANG sebut 'pagi', 'petang', atau 'malam'.\n"
+        "2. DILARANG KERAS guna perkataan Indonesia seperti 'ayo', 'bisa', 'banget', 'nggak', 'cobain', 'cocok', 'yuk', 'kalian', atau 'seru'.\n"
+        "3. PANJANG SASARAN: Mesti antara 520 hingga 820 aksara (had mutlak 450–850 aksara) "
+        "supaya penceritaan sempat habis dengan ayat yang lengkap.\n"
+        "4. ANTI-HALUSINASI: Gunakan HANYA fakta daripada maklumat game dan sinopsis rasmi yang dibekalkan.\n"
+        "5. INTERAKSI PEMBACA: Pada akhir perenggan terakhir, wajib sertakan satu soalan santai yang "
+        "berkait terus dengan plot atau misi game ini.\n"
+        "6. FORMAT BERSIH: Terus tulis 2 hingga 3 perenggan tanpa label 'Kapsyen:', tanpa hashtag (#), dan tanpa URL."
     )
 
     user_prompt = (
@@ -520,12 +966,12 @@ def generate_main_caption_stateless(
         f"- Genre: {game.get('genre') or '-'}\n"
         f"- Bilangan Pemain: {game.get('players') or '1'}\n"
         f"- Sinopsis Rasmi: {game['synopsis_en']}\n\n"
-        "Hasilkan 1 kapsyen lengkap Bahasa Melayu (520–820 aksara) yang diakhiri dengan "
-        "interaksi pembaca berdasarkan sinopsis di atas:"
+        "Hasilkan 1 kapsyen lengkap Bahasa Melayu Malaysia (520–820 aksara) untuk Post #1 (Gambar Kotak & Screenshot) "
+        "yang diakhiri dengan interaksi pembaca berdasarkan sinopsis di atas:"
     )
 
     best_caption = ""
-    for attempt in range(1, 3):
+    for _ in range(1, 3):
         llm.reset()
         resp: Any = llm.create_chat_completion(
             messages=[
@@ -536,78 +982,142 @@ def generate_main_caption_stateless(
             top_p=float(mood["top_p"]),
             top_k=int(mood["top_k"]),
             repeat_penalty=float(mood["repeat_penalty"]),
-            max_tokens=430,
+            max_tokens=440,
         )
         cleaned = _clean_ai_output(str(resp["choices"][0]["message"]["content"] or ""))
-        trimmed = _trim_at_sentence_boundary(cleaned, MAX_CAPTION_CHARS)
+        trimmed = _trim_at_sentence_boundary(cleaned, MAX_POST1_CHARS, min_chars=MIN_POST1_CHARS)
         if len(trimmed) > len(best_caption):
             best_caption = trimmed
-        if MIN_CAPTION_CHARS <= len(trimmed) <= MAX_CAPTION_CHARS:
+        if MIN_POST1_CHARS <= len(trimmed) <= MAX_POST1_CHARS:
             return trimmed
 
     return best_caption
 
 
-def generate_first_comment_interaction_stateless(
+def generate_post2_video_continuation_stateless(
     llm: Llama,
     mood: Dict[str, Any],
     game: Dict[str, Any],
 ) -> str:
     """
-    Panggilan AI #2 (Stateless Berasingan): Menjana 1 komen pertama berbentuk
-    soalan sembang santai yang spesifik mengikut plot/sinopsis game tersebut.
+    Panggilan AI #2 (Stateless Berasingan): Menjana ayat sambungan untuk Post #2
+    (Video Gameplay Sahaja) yang menyambung cerita daripada Post #1 dan mengajak
+    pengikut menonton paparan gameplay sebenar dalam video ini.
     """
     system_prompt = (
-        "Anda ialah admin halaman Facebook 'PS2 Retro Nostalgia' di Malaysia. "
-        "Tugas anda hanya menulis SATU komen pertama yang ringkas (110 hingga 230 aksara) "
-        "untuk memulakan perbualan di ruangan komen berdasarkan sinopsis game PS2 yang diberi. "
-        "Gunakan Bahasa Melayu santai, mesra, tanpa hashtag (#), tanpa link, dan tanpa label."
+        "Anda ialah admin halaman Facebook 'PS2 Retro Nostalgia' di Malaysia.\n"
+        "PERATURAN WAJIB:\n"
+        "1. Tulis 1 hingga 2 perenggan pendek (240 hingga 420 aksara) sebagai AYAT SAMBUNGAN daripada hantaran "
+        "gambar sebelumnya untuk memperkenalkan video gameplay sebenar permainan PS2 ini.\n"
+        "2. Terangkan secara ringkas aksi atau suasana gameplay yang pengikut boleh lihat dalam video ini "
+        "berdasarkan sinopsis rasmi tanpa merekah fakta palsu.\n"
+        "3. Gunakan Bahasa Melayu Malaysia yang santai ('korang', 'geng', 'min'), DILARANG guna 'aku'/'saya', DILARANG sebut 'pagi'/'petang'/'malam', DILARANG guna perkataan Indonesia, "
+        "DILARANG letak hashtag (#), dan DILARANG letak sebarang link URL."
     )
     user_prompt = (
-        f"Tajuk Game: {game['title']} ({game.get('release_year') or 'PS2'})\n"
+        f"Tajuk Game PS2: {game['title']} ({game.get('release_year') or 'Era PS2'})\n"
         f"Genre: {game.get('genre') or '-'}\n"
-        f"Sinopsis: {str(game.get('synopsis_en') or '')[:450]}\n\n"
-        "Tulis 1 soalan komen santai yang membuatkan peminat PS2 teringat momen atau misi dalam game ini:"
+        f"Sinopsis Rasmi: {str(game.get('synopsis_en') or '')[:550]}\n\n"
+        "Tulis ayat sambungan yang menarik untuk hantaran Video Gameplay PS2 ini (240–420 aksara):"
     )
 
-    llm.reset()
-    resp: Any = llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        temperature=min(0.75, float(mood["temperature"]) + 0.08),
-        top_p=float(mood["top_p"]),
-        top_k=int(mood["top_k"]),
-        repeat_penalty=float(mood["repeat_penalty"]),
-        max_tokens=140,
+    for _ in range(1, 3):
+        llm.reset()
+        resp: Any = llm.create_chat_completion(
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=float(mood["temperature"]),
+            top_p=float(mood["top_p"]),
+            top_k=int(mood["top_k"]),
+            repeat_penalty=float(mood["repeat_penalty"]),
+            max_tokens=260,
+        )
+        cleaned = _clean_ai_output(str(resp["choices"][0]["message"]["content"] or ""))
+        trimmed = _trim_at_sentence_boundary(cleaned, MAX_POST2_CHARS, min_chars=MIN_POST2_CHARS)
+        if MIN_POST2_CHARS <= len(trimmed) <= MAX_POST2_CHARS:
+            return trimmed
+
+    return (
+        f"Sambungan daripada paparan gambar tadi—ini pula sedutan video gameplay sebenar {game['title']} "
+        f"di konsol PlayStation 2! Jom tengok sendiri rentak aksi dan suasana permainan klasik ni, "
+        f"mana tahu terus teringat balik kenangan zaman lepak main PS2 dulu."
     )
-    comment_txt = _clean_ai_output(str(resp["choices"][0]["message"]["content"] or ""))
-    if len(comment_txt) > 260:
-        comment_txt = comment_txt[:255].rstrip(" ,;:-") + "?"
-    if not comment_txt:
-        comment_txt = f"Korang dulu sempat habiskan game {game['title']} ni ke atau sangkut kat misi mana?"
-    return comment_txt
 
 
-def build_second_shopee_comment(game: Dict[str, Any]) -> Tuple[str, str]:
-    """Memilih 1 daripada 18 templat promosi Shopee secara adil (Least-Used)."""
-    tpl_ids = [t["id"] for t in SHOPEE_COMMENT_TEMPLATES]
-    picked_id = ps2art_redis.pick_least_used_item("shopee_comment_templates", tpl_ids) or tpl_ids[0]
-    chosen_tpl = next((t for t in SHOPEE_COMMENT_TEMPLATES if t["id"] == picked_id), SHOPEE_COMMENT_TEMPLATES[0])
+def build_post2_interaction_comment_from_templates(
+    game: Dict[str, Any],
+    dry_run: bool = False,
+) -> Tuple[str, str]:
+    """Memilih 1 daripada 25 templat komen interaksi siap emoji untuk Post #2 (Video Gameplay)."""
+    tpl_ids = [t["id"] for t in VIDEO_INTERACTION_TEMPLATES_50]
+    last_vid_tpl = str(ps2art_redis.get_json("showcase:last_video_interaction_tpl") or "")
+    exclude_ids = [last_vid_tpl] if (last_vid_tpl and len(tpl_ids) > 1) else []
 
-    genre_first = str(game.get("genre") or "aksi klasik").split(",")[0].strip()
+    picked_id = ps2art_redis.pick_least_used_item(
+        pool_name="video_interaction_templates",
+        candidate_ids=tpl_ids,
+        exclude_ids=exclude_ids,
+    ) or tpl_ids[0]
+
+    chosen_tpl = next(
+        (t for t in VIDEO_INTERACTION_TEMPLATES_50 if t["id"] == picked_id),
+        VIDEO_INTERACTION_TEMPLATES_50[0],
+    )
+
+    if not dry_run:
+        ps2art_redis.increment_rotation_score("video_interaction_templates", picked_id, delta=1.0)
+        ps2art_redis.set_json("showcase:last_video_interaction_tpl", picked_id, ttl_seconds=30 * 86400)
+
+    genre_first = str(game.get("genre") or "klasik").split(",")[0].strip()
+    release_year = str(game.get("release_year") or "era PS2").strip()
     rendered = chosen_tpl["text"].format(
         title=game["title"],
         genre=genre_first,
-        pendrive_url=fcfg.PS2N_SHOPEE_PENDRIVE_URL,
-        mc_url=fcfg.PS2N_SHOPEE_MC_URL,
+        release_year=release_year,
+    )
+    return picked_id, rendered
+
+
+def build_post1_shopee_comment(
+    game: Dict[str, Any],
+    shopee_product: Dict[str, Any],
+) -> Tuple[str, str]:
+    """Membina 1 komen produk Shopee untuk Post #1 menggunakan data/ps2_shopee_products.db."""
+    tpl_ids = [t["id"] for t in SHOPEE_COMMENT_TEMPLATES_50]
+    picked_id = ps2art_redis.pick_least_used_item("shopee_comment_templates", tpl_ids) or tpl_ids[0]
+    chosen_tpl = next(
+        (t for t in SHOPEE_COMMENT_TEMPLATES_50 if t["id"] == picked_id),
+        SHOPEE_COMMENT_TEMPLATES_50[0],
+    )
+
+    genre_first = str(game.get("genre") or "aksi klasik").split(",")[0].strip()
+    shopee_url = str(shopee_product["shopee_url"]).strip()
+    tier_clean = str(shopee_product.get("storage_tier") or "Pendrive PS2").replace("_", " ").title()
+    compat_raw = str(shopee_product.get("compatibility") or "")
+    if compat_raw == "MATRIX_ONLY":
+        product_name = f"{tier_clean} Khas PS2 Matrix"
+    elif compat_raw == "NON_MATRIX_OPL_SET":
+        product_name = f"Set {tier_clean} + Mod Card FMCB/OpenTuna"
+    elif compat_raw == "MOD_CARD_ONLY":
+        product_name = "Mod Card OPL + Code Breaker (PS2 Fat & Slim)"
+    else:
+        product_name = f"{tier_clean} PS2 Plug & Play"
+    game_hint = str(shopee_product.get("game_count_hint") or "koleksi game PS2").strip()
+
+    rendered = chosen_tpl["text"].format(
+        title=game["title"],
+        genre=genre_first,
+        product_name=product_name,
+        game_hint=game_hint,
+        shopee_url=shopee_url,
     )
     return picked_id, rendered
 
 
 # ==============================================================================
-# 5. PENERBITAN KE FACEBOOK GRAPH API (ALBUM 2 GAMBAR + 2 KOMEN + VIDEO URL)
+# 5. PENERBITAN 2 POST KE FACEBOOK GRAPH API (POST #1 ALBUM + POST #2 VIDEO)
 # ==============================================================================
 def _fb_upload_unpublished_photo(photo_url: str) -> str:
     endpoint = f"{fcfg.PS2N_FB_GRAPH_BASE}/{fcfg.PS2N_FB_PAGE_ID}/photos"
@@ -626,8 +1136,8 @@ def _fb_upload_unpublished_photo(photo_url: str) -> str:
     return str(data["id"])
 
 
-def _fb_post_comment(fb_post_id: str, message_text: str) -> str:
-    endpoint = f"{fcfg.PS2N_FB_GRAPH_BASE}/{fb_post_id}/comments"
+def _fb_post_text_comment(fb_target_id: str, message_text: str) -> str:
+    endpoint = f"{fcfg.PS2N_FB_GRAPH_BASE}/{fb_target_id}/comments"
     resp = requests.post(
         endpoint,
         data={
@@ -638,59 +1148,106 @@ def _fb_post_comment(fb_post_id: str, message_text: str) -> str:
     )
     data = resp.json()
     if resp.status_code != 200 or "id" not in data:
-        raise RuntimeError(f"Gagal hantar komen FB pada {fb_post_id}: {data}")
+        raise RuntimeError(f"Gagal hantar komen FB pada {fb_target_id}: {data}")
     return str(data["id"])
 
 
-def publish_showcase_to_facebook(
+def publish_two_posts_to_facebook(
     game: Dict[str, Any],
-    caption_text: str,
-    comment_1_ai: str,
-    comment_2_shopee: str,
+    post1_caption: str,
+    post1_shopee_comment: str,
+    post2_video_caption: str,
+    post2_interaction_comment: str,
 ) -> Dict[str, str]:
+    """
+    Menerbitkan 2 hantaran berasingan di Facebook Page:
+    1. Post #1: Album 2 gambar (Box 2D + Screenshot) + 1 komen link produk Shopee.
+    2. Post #2: Video Gameplay MP4 + ayat sambungan + 1 komen interaksi selamat.
+    """
     if not fcfg.PS2N_FB_PAGE_ID or not fcfg.PS2N_FB_PAGE_TOKEN:
         raise RuntimeError("PS2N_FB_PAGE_ID atau PS2N_FB_PAGE_TOKEN tiada dalam konfigurasi.")
 
     box_url = str(game["box2d_proxy_url"]).strip()
     scr_url = str(game["screenshot_proxy_url"]).strip()
     vid_url = str(game.get("video_proxy_url") or "").strip()
+    has_video = int(game.get("video_uploaded") or 0) == 1 and bool(vid_url)
 
-    # 1. Muat naik 2 gambar tajam (Box 2D sebagai gambar utama + Screenshot Gameplay)
+    # --- POST #1: Album 2 Gambar (Box 2D + Screenshot) ---
     photo_id_box = _fb_upload_unpublished_photo(box_url)
     photo_id_scr = _fb_upload_unpublished_photo(scr_url)
 
-    # 2. Terbitkan hantaran album ke suapan Facebook Page
     feed_endpoint = f"{fcfg.PS2N_FB_GRAPH_BASE}/{fcfg.PS2N_FB_PAGE_ID}/feed"
-    feed_payload = {
-        "message": caption_text,
-        "attached_media[0]": json.dumps({"media_fbid": photo_id_box}),
-        "attached_media[1]": json.dumps({"media_fbid": photo_id_scr}),
-        "access_token": fcfg.PS2N_FB_PAGE_TOKEN,
-    }
-    feed_resp = requests.post(feed_endpoint, data=feed_payload, timeout=60)
-    feed_data = feed_resp.json()
-    if feed_resp.status_code != 200 or "id" not in feed_data:
-        raise RuntimeError(f"Gagal menerbitkan hantaran album FB: {feed_data}")
+    p1_resp = requests.post(
+        feed_endpoint,
+        data={
+            "message": post1_caption,
+            "attached_media[0]": json.dumps({"media_fbid": photo_id_box}),
+            "attached_media[1]": json.dumps({"media_fbid": photo_id_scr}),
+            "access_token": fcfg.PS2N_FB_PAGE_TOKEN,
+        },
+        timeout=60,
+    )
+    p1_data = p1_resp.json()
+    if p1_resp.status_code != 200 or "id" not in p1_data:
+        raise RuntimeError(f"Gagal menerbitkan Post #1 (Album 2 Foto): {p1_data}")
 
-    fb_post_id = str(feed_data["id"])
+    post1_id = str(p1_data["id"])
+    time.sleep(2.0)
 
-    # 3. Komen #1: Soalan interaksi AI + pautan klip video gameplay B2 (jika ada)
-    full_comment_1 = comment_1_ai
-    if vid_url:
-        full_comment_1 = f"{comment_1_ai}\n\n🎬 Tonton klip gameplay asal PS2 di sini:\n{vid_url}"
+    # 1 Komen Sahaja di Post #1 (Templat + Link Produk Shopee dari DB)
+    post1_comment_id = _fb_post_text_comment(post1_id, post1_shopee_comment)
 
-    c1_id = _fb_post_comment(fb_post_id, full_comment_1)
-    time.sleep(1.5)
+    # --- POST #2: Video Gameplay MP4 Sahaja + Ayat Sambungan ---
+    post2_video_id = ""
+    post2_comment_id = "SKIPPED_NO_VIDEO"
 
-    # 4. Komen #2: Templat promosi produk Shopee
-    c2_id = _fb_post_comment(fb_post_id, comment_2_shopee)
+    if has_video:
+        time.sleep(3.5)
+        video_endpoint = f"{fcfg.PS2N_FB_GRAPH_BASE}/{fcfg.PS2N_FB_PAGE_ID}/videos"
+        v_resp = requests.post(
+            video_endpoint,
+            data={
+                "file_url": vid_url,
+                "title": f"{game['title']} ({game['region']}) - Gameplay PS2",
+                "description": post2_video_caption,
+                "access_token": fcfg.PS2N_FB_PAGE_TOKEN,
+            },
+            timeout=120,
+        )
+        v_data = v_resp.json()
+        if v_resp.status_code != 200 or "id" not in v_data:
+            raise RuntimeError(f"Post #1 berjaya ({post1_id}), tetapi gagal terbit Post #2 Video: {v_data}")
+
+        post2_video_id = str(v_data["id"])
+        target_comment_obj_id = post2_video_id
+
+        # Cuba kesan post_id suapan bagi video tersebut (jika sedia diindeks FB)
+        time.sleep(3.0)
+        try:
+            info_resp = requests.get(
+                f"{fcfg.PS2N_FB_GRAPH_BASE}/{post2_video_id}",
+                params={"fields": "post_id", "access_token": fcfg.PS2N_FB_PAGE_TOKEN},
+                timeout=20,
+            )
+            if info_resp.status_code == 200:
+                linked_pid = str(info_resp.json().get("post_id") or "").strip()
+                if linked_pid:
+                    target_comment_obj_id = linked_pid
+        except Exception:
+            pass
+
+        # Komen interaksi selamat di Post #2 (jangan gagalkan skrip jika video masih transcode)
+        try:
+            post2_comment_id = _fb_post_text_comment(target_comment_obj_id, post2_interaction_comment)
+        except Exception as c_exc:
+            console.print(f"[yellow]⚠️ Info: Komen Post #2 dilangkau (video sedang diproses FB): {c_exc}[/yellow]")
+            post2_comment_id = "SKIPPED_FB_VIDEO_PROCESSING"
 
     return {
-        "fb_post_id": fb_post_id,
-        "photo_id_box2d": photo_id_box,
-        "photo_id_screenshot": photo_id_scr,
-        "comment_1_id": c1_id,
-        "comment_2_id": c2_id,
+        "post1_album_id": post1_id,
+        "post1_shopee_comment_id": post1_comment_id,
+        "post2_video_id": post2_video_id or "NO_VIDEO_AVAILABLE",
+        "post2_interaction_comment_id": post2_comment_id,
     }
 
 
@@ -699,12 +1256,12 @@ def publish_showcase_to_facebook(
 # ==============================================================================
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="F06: Penerbit Automatik Katalog Game PS2 (Skraper) ke Facebook Page"
+        description="F06: Penerbit 2-Post Katalog PS2 (Post #1 Album + Shopee | Post #2 Video Gameplay)"
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Uji pemilihan game, penjanaan 2 panggilan AI stateless & 2 komen tanpa post ke FB.",
+        help="Uji pemilihan game, produk Shopee DB, & 3 panggilan AI stateless tanpa post ke FB.",
     )
     parser.add_argument(
         "--mood",
@@ -720,14 +1277,15 @@ def main() -> None:
     if not args.dry_run:
         lock_token = ps2art_redis.acquire_lock("f06_fb_showcase_run", ttl_seconds=600)
         if not lock_token:
-            console.print("[yellow]⚠️ Satu proses F06 sedang berjalan. Larian ini dibatalkan untuk elak pertindihan.[/yellow]")
+            console.print("[yellow]⚠️ Satu proses F06 sedang berjalan. Larian ini dibatalkan.[/yellow]")
             return
 
     try:
         console.print(
             Panel.fit(
-                "[bold cyan]PS2-RETRO-NOSTALGIA :: PENERBIT KATALOG SKRAPER FB (F06)[/bold cyan]\n"
-                f"[dim]Mod: {'SIMULASI (--dry-run)' if args.dry_run else 'PRODUKSI LIVE FB'} | Sasaran: 450–850 Aksara + 2 Komen[/dim]",
+                "[bold cyan]PS2-RETRO-NOSTALGIA :: PENERBIT 2-POST KATALOG PS2 (F06)[/bold cyan]\n"
+                f"[dim]Mod: {'SIMULASI (--dry-run)' if args.dry_run else 'PRODUKSI LIVE FB'} | "
+                "Post #1: Album 2 Foto + 1 Komen Shopee | Post #2: Video Gameplay[/dim]",
                 border_style="cyan",
             )
         )
@@ -736,6 +1294,11 @@ def main() -> None:
         if not game:
             console.print("[bold red]❌ Tiada game berstatus READY ditemui dalam data/ps2_skraper_catalog.db![/bold red]")
             sys.exit(1)
+
+        shopee_prod = pick_rotating_shopee_product_from_db(
+            db_path=SHOPEE_PRODUCTS_DB_PATH,
+            dry_run=args.dry_run,
+        )
 
         if args.mood:
             chosen_mood = next(
@@ -747,32 +1310,40 @@ def main() -> None:
 
         llm = load_qwen_text_engine()
 
-        # Panggilan #1 (Stateless): Kapsyen Utama
-        caption_text = generate_main_caption_stateless(llm=llm, mood=chosen_mood, game=game)
+        # Panggilan #1 (Stateless): Kapsyen Post #1 (Album Box 2D + Screenshot)
+        post1_caption = generate_post1_album_caption_stateless(llm=llm, mood=chosen_mood, game=game)
 
-        # Panggilan #2 (Stateless): Komen Interaksi Pembaca
-        comment_1_ai = generate_first_comment_interaction_stateless(llm=llm, mood=chosen_mood, game=game)
+        # Komen Tunggal Post #1: Templat + Link Produk Shopee Sebenar
+        tpl_id, post1_shopee_comment = build_post1_shopee_comment(game=game, shopee_product=shopee_prod)
 
-        # Komen #2: Templat Shopee
-        tpl_id, comment_2_shopee = build_second_shopee_comment(game)
+        # Panggilan #2 (Stateless): Kapsyen Sambungan Post #2 (Video Gameplay Sahaja)
+        post2_video_caption = generate_post2_video_continuation_stateless(llm=llm, mood=chosen_mood, game=game)
+
+        # Komen Interaksi Post #2 (50 Templat Siap Emoji Bergilir)
+        vid_tpl_id, post2_interaction_comment = build_post2_interaction_comment_from_templates(
+            game=game, dry_run=args.dry_run
+        )
 
         console.print(
             Panel(
-                f"[bold white]{caption_text}[/bold white]",
+                f"[bold white]{post1_caption}[/bold white]\n\n"
+                f"[bold yellow]1 Komen Sahaja di Post #1 (Templat {tpl_id} | {shopee_prod['product_code']}):[/bold yellow]\n"
+                f"[cyan]{post1_shopee_comment}[/cyan]",
                 title=(
-                    f"[bold cyan]Kapsyen Utama ({len(caption_text)} aksara)[/bold cyan] | "
-                    f"Game: [bold yellow]{game['title']}[/bold yellow] | Mood: [green]{chosen_mood['code']}[/green]"
+                    f"[bold green]POST #1 :: ALBUM 2 FOTO (Box 2D + Screenshot) ({len(post1_caption)} aksara)[/bold green] | "
+                    f"Game: [bold yellow]{game['title']}[/bold yellow] | Mood: [cyan]{chosen_mood['code']}[/cyan]"
                 ),
                 border_style="green",
             )
         )
         console.print(
             Panel(
-                f"[bold cyan]Komen #1 (Interaksi AI + Video B2):[/bold cyan]\n{comment_1_ai}\n"
-                f"[dim]Video Gameplay URL: {game.get('video_proxy_url') or '-'}[/dim]\n\n"
-                f"[bold yellow]Komen #2 (Templat Shopee {tpl_id}):[/bold yellow]\n{comment_2_shopee}",
-                title="Pratonton 2 Komen Bertingkat",
-                border_style="yellow",
+                f"[bold white]{post2_video_caption}[/bold white]\n\n"
+                f"[bold cyan]Komen Interaksi Post #2 (Templat {vid_tpl_id} | Siap Emoji, Tanpa Link):[/bold cyan]\n"
+                f"[white]{post2_interaction_comment}[/white]\n\n"
+                f"[dim]Sumber Video MP4 B2: {game.get('video_proxy_url') or 'Tiada'}[/dim]",
+                title=f"[bold magenta]POST #2 :: VIDEO GAMEPLAY SAHAJA ({len(post2_video_caption)} aksara)[/bold magenta]",
+                border_style="magenta",
             )
         )
 
@@ -780,11 +1351,12 @@ def main() -> None:
             console.print("[bold green]✅ Simulasi --dry-run F06 selesai tanpa menghantar ke Facebook.[/bold green]")
             return
 
-        fb_res = publish_showcase_to_facebook(
+        fb_res = publish_two_posts_to_facebook(
             game=game,
-            caption_text=caption_text,
-            comment_1_ai=comment_1_ai,
-            comment_2_shopee=comment_2_shopee,
+            post1_caption=post1_caption,
+            post1_shopee_comment=post1_shopee_comment,
+            post2_video_caption=post2_video_caption,
+            post2_interaction_comment=post2_interaction_comment,
         )
 
         post_uid = f"ps2art_fb_{game['game_uid']}_c{cycle_no}_{int(time.time())}"
@@ -793,16 +1365,18 @@ def main() -> None:
         ps2art_redis.save_published_post(
             post_uid=post_uid,
             post_meta={
-                "fb_post_id": fb_res["fb_post_id"],
+                "post1_album_id": fb_res["post1_album_id"],
+                "post1_shopee_comment_id": fb_res["post1_shopee_comment_id"],
+                "post2_video_id": fb_res["post2_video_id"],
+                "post2_interaction_comment_id": fb_res["post2_interaction_comment_id"],
                 "game_uid": game["game_uid"],
                 "game_title": game["title"],
                 "region": game["region"],
                 "cycle_no": cycle_no,
                 "mood_code": chosen_mood["code"],
+                "shopee_product_code": shopee_prod["product_code"],
+                "shopee_url": shopee_prod["shopee_url"],
                 "shopee_template_id": tpl_id,
-                "box2d_url": game["box2d_proxy_url"],
-                "screenshot_url": game["screenshot_proxy_url"],
-                "video_url": game.get("video_proxy_url") or "",
             },
             dedup_fingerprint=dup_fp,
             dedup_ttl_seconds=180 * 86400,
@@ -813,7 +1387,9 @@ def main() -> None:
                 "game_uid": game["game_uid"],
                 "game_title": game["title"],
                 "mood_code": chosen_mood["code"],
-                "fb_post_id": fb_res["fb_post_id"],
+                "shopee_product_code": shopee_prod["product_code"],
+                "post1_album_id": fb_res["post1_album_id"],
+                "post2_video_id": fb_res["post2_video_id"],
             },
             stream="skraper_showcase",
             max_items=25,
@@ -824,26 +1400,28 @@ def main() -> None:
         ps2art_vector.upsert_story_vector(
             post_uid=post_uid,
             game_title=game["title"],
-            story_text=caption_text,
+            story_text=post1_caption,
             extra_meta={
                 "game_uid": game["game_uid"],
                 "mood_code": chosen_mood["code"],
-                "fb_post_id": fb_res["fb_post_id"],
+                "post1_album_id": fb_res["post1_album_id"],
+                "post2_video_id": fb_res["post2_video_id"],
             },
         )
 
         mark_game_as_posted_in_db(SKRAPER_DB_PATH, game["game_uid"])
 
         elapsed = round(time.time() - t_start, 2)
-        tbl = Table(title="Laporan Siaran Katalog PS2 Berjaya (F06)", box=box.ROUNDED, header_style="bold green")
+        tbl = Table(title="Laporan Siaran 2-Post Katalog PS2 Berjaya (F06)", box=box.ROUNDED, header_style="bold green")
         tbl.add_column("Medan", style="bold white")
         tbl.add_column("Nilai", style="cyan")
         tbl.add_row("Tajuk Game PS2", f"{game['title']} ({game['region']})")
         tbl.add_row("Pusingan Katalog", f"Cycle #{cycle_no}")
-        tbl.add_row("Mod AI Digunakan", f"{chosen_mood['name']} ({len(caption_text)} aksara)")
-        tbl.add_row("Facebook Post ID", fb_res["fb_post_id"])
-        tbl.add_row("Komen #1 (AI Interaksi + Video)", fb_res["comment_1_id"])
-        tbl.add_row("Komen #2 (Shopee " + tpl_id + ")", fb_res["comment_2_id"])
+        tbl.add_row("Mod AI Digunakan", f"{chosen_mood['name']}")
+        tbl.add_row("Post #1 (Album Box 2D + Screenshot)", f"{fb_res['post1_album_id']} ({len(post1_caption)} aksara)")
+        tbl.add_row("Komen Post #1 (Shopee DB)", f"{shopee_prod['product_code']} -> {shopee_prod['shopee_url']}")
+        tbl.add_row("Post #2 (Video Gameplay Sahaja)", f"{fb_res['post2_video_id']} ({len(post2_video_caption)} aksara)")
+        tbl.add_row("Komen Post #2 (Interaksi)", fb_res["post2_interaction_comment_id"])
         tbl.add_row("Masa Siap Keseluruhan", f"{elapsed} saat")
         console.print(tbl)
 
