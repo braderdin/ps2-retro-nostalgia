@@ -14,11 +14,14 @@
 #    - Membaca katalog game (.db), produk Shopee (.db), sejarah X11 & X13 (.db).
 #    - Memantau saiz fail .db; jika mencecah 26 MB (bawah had 30 MB GitHub),
 #      rekod lama dipecahkan automatik ke fail *_partNNN.db dan di-VACUUM.
-# 4. Persona AI Santai (500 - 750 Aksara | Guardrail Ringan | 3 Persona 2-Hari):
-#    - Menggabungkan hasil bacaan Vision/OCR (< 30 KB, X07) + diskusi Reddit
-#      dalam Bahasa Melayu Malaysia santai tanpa emoji pada kapsyen utama.
-# 5. Komen Pertama Automatik (20 Pusingan Variasi Hidup) + 10 Link Shopee
-#    bergilir + arkib media/log ke Backblaze B2 (X03).
+# 4. 4 Mood Setting Rawak + Pemprosesan Berasingan Tanpa Sejarah Chat
+#    (1 Tugasan = 1 Panggilan Stateless | 500 - 750 Aksara | Anti-Halusinasi):
+#    - M1_FAKTA_TEKNIKAL      (temp=0.35, top_p=0.82, top_k=30, repeat_penalty=1.15)
+#    - M2_ULASAN_KOLEKTOR    (temp=0.45, top_p=0.85, top_k=35, repeat_penalty=1.16)
+#    - M3_SEMBANG_KOMUNITI   (temp=0.65, top_p=0.90, top_k=45, repeat_penalty=1.15)
+#    - M4_NOSTALGIA_EKSPRESIF(temp=0.72, top_p=0.92, top_k=50, repeat_penalty=1.18)
+# 5. Komen Pertama Automatik (50 Variasi Templat Siap Emoji Cantik) + 10 Link
+#    Shopee bergilir dari `data/ps2_shopee_products.db` + arkib B2 (X03).
 # ==============================================================================
 
 import argparse
@@ -66,6 +69,9 @@ _b2_mod: Any = importlib.import_module("X03_b2_proxy_client")
 _redis_mod: Any = importlib.import_module("X04_redis_sharded")
 _vector_mod: Any = importlib.import_module("X05_vector_sharded")
 _llm_mod: Any = importlib.import_module("X06_local_llm_engine")
+os.environ.setdefault("PS2N_VISION_MAX_DIM", "384")
+os.environ.setdefault("PS2N_VISION_REPEAT_PENALTY", "1.05")
+os.environ.setdefault("PS2N_VISION_MAX_TOKENS", "512")
 _vision_mod: Any = importlib.import_module("X07_vision_ocr_analyzer")
 
 ledger_db: Any = getattr(_ledger_mod, "ledger_db")
@@ -83,13 +89,14 @@ reddit_vector = PS2VectorShardedManager(namespace="ps2n_reddit")
 
 
 # ==============================================================================
-# [BAHAGIAN TUNING MANUAL X13 - SANTAI, 500-750 AKSARA & KAWALAN DB < 30MB]
+# [BAHAGIAN TUNING MANUAL X13 - 4 MOOD RAWAK, STATELESS & KAWALAN DB < 30MB]
 # ==============================================================================
 STORY_MIN_CHARS: int = int(os.getenv("PS2N_X13_MIN_CHARS", "500"))
 STORY_MAX_CHARS: int = int(os.getenv("PS2N_X13_MAX_CHARS", "750"))
 STORY_SOFT_TRIM: int = int(os.getenv("PS2N_X13_TRIM_CHARS", "740"))
-STORY_MAX_TOKENS: int = int(os.getenv("PS2N_X13_MAX_TOKENS", "480"))
-STORY_TEMPERATURE: float = float(os.getenv("PS2N_X13_TEMP", "0.68"))
+STORY_MAX_TOKENS: int = int(os.getenv("PS2N_X13_MAX_TOKENS", "460"))
+OCR_MAX_DIM: int = int(os.getenv("PS2N_X13_OCR_MAX_DIM", "384"))
+OCR_MAX_IMAGES: int = int(os.getenv("PS2N_X13_OCR_MAX_IMAGES", "1"))
 
 # Tempoh Sekatan Ulangan (60 Hari untuk 100% Sama | 5 Hari untuk Hampir Sama)
 EXACT_MATCH_THRESHOLD: float = 0.95
@@ -129,7 +136,7 @@ LOW_STORY_TITLE_PATTERNS = (
 )
 
 REDDIT_APP_HEADERS: Dict[str, str] = {
-    "User-Agent": "linux:ps2-retro-nostalgia-curator:v1.1.0 (by /u/ps2retronostalgia)",
+    "User-Agent": "linux:ps2-retro-nostalgia-curator:v1.2.0 (by /u/ps2retronostalgia)",
     "Accept": "application/json, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 }
@@ -159,10 +166,6 @@ THREE_PERSONA_CYCLES: List[Dict[str, str]] = [
             "Bercerita macam member lama kat kedai game era 2000-an. Santai, ramah, ada unsur nostalgia "
             "zaman sekolah, berebut kontroler dengan kawan, dan seronok kongsi cerita tanpa bahasa skema."
         ),
-        "one_shot_anchor": (
-            "Contoh nada santai: Masa zaman sekolah dulu, kalau dapat lepak depan TV lepas habis kelas memang tak ingat "
-            "benda lain dah. Lagi-lagi bila jumpa game legend yang buat satu bilik riuh rendah."
-        ),
     },
     {
         "persona_id": "P_DOKTOR_KONSOL",
@@ -171,67 +174,80 @@ THREE_PERSONA_CYCLES: List[Dict[str, str]] = [
             "Gaya abang 35 tahun yang mahir selok-belok konsol PS2 Fat dan Slim, sistem OPL, modchip Matrix, "
             "serta kad memori FMCB/OpenTuna. Terangkan fakta teknikal dengan ayat mudah orang biasa faham."
         ),
-        "one_shot_anchor": (
-            "Contoh nada santai: Ramai yang ingat bila laser PS2 dah mula lemah tak boleh baca CD, konsol lama tu terus "
-            "kena simpan dalam stor. Padahal kalau guna sistem OPL terus dari pendrive, kerja lagi cepat dan selamat."
-        ),
     },
     {
         "persona_id": "P_KURATOR_RETRO",
         "title": "Kurator Koleksi & Sejarah Klasik",
         "style_note": (
             "Menghargai nilai sentimental kover game asal, ketahanan perkakasan Sony era 2000-an, dan kisah "
-            "di sebalik tabir pembangunan game klasik dengan penceritaan yang hidup dan menyentuh emosi."
-        ),
-        "one_shot_anchor": (
-            "Contoh nada santai: Tengok balik kover kotak biru PlayStation 2 zaman dulu pun dah cukup buat ingatan "
-            "melayang ke tahun 2004. Setiap judul masa tu ada identiti tersendiri yang susah nak jumpa sekarang."
+            "permainan klasik dengan penceritaan yang jelas, teratur, dan menyentuh memori."
         ),
     },
 ]
 
-# 4 Gaya Mood Mengikut Waktu & Jenis Topik
-REDDIT_PERSONA_MOODS: List[Dict[str, str]] = [
+# ==============================================================================
+# 4 MOOD SETTING RAWAK (PARAMETER PENALAAN MODEL TERPILIH)
+# ==============================================================================
+REDDIT_PERSONA_MOODS: List[Dict[str, Any]] = [
     {
-        "mood_id": "TECH_INSIDER",
-        "label": "Kupasan Perkakasan & Modding PS2",
-        "preferred_slots": "Pagi,Tengah Hari",
+        "mood_id": "M1_FAKTA_TEKNIKAL",
+        "label": "Mood 1 :: Fakta & Perkakasan Ketat (Anti-Halusinasi)",
+        "temperature": 0.35,
+        "top_p": 0.82,
+        "top_k": 30,
+        "repeat_penalty": 1.15,
         "instruction": (
-            "Fokus pada bagaimana komuniti PS2 hari ini memanfaatkan OPL, sambungan rangkaian, kad memori mod, "
-            "atau cip Matrix untuk menghidupkan semula konsol lama tanpa perlu bergantung pada cakera optik."
+            "Fokus pada fakta sebenar yang kelihatan dalam gambar, teks OCR, serta topik perkakasan atau "
+            "permainan PS2 yang dibincangkan. Terangkan dengan jelas bagaimana pemilik PS2 hari ini "
+            "menghidupkan semula konsol lama menggunakan storan USB/OPL atau kad memori mod tanpa menambah "
+            "cerita rekaan."
         ),
     },
     {
-        "mood_id": "STORYTELLER_NOSTALGIA",
-        "label": "Penceritaan Nostalgia Era 2000-an",
-        "preferred_slots": "Petang,Malam",
+        "mood_id": "M2_ULASAN_KOLEKTOR",
+        "label": "Mood 2 :: Ulasan Kolektor Retro Seimbang",
+        "temperature": 0.45,
+        "top_p": 0.85,
+        "top_k": 35,
+        "repeat_penalty": 1.16,
         "instruction": (
-            "Kaitkan suasana dalam gambar dan perbualan komuniti dengan kenangan sebenar pemain PS2 di Malaysia "
-            "seperti menjaga save data 8MB atau melayan game klasik bersama kawan dan adik-beradik."
+            "Ulas butiran menarik yang kelihatan pada kover game, konsol, kabel, atau setup retro dalam gambar "
+            "dengan nada pengumpul koleksi PS2 di Malaysia yang menghargai khazanah era 2000-an, sambil "
+            "menyelitkan kemudahan main semula koleksi tersebut terus dari pendrive atau hardisk."
         ),
     },
     {
-        "mood_id": "DEBATE_HOST",
-        "label": "Pengacara Topik & Perdebatan Komuniti",
-        "preferred_slots": "Tengah Hari,Malam",
+        "mood_id": "M3_SEMBANG_KOMUNITI",
+        "label": "Mood 3 :: Sembang & Soalan Komuniti PS2",
+        "temperature": 0.65,
+        "top_p": 0.90,
+        "top_k": 45,
+        "repeat_penalty": 1.15,
         "instruction": (
-            "Angkat persoalan atau perbandingan game yang sedang hangat dibincangkan peminat PS2 dengan gaya "
-            "sembang santai supaya pembaca teruja untuk berkongsi pilihan mereka di ruangan komen."
+            "Angkat topik atau pengalaman yang sedang dibualkan peminat PS2 dalam perbincangan tersebut "
+            "dengan gaya sembang santai Malaysia, dan akhiri dengan soalan mesra supaya pembaca teruja "
+            "berkongsi pengalaman mereka di ruangan komen."
         ),
     },
     {
-        "mood_id": "COLLECTOR_SHOWCASE",
-        "label": "Ulasan Koleksi & Setup Retro Klasik",
-        "preferred_slots": "Pagi,Petang",
+        "mood_id": "M4_NOSTALGIA_EKSPRESIF",
+        "label": "Mood 4 :: Nostalgia Era 2000-an Ekspresif",
+        "temperature": 0.72,
+        "top_p": 0.92,
+        "top_k": 50,
+        "repeat_penalty": 1.18,
         "instruction": (
-            "Ulas butiran menarik yang kelihatan pada kover game, konsol, kabel, atau susun atur retro dalam gambar "
-            "sambil menyelitkan kemudahan memainkan semula koleksi tersebut menggunakan storan USB moden."
+            "Kaitkan suasana dalam gambar dan diskusi komuniti dengan kenangan sebenar pemain PS2 di Malaysia "
+            "seperti menjaga save data Memory Card 8MB atau melayan game klasik bersama kawan dan adik-beradik, "
+            "sambil kekal berpandukan fakta visual dan teks yang diberikan."
         ),
     },
 ]
 
-# 20 Pusingan Variasi Komen Pertama Shopee (Hidup, Pelbagai Nada & Sedia Klik)
-REDDIT_COMMENT_VARIATIONS_20: List[str] = [
+# ==============================================================================
+# 50 VARIASI TEMPLAT KOMEN PROMOSI PRODUK SHOPEE SIAP EMOJI CANTIK
+# ==============================================================================
+REDDIT_COMMENT_VARIATIONS_50: List[str] = [
     "🎮 Rindu nak layan semula koleksi klasik PS2 kat rumah tanpa risau CD calar atau lens rosak? Tekan link Shopee di bawah untuk pilih game kegemaran korang:\n👉 {url}",
     "🕹️ Ramai geng 30-an dah hidupkan balik konsol PS2 lama kat rumah guna cara moden ni! Klik link di bawah untuk semak pakej yang ngam dengan PS2 korang:\n👉 {url}",
     "💾 Konsol PS2 kat rumah lens dah lemah tak baca disk? Jangan simpan dalam stor dulu, tekan link Shopee di bawah untuk penyelesaian Plug & Play:\n👉 {url}",
@@ -246,12 +262,68 @@ REDDIT_COMMENT_VARIATIONS_20: List[str] = [
     "💡 Tip ringkas dari min: guna storan USB siap sistem OPL supaya laser PS2 tak terbeban. Tekan link Shopee di bawah untuk tengok set tersedia:\n👉 {url}",
     "🔧 Tak kira konsol PS2 Matrix mahupun Non-Matrix, ada jalan mudah untuk terus main dari USB. Klik pautan di bawah untuk semak:\n👉 {url}",
     "📲 Lepas buat pesanan boleh terus hantar senarai game pilihan korang di chat! Tekan link Shopee di bawah untuk lihat butiran:\n👉 {url}",
-    "🌟 Hidupkan semula bunyi skrin boot ikonik PS2 kat TV ruang tamu malam ni! Klik link di bawah untuk tengok kelengkapan siap sedia:\n👉 {url}",
+    "🌟 Hidupkan semula bunyi skrin boot ikonik PS2 kat TV ruang tamu sekarang! Klik link di bawah untuk tengok kelengkapan siap sedia:\n👉 {url}",
     "🏁 Jangan biarkan konsol legenda PS2 tersadai berhabuk! Tekan link kat bawah ni untuk tengok pakej plug and play pilihan ramai:\n👉 {url}",
     "📺 Kalau ada TV lama atau monitor kat rumah, terus sambung PS2 guna set siap game ni memang puas hati. Tengok pilihan penuh kat link bawah:\n👉 {url}",
     "🧩 Susah nak cari CD game lama yang elok sekarang? Simpan je dalam pendrive atau hardisk siap susun ikut tajuk. Klik sini untuk semak:\n👉 {url}",
     "👾 Nak bagi anak-anak rasa pengalaman game zaman kita membesar dulu? Set PS2 plug and play ni memang senang nak guna, tekan link bawah:\n👉 {url}",
     "🏆 Korang team bola sepak klasik, game lumba kereta, atau game aksi pengembaraan? Semua tajuk popular boleh pilih sendiri kat pautan ni:\n👉 {url}",
+    "💎 Khazanah game era PlayStation 2 memang rugi kalau tak disimpan kemas! Tekan link Shopee di bawah untuk tempah storan siap game:\n👉 {url}",
+    "📦 Penghantaran pantas dari Malaysia & dibungkus kemas dengan bubble wrap! Klik pautan di bawah untuk tengok pakej PS2 pilihan:\n👉 {url}",
+    "🎁 Nak buat kejutan untuk suami, abang, atau member kaki game PS2? Hadiahkan set PS2 siap game ni—klik link Shopee di bawah:\n👉 {url}",
+    "🕹️ Tak perlu setting rumit—terima barang terus cucuk kat port USB PS2 dan main! Semak pilihan kapasiti di pautan bawah:\n👉 {url}",
+    "🔥 Mood nostalgia PS2 dah datang balik kan? Jom hidupkan semula konsol kesayangan korang dengan pakej lengkap kat sini:\n👉 {url}",
+    "💾 Risau save data game hilang tengah jalan? Lengkapkan setup PS2 anda dengan kad memori & storan game yang diuji stabil di sini:\n👉 {url}",
+    "⚡ Jimat masa & jimat kos! Satu pendrive atau hardisk dah cukup untuk muatkan puluhan hingga ratusan tajuk popular PS2:\n👉 {url}",
+    "🎮 Dulu kena sewa kat kedai game sejam dua je, sekarang boleh layan game PS2 puas-puas kat ruang tamu! Klik link di bawah:\n👉 {url}",
+    "🛡️ Setiap unit storan & mod card kami uji satu per satu sebelum pos supaya anda tinggal cucuk dan terus main:\n👉 {url}",
+    "🚀 Dari PS2 Fat tebal sampai ke PS2 Slim nipis, semuanya boleh main game melalui USB dengan set yang tepat! Semak di sini:\n👉 {url}",
+    "🎯 Nak kumpul balik semua siri game ikonik PlayStation 2 dalam satu tempat? Pilih kapasiti ikut bajet anda kat Shopee:\n👉 {url}",
+    "📺 Hidupkan suasana kedai game zaman 2000-an terus di rumah anda! Klik pautan Shopee di bawah untuk lihat senarai pakej:\n👉 {url}",
+    "✨ Menu OPL tersusun kemas, loading pantas, dan tak perlu risau cakera calar lagi! Tekan link di bawah untuk tempahan:\n👉 {url}",
+    "🕹️ Jangan simpan konsol PS2 lama dalam kotak lama-lama! Keluarkan balik dan layan game kegemaran guna set ini:\n👉 {url}",
+    "💡 Tak pasti konsol PS2 korang jenis Matrix atau standard? Klik pautan di bawah untuk baca panduan ringkas & pilih set tepat:\n👉 {url}",
+    "🔥 Antara set paling laris dicari geng retro Malaysia! Klik link Shopee di bawah untuk tengok pilihan 32GB hingga 500GB:\n👉 {url}",
+    "🎲 Boleh campur game aksi, fighting, RPG, lumba kereta & sukan dalam satu pendrive atau hardisk! Usha pakejnya di sini:\n👉 {url}",
+    "📲 Ada senarai game idaman zaman sekolah dulu? Klik pautan Shopee di bawah dan terus request tajuk pilihan korang:\n👉 {url}",
+    "🏆 Pilihan ramai peminat konsol klasik di seluruh Malaysia! Tekan link di bawah untuk semak stok terkini kedai kami:\n👉 {url}",
+    "👾 Nostalgia zaman lepak dengan kawan-kawan kini kembali di hujung jari! Dapatkan set game PS2 siap pasang di sini:\n👉 {url}",
+    "💾 Dah ada pendrive sendiri tapi perlukan Mod Card FMCB / OpenTuna siap Code Breaker (cheat)? Klik pautan ini geng:\n👉 {url}",
+    "⚡ Plug, Play & terus mengimbau memori zaman 2000-an! Tengok tawaran terkini kelengkapan PS2 di Shopee kami:\n👉 {url}",
+    "🎮 Satu pendrive penuh dengan kenangan zaman sekolah! Klik link Shopee di bawah untuk pilih kapasiti yang sesuai:\n👉 {url}",
+    "🔧 Penyelesaian paling praktikal bila optik laser PS2 dah uzur—terus main melalui port USB tanpa buka skru konsol:\n👉 {url}",
+    "🌟 Kualiti storan gred terbaik supaya permainan berjalan lancar tanpa sangkut di tengah misi! Semak butiran di sini:\n👉 {url}",
+    "🏁 Jom sambung semula misi yang belum sempat habis zaman dulu! Klik pautan Shopee di bawah untuk tengok set tersedia:\n👉 {url}",
+    "📺 Pasang balik DualShock 2 dan rasai semula kepuasan bermain game klasik PS2 di TV rumah! Klik link ini:\n👉 {url}",
+    "🛒 Tekan pautan rasmi kedai Shopee kami di bawah untuk melihat kesemua pakej game & aksesori PlayStation 2:\n👉 {url}",
+    "🎉 Hujung minggu ni confirm meriah ruang tamu bila PS2 lama kembali bernyawa! Usha set lengkapnya di pautan bawah:\n👉 {url}",
+    "👏 Terima kasih sokong komuniti PS2 Retro Nostalgia! Yang nak tambah koleksi game PS2 boleh terus klik sini:\n👉 {url}",
+]
+
+# Penapis perkataan Indonesia supaya kekal 100% Bahasa Melayu Malaysia
+INDONESIAN_REPLACEMENTS: List[Tuple[str, str]] = [
+    (r"\bayo\b", "jom"),
+    (r"\byuk\b", "jom"),
+    (r"\bbisa\b", "boleh"),
+    (r"\bbanget\b", "sangat"),
+    (r"\bnggak\b", "tak"),
+    (r"\bngak\b", "tak"),
+    (r"\bgak\b", "tak"),
+    (r"\bbikin\b", "buat"),
+    (r"\bgampang\b", "senang"),
+    (r"\bcobain\b", "cuba"),
+    (r"\bcoba\b", "cuba"),
+    (r"\bcocok\b", "sesuai"),
+    (r"\bkalian\b", "korang"),
+    (r"\bteman-teman\b", "kawan-kawan"),
+    (r"\bkeren\b", "hebat"),
+    (r"\bseru\b", "menarik"),
+    (r"\bgame ini\b", "game ni"),
+    (r"\bkepribadian\b", "perwatakan"),
+    (r"\bkerusakan\b", "kerosakan"),
+    (r"\bmaupun\b", "mahupun"),
+    (r"\bmenantang\b", "mencabar"),
+    (r"\bkesian\b", "teruja"),
 ]
 
 
@@ -275,25 +347,15 @@ def get_malaysia_special_occasion(now: datetime) -> str:
     if (m, d) in fixed_events:
         notes.append(fixed_events[(m, d)])
 
-    # Tetingkap musim perayaan & cuti sekolah Malaysia
-    if m == 2 and 10 <= d <= 25:
-        notes.append("Suasana musim perayaan Tahun Baru Cina & cuti panjang.")
-    elif m in (3, 4) and d <= 20:
-        notes.append("Suasana musim Ramadan / Syawal — ramai berkumpul bersama keluarga dan sepupu di kampung.")
-    elif m == 10 and d >= 20 or (m == 11 and d <= 12):
-        notes.append("Suasana musim perayaan Deepavali & cuti perayaan.")
-
     if m in (11, 12):
-        notes.append("Musim cuti sekolah hujung tahun & musim hujan monsun di Malaysia — paling ngam lepak dalam rumah layan PS2.")
+        notes.append("Musim cuti sekolah hujung tahun di Malaysia — paling ngam lepak dalam rumah layan PS2.")
     elif m in (5, 6) and d <= 15:
         notes.append("Musim cuti pertengahan tahun sekolah di Malaysia.")
 
-    if wd == 4 and now.hour >= 18:
-        notes.append("Malam minggu (Jumaat malam) — waktu paling ramai geng PS2 buat marathon game sampai lewat.")
-    elif wd in (5, 6):
-        notes.append("Hujung minggu (Sabtu/Ahad) — masa lapang santai tanpa fikir kerja atau sekolah.")
+    if wd in (5, 6):
+        notes.append("Hujung minggu (Sabtu/Ahad) — masa lapang santai melayan hobi retro.")
 
-    return " | ".join(notes) if notes else "Hari biasa — suasana santai komuniti retro gaming Malaysia."
+    return " | ".join(notes) if notes else "Suasana santai komuniti retro gaming Malaysia."
 
 
 def get_myt_calendar_context() -> Dict[str, Any]:
@@ -315,29 +377,16 @@ def get_myt_calendar_context() -> Dict[str, Any]:
 
     if 5 <= hour < 12:
         period = "Pagi"
-        allowed_time_cues = "pagi ni, awal pagi ni, pagi-pagi ni, hari ni"
-        forbidden_times = "tengah hari ni, petang ni, petang tadi, malam ni, malam tadi, tengah malam"
-        forbidden_regex = r"(tengah hari ni|petang ni|petang tadi|malam ni|malam tadi|tengah malam)"
+        forbidden_regex = r"\b(tengah hari ni|petang ni|petang tadi|malam ni|malam tadi|tengah malam)\b"
     elif 12 <= hour < 15:
         period = "Tengah Hari"
-        allowed_time_cues = "tengah hari ni, waktu rehat ni, hari ni"
-        forbidden_times = "pagi ni, pagi tadi, selamat pagi, petang ni, malam ni, tengah malam"
-        forbidden_regex = r"(pagi ni|pagi ini|pagi tadi|selamat pagi|petang ni|malam ni|tengah malam)"
+        forbidden_regex = r"\b(pagi ni|pagi ini|pagi tadi|selamat pagi|petang ni|malam ni|tengah malam)\b"
     elif 15 <= hour < 19:
         period = "Petang"
-        allowed_time_cues = "petang ni, lepas kerja petang ni, hari ni"
-        forbidden_times = "pagi ni, pagi tadi, selamat pagi, tengah hari ni, malam ni, tengah malam"
-        forbidden_regex = r"(pagi ni|pagi ini|pagi tadi|selamat pagi|tengah hari ni|malam ni|tengah malam)"
-    elif 19 <= hour <= 23:
-        period = "Malam"
-        allowed_time_cues = "malam ni, malam-malam macam ni, waktu malam ni"
-        forbidden_times = "pagi ni, pagi ini, pagi tadi, selamat pagi, pagi yang cerah, tengah hari ni, petang ni, tengah malam ni"
-        forbidden_regex = r"(pagi ni|pagi ini|pagi tadi|selamat pagi|pagi yang cerah|tengah hari ni|petang ni|tengah malam ni)"
+        forbidden_regex = r"\b(pagi ni|pagi ini|pagi tadi|selamat pagi|tengah hari ni|malam ni|tengah malam)\b"
     else:
-        period = "Tengah Malam"
-        allowed_time_cues = "lewat malam ni, tengah malam ni, awal pagi ni"
-        forbidden_times = "pagi yang cerah, selamat pagi, tengah hari ni, petang ni, petang tadi"
-        forbidden_regex = r"(pagi yang cerah|selamat pagi|tengah hari ni|petang ni|petang tadi)"
+        period = "Malam"
+        forbidden_regex = r"\b(pagi ni|pagi ini|pagi tadi|selamat pagi|pagi yang cerah|tengah hari ni|petang ni)\b"
 
     special_occasion = get_malaysia_special_occasion(now)
     full_ts = (
@@ -351,13 +400,12 @@ def get_myt_calendar_context() -> Dict[str, Any]:
         "month_name": month_name,
         "year": now.year,
         "period": period,
-        "allowed_time_cues": allowed_time_cues,
-        "forbidden_times": forbidden_times,
         "forbidden_regex": forbidden_regex,
         "special_occasion": special_occasion,
         "full_timestamp": full_ts,
         "persona_cycle": persona_cycle,
     }
+
 
 # ==============================================================================
 # 2. OTAK MEMORI SQLITE3 PINTAR (< 30 MB AUTO-SPLIT & 60-HARI ANTI-DUPLIKASI)
@@ -367,14 +415,14 @@ class RedditPostCoordinator:
     Menguruskan:
     1. Pangkalan data SQLite3 tempatan (`data/ps2_reddit_posts_history.db`) dengan
        pengawal saiz pintar (< 30 MB per fail): jika saiz fail mencecah 26 MB,
-       50% rekod tertua dipecahkan automatik ke `ps2_reddit_posts_history_partNNN.db`
-       dan fail utama di-VACUUM supaya sentiasa ringan untuk git push.
+       50% rekod tertua dipecahkan automatik ke fail pecahan baharu
+       `ps2_reddit_posts_history_partNNN.db` dan fail utama di-VACUUM.
     2. Penapisan 100% anti-ulangan dalam tempoh 60 hari bagi:
        - Cincangan SHA-256 setiap gambar (`image_sha256_list`)
        - ID pos Reddit (`reddit_post_id`) & cincangan tajuk asal (`title_sha256`)
        - Cincangan & vektor ayat cerita Bahasa Melayu (`story_hash`)
-    3. Pembacaan otak memori daripada `.db` sedia ada (`ps2_games_catalog.db`,
-       `ps2_shopee_products.db`, `ps2_text_posts_history.db`, dan sejarah Reddit).
+    3. Penggiliran adil 10 produk Shopee daripada `data/ps2_shopee_products.db`
+       berserta 50 variasi templat komen promosi siap emoji.
     """
 
     def __init__(self) -> None:
@@ -420,7 +468,6 @@ class RedditPostCoordinator:
                 )
                 """
             )
-            # Naik taraf lajur jika fail .db versi lama sudah wujud
             existing_cols = {
                 row[1] for row in conn.execute("PRAGMA table_info(reddit_post_history)").fetchall()
             }
@@ -440,7 +487,6 @@ class RedditPostCoordinator:
             conn.close()
 
     def _list_all_history_dbs(self) -> List[Path]:
-        """Memulangkan fail DB aktif diikuti fail pecahan arkib terkini (jika ada)."""
         dbs: List[Path] = []
         if REDDIT_HISTORY_DB_PATH.exists():
             dbs.append(REDDIT_HISTORY_DB_PATH)
@@ -449,14 +495,6 @@ class RedditPostCoordinator:
         return dbs
 
     def enforce_sqlite_size_guard(self) -> Dict[str, Any]:
-        """
-        Memastikan setiap fail .db di folder data/ kekal di bawah 30 MB untuk GitHub.
-        Jika fail utama mencecah 26 MB:
-          1. Jalankan checkpoint & VACUUM.
-          2. Jika masih >= 26 MB, pindahkan 50% rekod tertua ke fail pecahan baharu
-             `ps2_reddit_posts_history_partNNN.db` dan padam dari fail utama.
-          3. Padam rekod terlalu tua (> 150 hari) atau lebihan shard lama jika perlu.
-        """
         if not REDDIT_HISTORY_DB_PATH.exists():
             return {"status": "NEW_DB", "size_mb": 0.0}
 
@@ -476,7 +514,6 @@ class RedditPostCoordinator:
         if cur_size < SQLITE_MAX_SAFE_BYTES:
             return {"status": "VACUUMED_OK", "size_mb": round(cur_size / (1024 * 1024), 2)}
 
-        # Split 50% rekod tertua ke fail pecahan arkib baharu
         existing_shards = sorted(DATA_DIR.glob("ps2_reddit_posts_history_part*.db"))
         next_idx = len(existing_shards) + 1
         shard_path = DATA_DIR / f"ps2_reddit_posts_history_part{next_idx:03d}.db"
@@ -518,7 +555,6 @@ class RedditPostCoordinator:
             src_conn.close()
             dst_conn.close()
 
-        # Padam rekod terlalu tua (> 150 hari) atau lebihan fail pecahan lama supaya storan GitHub kekal kecil
         all_shards = sorted(DATA_DIR.glob("ps2_reddit_posts_history_part*.db"))
         while len(all_shards) > SQLITE_MAX_ARCHIVE_SHARDS:
             oldest_shard = all_shards.pop(0)
@@ -537,12 +573,10 @@ class RedditPostCoordinator:
         reddit_title: str,
         now_epoch: int,
     ) -> Tuple[bool, str]:
-        """Menyemak sama ada ID pos Reddit atau tajuk asal 100% sama dalam tempoh 60 hari."""
         cutoff_epoch = now_epoch - (REDDIT_POST_COOLDOWN_DAYS * 86400)
         norm_title = re.sub(r"\s+", " ", (reddit_title or "").strip().lower())
         title_hash = hashlib.sha256(norm_title.encode("utf-8")).hexdigest() if norm_title else ""
 
-        # 1. Semak Redis (`ps2n_reddit`)
         if reddit_post_id:
             dup_id, _ = reddit_redis.is_duplicate_fingerprint(f"reddit_id:{reddit_post_id}")
             if dup_id:
@@ -552,7 +586,6 @@ class RedditPostCoordinator:
             if dup_t:
                 return True, "Tajuk pos Reddit 100% sama sudah digunakan (< 60 hari di Redis)."
 
-        # 2. Semak SQLite (Fail Aktif + Pecahan Arkib)
         for db_p in self._list_all_history_dbs()[:3]:
             conn = sqlite3.connect(str(db_p))
             try:
@@ -578,10 +611,6 @@ class RedditPostCoordinator:
         image_paths: List[Path],
         now_epoch: int,
     ) -> Tuple[bool, List[str], str]:
-        """
-        Mengira SHA-256 setiap fail gambar dan memastikan tiada satu pun gambar
-        yang 100% sama pernah dipost dalam tempoh 60 hari (dibenarkan selepas 60 hari).
-        """
         cutoff_epoch = now_epoch - (IMAGE_SHA256_COOLDOWN_DAYS * 86400)
         hashes: List[str] = []
 
@@ -591,7 +620,6 @@ class RedditPostCoordinator:
             sha = compute_file_sha256(p)
             hashes.append(sha)
 
-            # 1. Semak Redis (kunci SHA-256 gambar bertempoh 60 hari)
             is_dup_r, _ = reddit_redis.is_duplicate_fingerprint(f"img_sha256:{sha}")
             if is_dup_r:
                 return True, hashes, f"Gambar {p.name} (SHA256:{sha[:12]}...) sudah dipost dalam 60 hari (Redis)."
@@ -599,7 +627,6 @@ class RedditPostCoordinator:
         if not hashes:
             return False, [], "Tiada hash gambar"
 
-        # 2. Semak SQLite (Fail Aktif + Pecahan Arkib) dalam julat 60 hari
         for db_p in self._list_all_history_dbs()[:3]:
             conn = sqlite3.connect(str(db_p))
             try:
@@ -635,16 +662,10 @@ class RedditPostCoordinator:
         topic_text: str,
         recent_posts: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        """
-        Membaca data daripada fail-fail .db dalam folder data/ sebagai otak/memori AI:
-        - `ps2_games_catalog.db`: Cari maklumat trivia game jika tajuk game disebut.
-        - `ps2_text_posts_history.db`: Semak topik terbaharu daripada X11 supaya tidak bertindih.
-        - `ps2_reddit_posts_history.db`: Ringkasan topik & pembuka ayat terdahulu.
-        """
+        """Membaca trivia game jika tajuk game disebut dalam pos Reddit."""
         low_topic = topic_text.lower()
         matched_game_fact = ""
 
-        # 1. Baca ps2_games_catalog.db
         if GAMES_DB_PATH.exists():
             conn = sqlite3.connect(str(GAMES_DB_PATH))
             conn.row_factory = sqlite3.Row
@@ -663,35 +684,9 @@ class RedditPostCoordinator:
             finally:
                 conn.close()
 
-        # 2. Baca sejarah X11 (ps2_text_posts_history.db) jika wujud
-        x11_recent_topics: List[str] = []
-        if TEXT_HISTORY_DB_PATH.exists():
-            conn = sqlite3.connect(str(TEXT_HISTORY_DB_PATH))
-            try:
-                rows = conn.execute(
-                    "SELECT game_title, pillar_id FROM text_post_history ORDER BY posted_epoch DESC LIMIT 4"
-                ).fetchall()
-                for gt, pid in rows:
-                    x11_recent_topics.append(f"{gt} ({pid})")
-            except Exception:
-                pass
-            finally:
-                conn.close()
-
-        # 3. Ringkasan 10 topik Reddit terdahulu (tanpa menyalin ayat penuh untuk elak prompt priming)
-        recent_topic_lines = [
-            f"{i}. [r/{rp.get('subreddit', 'ps2')} | {rp.get('mood_id', '-')}] {str(rp.get('reddit_title', '-'))[:72]}"
-            for i, rp in enumerate(recent_posts[:10], 1)
-        ]
-
-        return {
-            "matched_game_fact": matched_game_fact,
-            "x11_recent_topics": x11_recent_topics,
-            "recent_topic_summary": "\n".join(recent_topic_lines) if recent_topic_lines else "Tiada rekod terdahulu.",
-        }
+        return {"matched_game_fact": matched_game_fact}
 
     def get_recent_reddit_posts(self, limit: int = 12) -> List[Dict[str, Any]]:
-        """Mengambil rekod terkini daripada Redis (`ps2n_reddit`) & SQLite."""
         records: List[Dict[str, Any]] = []
         seen_hashes = set()
 
@@ -787,14 +782,15 @@ class RedditPostCoordinator:
         product: Dict[str, Any],
         recent_posts: List[Dict[str, Any]],
     ) -> Tuple[str, int]:
+        """Membina komen pertama menggunakan 50 variasi templat siap emoji + pautan Shopee bergilir."""
         used_indices = [
             int(p["comment_variant_idx"])
             for p in recent_posts
             if p.get("comment_variant_idx") is not None
         ]
-        total_vars = len(REDDIT_COMMENT_VARIATIONS_20)
+        total_vars = len(REDDIT_COMMENT_VARIATIONS_50)
         candidate_ids = [f"rvar_{i:02d}" for i in range(total_vars)]
-        exclude_ids = [f"rvar_{i:02d}" for i in used_indices[:12]]
+        exclude_ids = [f"rvar_{i:02d}" for i in used_indices[:25]]
 
         picked = reddit_redis.pick_least_used_item(
             pool_name="reddit_comment_variants",
@@ -804,13 +800,13 @@ class RedditPostCoordinator:
         if picked and picked.startswith("rvar_"):
             next_idx = int(picked.split("_")[1])
         else:
-            avail = [i for i in range(total_vars) if i not in used_indices[:10]] or list(range(total_vars))
+            avail = [i for i in range(total_vars) if i not in used_indices[:20]] or list(range(total_vars))
             next_idx = random.choice(avail)
 
-        template = REDDIT_COMMENT_VARIATIONS_20[next_idx]
+        template = REDDIT_COMMENT_VARIATIONS_50[next_idx]
         url = str(product["shopee_url"]).strip()
         compat = str(product.get("compatibility", ""))
-        tier = str(product.get("storage_tier", "")).replace("_", " ")
+        tier = str(product.get("storage_tier", "")).replace("_", " ").title()
         hint = str(product.get("game_count_hint", ""))
 
         if compat == "MATRIX_ONLY":
@@ -820,7 +816,7 @@ class RedditPostCoordinator:
         elif compat == "MOD_CARD_ONLY":
             spec_note = "📌 Mod Card Sistem OPL + Code Breaker (PS2 Fat & Slim)"
         else:
-            spec_note = f"📌 Pilihan Kapasiti ({hint}) — Boleh pilih game sendiri!"
+            spec_note = f"📌 Pilihan Kapasiti {tier} ({hint}) — Boleh pilih game sendiri!"
 
         return f"{template.format(url=url)}\n\n{spec_note}", next_idx
 
@@ -865,12 +861,10 @@ class RedditPostCoordinator:
         post_uid: str,
         b2_uploaded_media: List[Dict[str, Any]],
     ) -> None:
-        """Menyimpan rekod ke SQLite (< 30MB), Upstash Vector (`ps2n_reddit`), Redis (`ps2n_reddit`), & B2."""
         norm_title = re.sub(r"\s+", " ", record["reddit_title"].strip().lower())
         title_sha256 = hashlib.sha256(norm_title.encode("utf-8")).hexdigest()
         img_hashes: List[str] = record.get("image_sha256_list", [])
 
-        # 1. SQLite Tempatan
         conn = sqlite3.connect(str(REDDIT_HISTORY_DB_PATH))
         try:
             conn.execute(
@@ -917,10 +911,8 @@ class RedditPostCoordinator:
         finally:
             conn.close()
 
-        # Semak & pecahkan .db jika menghampiri 30 MB
         self.enforce_sqlite_size_guard()
 
-        # Kemas kini kaunter produk Shopee
         if SHOPEE_DB_PATH.exists():
             s_conn = sqlite3.connect(str(SHOPEE_DB_PATH))
             try:
@@ -936,7 +928,6 @@ class RedditPostCoordinator:
             finally:
                 s_conn.close()
 
-        # 2. Upstash Vector berawalan 'reddit' (`ps2n_reddit:reddit_...`)
         try:
             reddit_vector.upsert_story_vector(
                 post_uid=f"reddit_{post_uid}",
@@ -956,7 +947,6 @@ class RedditPostCoordinator:
         except Exception as exc:
             console.print(f"[yellow]⚠️ Amaran simpan Vector reddit: {exc}[/yellow]")
 
-        # 3. Upstash Redis berawalan 'reddit' (TTL 60 hari supaya dibenarkan semula selepas 60 hari)
         try:
             cooldown_60d_sec = EXACT_COOLDOWN_DAYS * 86400
             reddit_redis.save_published_post(
@@ -1024,7 +1014,6 @@ class RedditPostCoordinator:
         except Exception as exc:
             console.print(f"[yellow]⚠️ Amaran simpan Redis reddit: {exc}[/yellow]")
 
-        # 4. Arkib JSON ke Backblaze B2 via Cloudflare Proxy
         if getattr(cfg, "CF_WORKER_B2_PROXY_STORAGE", "") and getattr(cfg, "PS2N_PROXY_SECRET", ""):
             try:
                 month_tag = datetime.now(tz=MYT).strftime("%Y%m")
@@ -1488,8 +1477,53 @@ def fetch_unsplash_fallback_images(topic_title: str, count: int = 2) -> List[Pat
     return saved
 
 
+def _prepare_fast_384px_ocr_images(image_paths: List[Path], max_dim: int = OCR_MAX_DIM, max_images: int = OCR_MAX_IMAGES) -> List[Path]:
+    """Membuat salinan sementara 384px (< 24KB) untuk mempercepatkan pengekodan Vision OCR."""
+    ocr_files: List[Path] = []
+    for idx, src_p in enumerate(image_paths[:max_images], 1):
+        if not src_p.exists():
+            continue
+        try:
+            with Image.open(src_p) as im_raw:
+                im = im_raw.convert("RGB")
+                if max(im.size) > max_dim:
+                    im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+                out_ocr = WORK_MEDIA_DIR / f"ocr384_{idx:02d}_{src_p.name}"
+                for q in (72, 62, 52):
+                    im.save(out_ocr, format="JPEG", quality=q, optimize=True)
+                    if out_ocr.stat().st_size <= 24 * 1024:
+                        break
+                ocr_files.append(out_ocr)
+        except Exception:
+            continue
+    return ocr_files
+
+
+def _run_fast_vision_ocr_384(image_paths: List[Path], context_hint: str) -> Tuple[bool, List[Dict[str, Any]], Dict[str, Any]]:
+    """Menjalankan Vision + OCR X07 pada gambar 384px dan memadam fail sementara selepas selesai."""
+    ocr_temp_paths = _prepare_fast_384px_ocr_images(image_paths, max_dim=OCR_MAX_DIM, max_images=OCR_MAX_IMAGES)
+    if not ocr_temp_paths:
+        return False, [], {"error": "Tiada gambar 384px berjaya disediakan untuk OCR"}
+
+    try:
+        sig = inspect.signature(vision_analyzer.analyze_images)
+        kwargs: Dict[str, Any] = {
+            "context_hint": context_hint,
+            "auto_unload": False,
+            "skip_failed": True,
+        }
+        for dim_param in ("max_dim", "image_max_dim", "max_size", "resize_max"):
+            if dim_param in sig.parameters:
+                kwargs[dim_param] = OCR_MAX_DIM
+                break
+        return vision_analyzer.analyze_images(ocr_temp_paths, **kwargs)
+    finally:
+        for tmp_p in ocr_temp_paths:
+            tmp_p.unlink(missing_ok=True)
+
+
 # ==============================================================================
-# 5. PENAPIS SEMANTIK VECTOR & OLAHAN PERSONA AI SANTAI (500 - 750 AKSARA)
+# 5. PENAPIS SEMANTIK VECTOR & ENJIN AI STATELESS (1 TUGASAN = 1 PANGGILAN)
 # ==============================================================================
 def check_reddit_semantic_cooldown(
     candidate_story: str,
@@ -1497,11 +1531,6 @@ def check_reddit_semantic_cooldown(
     recent_posts: List[Dict[str, Any]],
     now_epoch: int,
 ) -> Tuple[bool, str, int]:
-    """
-    Menyemak jarak ulangan ayat:
-    - Ayat 100% / >= 95% sama -> disekat selama 60 hari (dibenarkan selepas 60 hari)
-    - Ayat 78% sama -> disekat selama 5 hari
-    """
     cand_norm = re.sub(r"\s+", " ", candidate_story.strip().lower())
     cand_hash = hashlib.sha256(cand_norm.encode("utf-8")).hexdigest()
     cand_tokens = set(re.findall(r"\b[a-z0-9]{3,}\b", cand_norm))
@@ -1541,9 +1570,14 @@ def check_reddit_semantic_cooldown(
         return True, f"Lulus (Amaran Vector: {exc})", 0
 
 
-def polish_malay_story_phrasing(text: str, self_ref: str, cal_ctx: Dict[str, Any]) -> str:
-    """Membersihkan frasa terjemahan janggal sambil mengekalkan nada santai semula jadi."""
-    text = re.sub(r"^(cikgu|tuan|puan|bos)[,\s:!]+", "", text, flags=re.IGNORECASE).strip()
+def polish_malay_story_phrasing(text: str, self_ref: str) -> str:
+    """Membersihkan perkataan Indonesia, aksara bukan Rumi & frasa kaku."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"^(?:kapsyen|cerita|hasil|output|cikgu|tuan|puan|bos)[,\s:!]+", "", text, flags=re.IGNORECASE).strip()
+
+    for pattern, repl in INDONESIAN_REPLACEMENTS:
+        text = re.sub(pattern, repl, text, flags=re.IGNORECASE)
+
     text = re.sub(r"\baku\b", self_ref, text, flags=re.IGNORECASE)
     text = re.sub(r"\bsaya\b", self_ref, text, flags=re.IGNORECASE)
     text = re.sub(rf"(^|[.!?]\s+){self_ref}\b", lambda m: f"{m.group(1)}{self_ref.capitalize()}", text)
@@ -1559,10 +1593,8 @@ def polish_malay_story_phrasing(text: str, self_ref: str, cal_ctx: Dict[str, Any
     for pat, rep in awkward_fixes.items():
         text = re.sub(pat, rep, text, flags=re.IGNORECASE)
 
-    if cal_ctx.get("period") != "Tengah Malam":
-        text = re.sub(r"\btengah malam ni\b", "malam ni", text, flags=re.IGNORECASE)
-
-    text = re.sub(r"[^\x20-\x7E\n]", "", text)
+    # Buang sebarang aksara bukan ASCII standard (tiada emoji / aksara asing terlepas)
+    text = re.sub(r"[^\x20-\x7E\n]", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -1570,14 +1602,7 @@ def validate_relaxed_story_quality(
     text: str,
     min_len: int,
     max_len: int,
-    cal_ctx: Optional[Dict[str, Any]] = None,
 ) -> Tuple[bool, str]:
-    """
-    Guardrail ringan supaya AI bebas bercerita dengan santai (500 - 750 aksara):
-    - Membenarkan tanda baca dan gaya sembang harian tanpa sekatan ketat.
-    - Hanya menyekat teks terlalu pendek/panjang, spam pengulangan melampau,
-      atau kebocoran pautan URL/harga RM di dalam kapsyen utama.
-    """
     if not text or len(text) < min_len:
         return False, f"Teks terlalu pendek ({len(text)}/{min_len} aksara)."
     if len(text) > max_len:
@@ -1596,12 +1621,77 @@ def validate_relaxed_story_quality(
         if freq[w] > 12:
             return False, f"Glitch pengulangan melampau pada perkataan '{w}'."
 
-    if cal_ctx and cal_ctx.get("forbidden_regex"):
-        bad_time = re.search(cal_ctx["forbidden_regex"], low)
-        if bad_time:
-            return False, f"Ditolak: Perkataan waktu bercanggah dengan waktu {cal_ctx.get('period')} MYT ('{bad_time.group(0)}')."
-
     return True, "Lulus Santai"
+
+
+def _invoke_stateless_single_call(
+    system_prompt: str,
+    user_prompt: str,
+    mood: Dict[str, Any],
+    max_tokens: int = STORY_MAX_TOKENS,
+) -> Dict[str, Any]:
+    """
+    Pemprosesan Berasingan Tanpa Sejarah Chat (1 Tugasan = 1 Panggilan Stateless):
+    - Menetapkan semula memori KV cache (`reset()`) sebelum panggilan.
+    - Menghantar senarai `messages` baharu (`[system, user]`) tanpa sejarah chat.
+    - Mengunci parameter tepat (`temperature`, `top_p`, `top_k`, `repeat_penalty`).
+    """
+    t0 = time.perf_counter()
+    temp = float(mood["temperature"])
+    top_p = float(mood["top_p"])
+    top_k = int(mood["top_k"])
+    rep_pen = float(mood["repeat_penalty"])
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    raw_llm = getattr(llm_engine, "llm", None) or getattr(llm_engine, "model", None)
+    if raw_llm is None and hasattr(llm_engine, "_ensure_loaded"):
+        try:
+            llm_engine._ensure_loaded()
+            raw_llm = getattr(llm_engine, "llm", None) or getattr(llm_engine, "model", None)
+        except Exception:
+            raw_llm = None
+
+    if raw_llm is not None and hasattr(raw_llm, "create_chat_completion"):
+        if hasattr(raw_llm, "reset"):
+            raw_llm.reset()
+        resp: Any = raw_llm.create_chat_completion(
+            messages=messages,
+            temperature=temp,
+            top_p=top_p,
+            top_k=top_k,
+            repeat_penalty=rep_pen,
+            max_tokens=max_tokens,
+        )
+        raw_text = str(resp["choices"][0]["message"]["content"] or "")
+        usage = resp.get("usage") or {}
+        comp_tokens = int(usage.get("completion_tokens") or max(1, len(raw_text) // 4))
+        elapsed = round(time.perf_counter() - t0, 2)
+        tok_s = round(comp_tokens / max(0.01, elapsed), 1)
+        return {
+            "raw_text": raw_text,
+            "elapsed_sec": elapsed,
+            "completion_tokens": comp_tokens,
+            "tok_per_sec": tok_s,
+        }
+
+    sig = inspect.signature(llm_engine.generate_chat)
+    kwargs: Dict[str, Any] = {
+        "system_prompt": system_prompt,
+        "user_prompt": user_prompt,
+        "temperature": temp,
+        "max_tokens": max_tokens,
+    }
+    if "top_p" in sig.parameters:
+        kwargs["top_p"] = top_p
+    if "top_k" in sig.parameters:
+        kwargs["top_k"] = top_k
+    if "repeat_penalty" in sig.parameters:
+        kwargs["repeat_penalty"] = rep_pen
+    return llm_engine.generate_chat(**kwargs)
 
 
 def generate_reddit_persona_post(
@@ -1609,7 +1699,7 @@ def generate_reddit_persona_post(
     top_comments: List[str],
     vision_items: List[Dict[str, Any]],
     image_source_type: str,
-    chosen_mood: Dict[str, str],
+    chosen_mood: Dict[str, Any],
     product_rec: Dict[str, Any],
     recent_posts: List[Dict[str, Any]],
     brain_ctx: Dict[str, Any],
@@ -1629,7 +1719,7 @@ def generate_reddit_persona_post(
     comments_block = (
         "\n".join(f"- {c}" for c in top_comments[:4])
         if top_comments
-        else "- Ramai peminat PS2 berkongsi pengalaman mengimbau era 2000-an."
+        else "- Peminat PS2 berkongsi pengalaman mengimbau era 2000-an."
     )
 
     game_fact_line = (
@@ -1639,79 +1729,51 @@ def generate_reddit_persona_post(
     )
 
     system_prompt = (
-        f"Kau ialah '{self_ref}', seorang lelaki Malaysia berumur 35 tahun yang santai, berilmu, "
+        f"Anda ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang santai, berilmu, "
         "dan mengendalikan halaman Facebook 'PS2 Retro Nostalgia'.\n\n"
         f"WATAK KITARAN 2-HARI ({persona_cycle['title']}):\n"
-        f"{persona_cycle['style_note']}\n"
-        f"{persona_cycle['one_shot_anchor']}\n\n"
+        f"{persona_cycle['style_note']}\n\n"
         f"MOOD SESI INI ({chosen_mood['label']}):\n"
         f"{chosen_mood['instruction']}\n\n"
-        "PANDUAN BERCERITA SANTAI (500 - 750 AKSARA):\n"
-        "1. Gabungkan intipati perbincangan komuniti luar negara dengan apa yang dilihat pada GAMBAR & TEKS OCR.\n"
-        "2. Tulis macam abang-abang bersembang santai di kedai kopi dalam Bahasa Melayu Malaysia yang natural "
-        "(JANGAN terjemah ayat Inggeris perkataan demi perkataan).\n"
-        f"3. Bahasakan diri sebagai '{self_ref}' (elakkan 'aku' atau 'saya') dan sapa pembaca sebagai 'korang' atau 'geng'.\n"
-        f"4. SEKARANG IALAH WAKTU {cal_ctx['period'].upper()} DI MALAYSIA ({cal_ctx['full_timestamp']}). "
-        f"Jika mahu sebut waktu, HANYA guna ungkapan sesuai seperti '{cal_ctx['allowed_time_cues']}'. "
-        f"HARAM sebut waktu bercanggah ({cal_ctx['forbidden_times']}).\n"
-        f"5. KONTEKS SUASANA & PERAYAAN MALAYSIA: {cal_ctx['special_occasion']}\n"
-        "5. Selitkan secara bersahaja (soft-sell) kelebihan menghidupkan semula PS2 lama guna pendrive/hardisk atau mod card "
-        "supaya pembaca tertarik menyemak ruangan komen.\n"
-        "6. Panjang cerita antara 520 hingga 720 aksara, tanpa emoji, tanpa tajuk di baris pertama, tanpa harga RM atau link, "
-        "dan pastikan ayat ditutup dengan noktah (.) yang lengkap."
+        "PERATURAN WAJIB (ANTI-HALUSINASI & BAHASA MELAYU MALAYSIA):\n"
+        "1. Guna HANYA fakta daripada tajuk/huraian sumber, komen komuniti, dan dapatan Vision/OCR di bawah. Jangan reka cerita luar.\n"
+        "2. Tulis dalam Bahasa Melayu Malaysia yang santai dan semula jadi (sapa pembaca sebagai 'korang' atau 'geng', bahasakan diri sebagai "
+        f"'{self_ref}'). DILARANG KERAS guna bahasa Indonesia ('ayo', 'bisa', 'banget', 'nggak', 'yuk', 'kalian', 'seru', 'keren').\n"
+        "3. DILARANG menyebut sapaan waktu seperti 'pagi', 'petang', atau 'malam'.\n"
+        "4. Selitkan secara bersahaja kelebihan menghidupkan semula PS2 lama guna pendrive/hardisk atau mod card supaya pembaca berminat semak komen.\n"
+        "5. Panjang cerita MESTI antara 520 hingga 720 aksara (had mutlak 500–750 aksara), SIFAR emoji, tanpa tajuk pada baris pertama, "
+        "tanpa harga RM atau pautan URL, dan diakhiri dengan ayat lengkap bertanda noktah (.) atau tanda soal (?)."
     )
 
     user_prompt = (
-        f"MASA SIARAN SEBENAR MALAYSIA: {cal_ctx['full_timestamp']}\n"
-        f"SUASANA & KALENDAR MALAYSIA: {cal_ctx['special_occasion']}\n"
         f"SUMBER IDEA KOMUNITI (r/{reddit_post['subreddit']}):\n"
         f"- Tajuk Asal: {reddit_post['title']}\n"
         f"- Huraian Asal: {reddit_post['cleaned_text'][:650] or 'Perkongsian visual setup & koleksi PS2.'}\n"
         f"- Reaksi Komen Komuniti:\n{comments_block}{game_fact_line}\n\n"
         f"DAPATAN VISION & OCR DARIPADA GAMBAR LAMPIRAN ({image_source_type}):\n"
         f"{vision_summary}\n\n"
-        f"KONTEKS PRODUK KOMEN PERTAMA (selitan halus sahaja): {product_rec['product_name']}\n\n"
-        f"REKOD TOPIK LEPAS (JANGAN ULANG SUDUT & PEMBUKA YANG SAMA):\n"
-        f"{brain_ctx['recent_topic_summary']}\n\n"
-        f"Tulis cerita santai daripada sudut pandang '{self_ref}' sepanjang 520 hingga 720 aksara tanpa emoji:"
+        f"KONTEKS PRODUK KOMEN PERTAMA (selitan halus sahaja, JANGAN sebut URL): {product_rec['product_name']}\n\n"
+        f"Hasilkan 1 kapsyen santai Bahasa Melayu Malaysia daripada sudut pandang '{self_ref}' sepanjang 520 hingga 720 aksara sekarang:"
     )
 
     last_meta: Dict[str, Any] = {}
-    for attempt in range(1, 5):
-        adj_temp = min(0.86, round(STORY_TEMPERATURE + ((attempt - 1) * 0.04), 2))
-        inf = llm_engine.generate_chat(
+    # 1 Tugasan = 1 Panggilan Stateless (maksimum 2 cubaan dengan parameter mood kekal tanpa naikkan suhu)
+    for attempt in range(1, 3):
+        inf = _invoke_stateless_single_call(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            temperature=adj_temp,
+            mood=chosen_mood,
             max_tokens=STORY_MAX_TOKENS,
         )
 
         cleaned = clean_and_scrub_bm_story(inf["raw_text"], max_chars=STORY_SOFT_TRIM)
-        cleaned = polish_malay_story_phrasing(cleaned, self_ref=self_ref, cal_ctx=cal_ctx)
+        cleaned = polish_malay_story_phrasing(cleaned, self_ref=self_ref)
 
         sub_tag = re.sub(r"[^a-zA-Z0-9]", "", reddit_post["subreddit"]).upper()
         hashtags = f"#PS2RetroNostalgia #PS2Malaysia #RetroGaming #PlayStation2 #{sub_tag} #Nostalgia2000an"
         post_caption = f"{cleaned}\n\n{hashtags}"
 
-        # Elakkan pembuka 5 perkataan pertama sebiji sama dengan post lepas
-        cand_open_5 = re.findall(r"\b[a-z0-9]{3,}\b", cleaned.lower())[:5]
-        opening_cloned = False
-        for prev in recent_posts[:10]:
-            prev_open_5 = re.findall(r"\b[a-z0-9]{3,}\b", str(prev.get("story_bm", "")).lower())[:5]
-            if len(cand_open_5) >= 4 and cand_open_5[:4] == prev_open_5[:4]:
-                opening_cloned = True
-                break
-        if opening_cloned:
-            last_meta = {
-                "attempt": attempt,
-                "elapsed_sec": inf["elapsed_sec"],
-                "tok_per_sec": inf["tok_per_sec"],
-                "story_chars": len(cleaned),
-                "status": "Ditolak: 4 perkataan pembuka sama dengan post terdahulu.",
-            }
-            continue
-
-        ok_q, q_msg = validate_relaxed_story_quality(cleaned, min_len=STORY_MIN_CHARS, max_len=STORY_MAX_CHARS, cal_ctx=cal_ctx)
+        ok_q, q_msg = validate_relaxed_story_quality(cleaned, min_len=STORY_MIN_CHARS, max_len=STORY_MAX_CHARS)
         if not ok_q:
             last_meta = {
                 "attempt": attempt,
@@ -1751,7 +1813,7 @@ def generate_reddit_persona_post(
                 "metrics": last_meta,
             }
 
-    return False, {"error": "Gagal menjana olahan cerita sah selepas 4 percubaan.", "metrics": last_meta}
+    return False, {"error": "Gagal menjana olahan cerita sah selepas panggilan stateless.", "metrics": last_meta}
 
 
 # ==============================================================================
@@ -1852,6 +1914,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="X13: Reddit PS2 + Vision OCR + FB Auto-Poster")
     parser.add_argument("--dry-run", action="store_true", help="Uji penjanaan tanpa post ke Facebook sebenar.")
     parser.add_argument("--force-unsplash", action="store_true", help="Gunakan sandaran Unsplash untuk media.")
+    parser.add_argument(
+        "--mood",
+        type=str,
+        default="",
+        help="Paksa kod mood tertentu (M1_FAKTA_TEKNIKAL, M2_ULASAN_KOLEKTOR, M3_SEMBANG_KOMUNITI, M4_NOSTALGIA_EKSPRESIF).",
+    )
     args = parser.parse_args()
 
     is_ci = os.getenv("GITHUB_ACTIONS", "").lower() == "true"
@@ -1874,27 +1942,21 @@ def main() -> None:
             Panel.fit(
                 "[bold cyan]PS2-RETRO-NOSTALGIA :: REDDIT PS2 + VISION OCR + FB PUBLISHER (X13)[/bold cyan]\n"
                 f"[dim]Persekitaran: {run_env} | {cal_ctx['full_timestamp']}\n"
-                f"Watak 2-Hari: {persona_cycle['title']} ({persona_cycle['persona_id']}) | Memori Reddit: {len(recent_posts)} rekod[/dim]",
+                f"Watak 2-Hari: {persona_cycle['title']} ({persona_cycle['persona_id']}) | Mod AI: 1 Tugasan = 1 Panggilan Stateless[/dim]",
                 border_style="cyan",
             )
         )
 
-        # 1. Pilih Mood Persona AI secara bergilir mengikut waktu & sejarah
+        # 1. Pilih 1 daripada 4 Mood Setting secara rawak (elak ulang mood terakhir)
         last_mood = recent_posts[0].get("mood_id", "") if recent_posts else ""
-        slot_moods = [
-            m for m in REDDIT_PERSONA_MOODS
-            if cal_ctx["period"] in m["preferred_slots"] and m["mood_id"] != last_mood
-        ]
-        if not slot_moods:
-            slot_moods = [m for m in REDDIT_PERSONA_MOODS if m["mood_id"] != last_mood] or REDDIT_PERSONA_MOODS
-
-        mood_by_id = {m["mood_id"]: m for m in slot_moods}
-        picked_mood_id = reddit_redis.pick_least_used_item(
-            pool_name="reddit_moods",
-            candidate_ids=list(mood_by_id.keys()),
-            exclude_ids=[last_mood] if last_mood else [],
-        )
-        chosen_mood = mood_by_id.get(picked_mood_id or "", random.choice(slot_moods))
+        if args.mood:
+            chosen_mood = next(
+                (m for m in REDDIT_PERSONA_MOODS if m["mood_id"].lower() == args.mood.strip().lower()),
+                random.choice(REDDIT_PERSONA_MOODS),
+            )
+        else:
+            avail_moods = [m for m in REDDIT_PERSONA_MOODS if m["mood_id"] != last_mood] or REDDIT_PERSONA_MOODS
+            chosen_mood = random.choice(avail_moods)
 
         # 2. Tarik Calon Pos Reddit & Tapis yang Sudah Diguna dalam Tempoh 60 Hari
         with console.status("[bold cyan]Menarik calon pos PS2 dari komuniti Reddit & Mirror API...[/bold cyan]"):
@@ -1929,7 +1991,6 @@ def main() -> None:
         random.shuffle(candidate_pool[: min(4, len(candidate_pool))])
 
         v_items: List[Dict[str, Any]] = []
-        v_meta: Dict[str, Any] = {}
         try:
             for cand in candidate_pool:
                 cand_imgs: List[Path] = []
@@ -1959,12 +2020,11 @@ def main() -> None:
                         p_del.unlink(missing_ok=True)
                     continue
 
-                with console.status(f"[bold cyan]Menganalisis {len(cand_imgs)} gambar r/{cand['subreddit']} (Vision + OCR X07 < 30KB)...[/bold cyan]"):
-                    ok_v, items_v, meta_v = vision_analyzer.analyze_images(
+                ocr_sample_cnt = min(len(cand_imgs), OCR_MAX_IMAGES)
+                with console.status(f"[bold cyan]Menganalisis {ocr_sample_cnt}/{len(cand_imgs)} gambar r/{cand['subreddit']} (Vision + OCR Pantas {OCR_MAX_DIM}px < 24KB)...[/bold cyan]"):
+                    ok_v, items_v, _ = _run_fast_vision_ocr_384(
                         cand_imgs,
                         context_hint=cand["title"],
-                        auto_unload=False,
-                        skip_failed=True,
                     )
 
                 if not ok_v or not items_v:
@@ -1978,7 +2038,6 @@ def main() -> None:
                 image_sha256_list = img_hashes
                 image_source_type = cand_src_type
                 v_items = items_v
-                v_meta = meta_v
                 break
         finally:
             vision_analyzer.unload()
@@ -2004,7 +2063,7 @@ def main() -> None:
                 image_sha256_list = valid_hashes
                 v_items = valid_v
 
-        # 5. Baca Otak Memori (.db) + Padankan Produk Shopee + Olah Cerita Santai (500-750 Aksara)
+        # 4. Baca Otak Memori (.db) + Padankan Produk Shopee + Olah Cerita Stateless (500-750 Aksara)
         combined_topic = f"{chosen_post['title']} {chosen_post['cleaned_text']} {' '.join(top_comments)}"
         brain_ctx = coordinator.fetch_brain_context_from_databases(combined_topic, recent_posts=recent_posts)
         product_rec = coordinator.pick_rotating_shopee_product(combined_topic, recent_posts=recent_posts)
@@ -2013,18 +2072,24 @@ def main() -> None:
             recent_posts=recent_posts,
         )
 
+        mood_params_str = (
+            f"{chosen_mood['mood_id']} (temp={chosen_mood['temperature']}, "
+            f"top_p={chosen_mood['top_p']}, top_k={chosen_mood['top_k']}, "
+            f"repeat_penalty={chosen_mood['repeat_penalty']})"
+        )
+
         plan_tbl = Table(title="1. Pelan Kandungan Reddit + Vision OCR + Shopee", box=box.ROUNDED, header_style="bold yellow")
         plan_tbl.add_column("Komponen", style="bold white")
         plan_tbl.add_column("Pilihan Sesi Ini", style="cyan")
         plan_tbl.add_row("Subreddit & Sumber", f"r/{chosen_post['subreddit']} ({chosen_post['source_engine']})")
         plan_tbl.add_row("Tajuk Idea Reddit", chosen_post["title"][:72])
-        plan_tbl.add_row("Watak 2-Hari & Mood", f"{persona_cycle['persona_id']} | {chosen_mood['mood_id']}")
+        plan_tbl.add_row("Mood Rawak Terpilih", mood_params_str)
         plan_tbl.add_row("Media & SHA-256", f"{len(local_images)} gambar ({image_source_type}) | Unik 60-Hari")
-        plan_tbl.add_row("Produk Shopee", f"{product_rec['product_code']} | {product_rec['compatibility']} | {product_rec['shopee_url']}")
-        plan_tbl.add_row("Variasi Komen", f"#{comment_var_idx + 1} daripada {len(REDDIT_COMMENT_VARIATIONS_20)} templat")
+        plan_tbl.add_row("Produk Shopee DB", f"{product_rec['product_code']} | {product_rec['compatibility']} | {product_rec['shopee_url']}")
+        plan_tbl.add_row("Variasi Komen Siap Emoji", f"#{comment_var_idx + 1} daripada {len(REDDIT_COMMENT_VARIATIONS_50)} templat")
         console.print(plan_tbl)
 
-        with console.status("[bold cyan]Mengolah cerita santai Persona AI (500-750 aksara)...[/bold cyan]"):
+        with console.status("[bold cyan]Mengolah cerita santai Persona AI (Stateless 1-Call | 500-750 aksara)...[/bold cyan]"):
             ok_gen, gen_pkg = generate_reddit_persona_post(
                 reddit_post=chosen_post,
                 top_comments=top_comments,
@@ -2047,7 +2112,7 @@ def main() -> None:
                 f"[bold yellow]KAPSYEN HANTARAN FB ({len(local_images)} Gambar | Persona: {gen_pkg['persona_ref']} | "
                 f"{gen_pkg['story_chars']} aksara | Sifar Emoji):[/bold yellow]\n"
                 f"[white]{gen_pkg['post_caption']}[/white]\n\n"
-                f"[bold green]KOMEN PERTAMA AUTOMATIK (Variasi #{comment_var_idx + 1} | {product_rec['product_code']}):[/bold green]\n"
+                f"[bold green]KOMEN PERTAMA AUTOMATIK (Variasi #{comment_var_idx + 1}/50 | {product_rec['product_code']}):[/bold green]\n"
                 f"[cyan]{comment_text}[/cyan]\n\n"
                 f"[dim]Metrik LLM: {bm['elapsed_sec']}s ({bm['tok_per_sec']} tok/s, cubaan #{bm['attempt']}) | {bm['status']}[/dim]",
                 title="2. Pratonton Hantaran & Komen Pertama",
@@ -2055,7 +2120,7 @@ def main() -> None:
             )
         )
 
-        # 6. Terbit ke Facebook Page & Hantar Komen Pertama
+        # 5. Terbit ke Facebook Page & Hantar Komen Pertama
         fb_res = {"post_id": "DRY_RUN", "comment_id": "DRY_RUN"}
         if not args.dry_run:
             with console.status("[bold cyan]Menerbitkan foto & cerita ke Facebook Page + komen Shopee...[/bold cyan]"):
@@ -2091,6 +2156,12 @@ def main() -> None:
             "persona_cycle_id": persona_cycle["persona_id"],
             "pillar_id": f"{persona_cycle['persona_id']}:{chosen_mood['mood_id']}",
             "mood_id": chosen_mood["mood_id"],
+            "mood_params": {
+                "temperature": chosen_mood["temperature"],
+                "top_p": chosen_mood["top_p"],
+                "top_k": chosen_mood["top_k"],
+                "repeat_penalty": chosen_mood["repeat_penalty"],
+            },
             "game_title": f"r/{chosen_post['subreddit']}: {chosen_post['title'][:55]}",
             "image_source_type": image_source_type,
             "image_count": len(local_images),
