@@ -710,6 +710,22 @@ def resolve_target_batch_folders(batch_args: Optional[List[str]], all_ready: boo
 # ==============================================================================
 # 5. PROSES IMPORT SATU GAME (B2 PROXY 02 + REDIS 10-SHARD + VECTOR + SQLITE)
 # ==============================================================================
+def _pick_alternate_b2_bucket(exclude_indices: Set[int], required_bytes: int) -> Optional[Dict[str, Any]]:
+    """Memilih baldi B2 lain yang lapang apabila baldi semasa menerima ralat 503/520."""
+    for attr in ("accounts", "b2_accounts", "_accounts"):
+        pool = getattr(ps2art_b2_proxy, attr, None)
+        if isinstance(pool, list) and pool:
+            cands = [
+                a for a in pool
+                if int(a.get("index", 0)) not in exclude_indices
+                and (int(a.get("used_bytes", 0)) + required_bytes) < int(9.4 * (1024 ** 3))
+            ]
+            if cands:
+                cands.sort(key=lambda x: int(x.get("used_bytes", 0)))
+                return cands[0]
+    return ps2art_b2_proxy.select_balanced_b2_account(required_bytes=required_bytes)
+
+
 def process_single_game_import(
     entry: Dict[str, Any],
     master_lookup: Dict[str, Dict[str, Any]],
@@ -821,11 +837,14 @@ def process_single_game_import(
             continue
 
         up_ok, up_res, up_msg = False, {}, ""
-        for _retry in range(1, 5):
+        failed_bucket_indices: Set[int] = set()
+        current_target_acc = chosen_bucket_acc
+
+        for _retry in range(1, 6):
             up_ok, up_res, up_msg = ps2art_b2_proxy.upload_file(
                 local_file=m_info["local_path"],
                 remote_path=m_info["remote_path"],
-                target_account=chosen_bucket_acc,
+                target_account=current_target_acc,
                 asset_meta={
                     "asset_uid": f"{game_uid}_{key_prefix}",
                     "game_norm_key": norm_key,
@@ -836,6 +855,16 @@ def process_single_game_import(
             )
             if up_ok:
                 break
+            low_err = up_msg.lower()
+            if any(k in low_err for k in ("503", "520", "502", "504", "no tomes available", "service_unavailable", "500", "429", "timeout", "reset", "connection")):
+                if isinstance(current_target_acc, dict) and current_target_acc.get("index"):
+                    failed_bucket_indices.add(int(current_target_acc["index"]))
+                alt_acc = _pick_alternate_b2_bucket(failed_bucket_indices, int(m_info["size_bytes"]))
+                if alt_acc is not None:
+                    current_target_acc = alt_acc
+                time.sleep(_retry * 3)
+                continue
+            break
             low_err = up_msg.lower()
             if any(k in low_err for k in ("503", "520", "502", "504", "no tomes available", "service_unavailable", "500", "429", "timeout", "reset", "connection")):
                 time.sleep(_retry * 4)
@@ -1094,6 +1123,41 @@ def main() -> None:
                     sample_urls_preview.append((ent["title"], res["sample_box_url"]))
 
                 progress.advance(task)
+
+        # Sapuan ulangan automatik hujung batch bagi sebarang fail yang belum lengkap (uploaded=0)
+        if not args.dry_run and not halted_by_quota:
+            stragglers: List[Dict[str, Any]] = []
+            for ent in entries:
+                row_now = catalog_db.get_game_by_uid(ent["game_uid"])
+                if not row_now:
+                    stragglers.append(ent)
+                    continue
+                need_box = ent.get("local_box2d_path") is not None and int(row_now.get("box2d_uploaded", 0)) == 0
+                need_scr = ent.get("local_screenshot_path") is not None and int(row_now.get("screenshot_uploaded", 0)) == 0
+                need_vid = ent.get("local_video_path") is not None and int(row_now.get("video_uploaded", 0)) == 0
+                if need_box or need_scr or need_vid:
+                    stragglers.append(ent)
+
+            if stragglers:
+                console.print(
+                    f"  [yellow]🔄 Mengesan {len(stragglers)} tajuk belum lengkap dalam {batch_name} — menunggu 8s & muat naik semula ke baldi B2 lain...[/yellow]"
+                )
+                time.sleep(8.0)
+                for s_ent in stragglers:
+                    s_res = process_single_game_import(
+                        entry=s_ent,
+                        master_lookup=master_lookup,
+                        catalog_db=catalog_db,
+                        dry_run=False,
+                        skip_vector=args.skip_vector,
+                    )
+                    batch_files_up += int(s_res.get("files_uploaded", 0))
+                    batch_bytes_up += int(s_res.get("bytes_uploaded", 0))
+                    if s_res.get("catalog_status") == "READY" and s_ent.get("iso_filename"):
+                        iso_low = s_ent["iso_filename"].lower()
+                        if iso_low not in synced_isos_lower:
+                            synced_isos_lower.append(iso_low)
+                            batch_ready_cnt += 1
 
         grand_files_uploaded += batch_files_up
         grand_bytes_uploaded += batch_bytes_up
