@@ -139,8 +139,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T01",
         "text": (
             "🎮 Rindu nak layan semula game {title} atau koleksi klasik PS2 kat rumah tanpa pening kepala CD calar? "
-            "Boleh tengok pakej {product_name} ({game_hint}) kat Shopee ni geng:
-"
+            "Boleh tengok pakej {product_name} ({game_hint}) kat Shopee ni geng:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -148,8 +148,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T02",
         "text": (
             "🕹️ Konsol PS2 lama kat rumah masih elok tapi disk dah susah nak baca? Boleh terus guna "
-            "{product_name} ({game_hint}) siap isi game pilihan macam {title}:
-"
+            "{product_name} ({game_hint}) siap isi game pilihan macam {title}:\n"
+"\n"
             "🔥 {shopee_url}"
         ),
     },
@@ -157,8 +157,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T03",
         "text": (
             "💾 Nak simpan progress misi {title} dengan selamat dan main terus melalui USB? Semak pilihan "
-            "{product_name} ({game_hint}) di kedai Shopee kami:
-"
+            "{product_name} ({game_hint}) di kedai Shopee kami:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -166,8 +166,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T04",
         "text": (
             "🛒 Bagi peminat genre {genre}, memang puas hati kalau dapat layan balik {title} kat TV ruang tamu. "
-            "Usha pakej {product_name} ({game_hint}) di sini:
-"
+            "Usha pakej {product_name} ({game_hint}) di sini:\n"
+"\n"
             "✨ {shopee_url}"
         ),
     },
@@ -175,8 +175,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T05",
         "text": (
             "🔥 Hujung minggu ni kalau nak mengimbau kenangan zaman 2000-an dengan {title}, kami ada sediakan "
-            "{product_name} ({game_hint}) siap uji sebelum pos:
-"
+            "{product_name} ({game_hint}) siap uji sebelum pos:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -184,8 +184,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T06",
         "text": (
             "⚡ Tak perlu susah payah cari CD lama lagi—cucuk je terus boleh layan koleksi klasik termasuk {title}. "
-            "Tengok butiran {product_name} kat sini:
-"
+            "Tengok butiran {product_name} kat sini:\n"
+"\n"
             "🎮 {shopee_url}"
         ),
     },
@@ -193,8 +193,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T07",
         "text": (
             "🕹️ Khas untuk geng PS2 Fat & Slim yang nak hidupkan semula konsol lama kat rumah untuk main {title}! "
-            "Klik pautan {product_name} ({game_hint}) di bawah:
-"
+            "Klik pautan {product_name} ({game_hint}) di bawah:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -202,8 +202,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T08",
         "text": (
             "✨ Ramai tanya kat mana nak dapat set game PS2 macam {title} yang terus Plug & Play. "
-            "Boleh semak {product_name} ({game_hint}) di Shopee rasmi kami:
-"
+            "Boleh semak {product_name} ({game_hint}) di Shopee rasmi kami:\n"
+"\n"
             "🛒 {shopee_url}"
         ),
     },
@@ -211,8 +211,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T09",
         "text": (
             "🎮 Simpan nostalgia PS2 anda elok-elok! Untuk yang nak tambah koleksi game retro seperti {title}, "
-            "boleh pilih pakej {product_name} di sini:
-"
+            "boleh pilih pakej {product_name} di sini:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -220,8 +220,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T10",
         "text": (
             "🔥 Layan {title} memang makan berjam-jam nak habiskan setiap misi. Pastikan konsol korang lengkap dengan "
-            "{product_name} ({game_hint}) dari kedai kami:
-"
+            "{product_name} ({game_hint}) dari kedai kami:\n"
+"\n"
             "💾 {shopee_url}"
         ),
     },
@@ -229,8 +229,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T11",
         "text": (
             "🏆 Untuk geng PS2 Malaysia yang masih simpan konsol legenda dalam almari—boleh tambah tajuk {title} "
-            "melalui {product_name} ({game_hint}) kat sini:
-"
+            "melalui {product_name} ({game_hint}) kat sini:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -238,8 +238,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T12",
         "text": (
             "📀 Laser PS2 dah lemah nak baca cakera? Tukar ke sistem USB yang lebih lancar untuk layan {title} "
-            "dengan {product_name} ({game_hint}):
-"
+            "dengan {product_name} ({game_hint}):\n"
+"\n"
             "⚡ {shopee_url}"
         ),
     },
@@ -247,8 +247,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T13",
         "text": (
             "🛒 Nak imbau semula kenangan zaman sekolah dulu dengan {title}? Jom tengok pilihan "
-            "{product_name} ({game_hint}) di kedai Shopee kami:
-"
+            "{product_name} ({game_hint}) di kedai Shopee kami:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -256,8 +256,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T14",
         "text": (
             "🛡️ Setiap unit {product_name} kami uji satu per satu supaya anda tinggal cucuk dan terus main "
-            "tajuk klasik seperti {title}. Semak di sini:
-"
+            "tajuk klasik seperti {title}. Semak di sini:\n"
+"\n"
             "🕹️ {shopee_url}"
         ),
     },
@@ -265,8 +265,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T15",
         "text": (
             "🎯 Dari game aksi sampai ke sukan dan pengembaraan macam {title}, semuanya boleh disusun dalam "
-            "{product_name} ({game_hint}) mengikut pilihan anda:
-"
+            "{product_name} ({game_hint}) mengikut pilihan anda:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -274,8 +274,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T16",
         "text": (
             "⚡ Jangan biarkan PS2 lama tersadai berhabuk kat rumah! Hidupkan semula untuk layan {title} "
-            "menggunakan {product_name} ({game_hint}) kat sini:
-"
+            "menggunakan {product_name} ({game_hint}) kat sini:\n"
+"\n"
             "🔥 {shopee_url}"
         ),
     },
@@ -283,8 +283,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T17",
         "text": (
             "📺 Bila tengok balik paparan {title} ni memang rasa nak pasang semula PS2 malam ni! "
-            "Kalau perlukan {product_name}, boleh terus klik pautan ini:
-"
+            "Kalau perlukan {product_name}, boleh terus klik pautan ini:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -292,8 +292,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T18",
         "text": (
             "🌟 Koleksi era PlayStation 2 termasuk {title} sedia untuk dibawa pulang dengan "
-            "{product_name} ({game_hint}). Semak senarai penuh di Shopee:
-"
+            "{product_name} ({game_hint}). Semak senarai penuh di Shopee:\n"
+"\n"
             "🛒 {shopee_url}"
         ),
     },
@@ -301,8 +301,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T19",
         "text": (
             "🚀 Dah penat tiup CD PS2 tapi masih sangkut kat skrin loading? Jom beralih ke {product_name} "
-            "({game_hint}) untuk layan {title} dengan tenang:
-"
+            "({game_hint}) untuk layan {title} dengan tenang:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -310,8 +310,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T20",
         "text": (
             "👾 Geng retro 30-an & 40-an! Jom hidupkan balik bunyi boot ikonik PS2 kat TV ruang tamu dengan {title}. "
-            "Usha pakej {product_name} di sini:
-"
+            "Usha pakej {product_name} di sini:\n"
+"\n"
             "🎮 {shopee_url}"
         ),
     },
@@ -319,8 +319,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T21",
         "text": (
             "💡 Tip mudah dari min: main {title} terus melalui USB supaya lens PS2 tak cepat rosak! "
-            "Tengok pilihan {product_name} ({game_hint}) kat Shopee:
-"
+            "Tengok pilihan {product_name} ({game_hint}) kat Shopee:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -328,8 +328,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T22",
         "text": (
             "🎉 Nak layan {title} beramai-ramai dengan adik-beradik atau anak-anak cuti nanti? "
-            "Sediakan siap-siap {product_name} ({game_hint}) kat sini:
-"
+            "Sediakan siap-siap {product_name} ({game_hint}) kat sini:\n"
+"\n"
             "🛒 {shopee_url}"
         ),
     },
@@ -337,8 +337,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T23",
         "text": (
             "🔧 Tak kira konsol PS2 Fat atau Slim kat rumah, kami ada set {product_name} ({game_hint}) "
-            "yang serasi untuk main {title}. Klik sini geng:
-"
+            "yang serasi untuk main {title}. Klik sini geng:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -346,8 +346,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T24",
         "text": (
             "📲 Boleh pilih sendiri senarai tajuk game PS2 kegemaran korang termasuk {title}! "
-            "Tekan pautan {product_name} ({game_hint}) di bawah:
-"
+            "Tekan pautan {product_name} ({game_hint}) di bawah:\n"
+"\n"
             "🔥 {shopee_url}"
         ),
     },
@@ -355,8 +355,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T25",
         "text": (
             "🏁 Jangan tunggu lama-lama kalau dah teringin nak habiskan misi {title}! "
-            "Dapatkan {product_name} ({game_hint}) terus dari kedai Shopee kami:
-"
+            "Dapatkan {product_name} ({game_hint}) terus dari kedai Shopee kami:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -364,8 +364,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T26",
         "text": (
             "💎 Khazanah game {genre} terbaik zaman PlayStation 2 macam {title} memang rugi kalau tak simpan. "
-            "Semak pakej {product_name} di sini:
-"
+            "Semak pakej {product_name} di sini:\n"
+"\n"
             "✨ {shopee_url}"
         ),
     },
@@ -373,8 +373,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T27",
         "text": (
             "🕹️ Nak pasang balik DualShock 2 dan layan {title} sampai pagi macam zaman bujang dulu? "
-            "Klik sini untuk tengok {product_name} ({game_hint}):
-"
+            "Klik sini untuk tengok {product_name} ({game_hint}):\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -382,8 +382,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T28",
         "text": (
             "📦 Penghantaran pantas dari Malaysia & dibungkus kemas dengan bubble wrap! "
-            "Order {product_name} ({game_hint}) siap game {title} kat sini:
-"
+            "Order {product_name} ({game_hint}) siap game {title} kat sini:\n"
+"\n"
             "🛒 {shopee_url}"
         ),
     },
@@ -391,8 +391,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T29",
         "text": (
             "🎮 Masih tercari-cari kat mana nak beli game PS2 macam {title} dalam bentuk pendrive atau hardisk? "
-            "Terus klik {product_name} di bawah:
-"
+            "Terus klik {product_name} di bawah:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -400,8 +400,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T30",
         "text": (
             "⚡ Jimat masa & jimat duit! Satu {product_name} ({game_hint}) dah cukup untuk muatkan {title} "
-            "bersama puluhan tajuk popular lain:
-"
+            "bersama puluhan tajuk popular lain:\n"
+"\n"
             "🔥 {shopee_url}"
         ),
     },
@@ -409,8 +409,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T31",
         "text": (
             "💾 Risau save data {title} hilang tengah jalan? Lengkapkan set PS2 anda dengan "
-            "{product_name} ({game_hint}) yang diuji stabil:
-"
+            "{product_name} ({game_hint}) yang diuji stabil:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -418,8 +418,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T32",
         "text": (
             "🌟 Buat kejutan untuk suami, abang, atau member kaki game PS2 dengan menghadiahkan {title}! "
-            "Tengok {product_name} ({game_hint}) di Shopee:
-"
+            "Tengok {product_name} ({game_hint}) di Shopee:\n"
+"\n"
             "🎁 {shopee_url}"
         ),
     },
@@ -427,8 +427,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T33",
         "text": (
             "🕹️ Tak payah pening kepala setting rumit—terima barang terus cucuk kat port USB PS2 dan main {title}! "
-            "Semak {product_name} di sini:
-"
+            "Semak {product_name} di sini:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -436,8 +436,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T34",
         "text": (
             "🔥 Antara tajuk paling ramai peminat {genre} minta masukkan dalam pendrive ialah {title}! "
-            "Korang pun boleh tempah {product_name} ({game_hint}) kat sini:
-"
+            "Korang pun boleh tempah {product_name} ({game_hint}) kat sini:\n"
+"\n"
             "🛒 {shopee_url}"
         ),
     },
@@ -445,8 +445,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T35",
         "text": (
             "🎯 Nak kumpul balik semua siri legenda PlayStation 2 termasuk {title}? "
-            "Pilih kapasiti {product_name} ({game_hint}) ikut bajet anda:
-"
+            "Pilih kapasiti {product_name} ({game_hint}) ikut bajet anda:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -454,8 +454,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T36",
         "text": (
             "📺 Hidupkan suasana kedai game zaman 2000-an terus di ruang tamu rumah anda dengan {title}! "
-            "Klik {product_name} ({game_hint}) di bawah:
-"
+            "Klik {product_name} ({game_hint}) di bawah:\n"
+"\n"
             "🎮 {shopee_url}"
         ),
     },
@@ -463,8 +463,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T37",
         "text": (
             "🛡️ Kami hanya guna storan berkualiti tinggi supaya loading {title} di PS2 lancar tanpa sangkut. "
-            "Lihat pakej {product_name} di sini:
-"
+            "Lihat pakej {product_name} di sini:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -472,8 +472,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T38",
         "text": (
             "🚀 Dari PS2 Fat tebal sampai ke PS2 Slim nipis, semua boleh layan {title} dengan set yang tepat! "
-            "Semak {product_name} ({game_hint}) kat Shopee:
-"
+            "Semak {product_name} ({game_hint}) kat Shopee:\n"
+"\n"
             "⚡ {shopee_url}"
         ),
     },
@@ -481,8 +481,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T39",
         "text": (
             "🎮 Dulu kena sewa kat kedai game sejam dua je, sekarang boleh main {title} puas-puas kat rumah! "
-            "Dapatkan {product_name} ({game_hint}) di sini:
-"
+            "Dapatkan {product_name} ({game_hint}) di sini:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -490,8 +490,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T40",
         "text": (
             "✨ Nak tahu berapa banyak game PS2 boleh muat sekali dengan {title}? "
-            "Klik pautan {product_name} ({game_hint}) untuk tengok senarai penuh:
-"
+            "Klik pautan {product_name} ({game_hint}) untuk tengok senarai penuh:\n"
+"\n"
             "🛒 {shopee_url}"
         ),
     },
@@ -499,8 +499,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T41",
         "text": (
             "🕹️ Jangan simpan PS2 kesayangan dalam kotak lama-lama! Keluarkan balik dan layan {title} "
-            "guna {product_name} ({game_hint}):
-"
+            "guna {product_name} ({game_hint}):\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -508,8 +508,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T42",
         "text": (
             "🔥 Mood retro dah sampai bila tengok gambar {title} ni! Jom tambah koleksi game PS2 korang "
-            "dengan {product_name} ({game_hint}) kat sini:
-"
+            "dengan {product_name} ({game_hint}) kat sini:\n"
+"\n"
             "🎮 {shopee_url}"
         ),
     },
@@ -517,8 +517,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T43",
         "text": (
             "💾 Lengkapkan setup PlayStation 2 kat rumah dengan {product_name} ({game_hint})—senang nak "
-            "layan {title} bila-bila masa tanpa cakera:
-"
+            "layan {title} bila-bila masa tanpa cakera:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -526,8 +526,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T44",
         "text": (
             "🏆 Pilihan nombor satu peminat konsol klasik Malaysia! Tempah {product_name} ({game_hint}) "
-            "siap masukkan {title} di Shopee kami:
-"
+            "siap masukkan {title} di Shopee kami:\n"
+"\n"
             "🛒 {shopee_url}"
         ),
     },
@@ -535,8 +535,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T45",
         "text": (
             "🎯 Tak jumpa CD {title} kat kedai biasa? Jangan risau, kami boleh masukkan terus dalam "
-            "{product_name} ({game_hint}) untuk anda:
-"
+            "{product_name} ({game_hint}) untuk anda:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -544,8 +544,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T46",
         "text": (
             "⚡ Plug, Play & terus layan nostalgia {title}! Semak stok terkini {product_name} ({game_hint}) "
-            "di kedai Shopee rasmi kami:
-"
+            "di kedai Shopee rasmi kami:\n"
+"\n"
             "🔥 {shopee_url}"
         ),
     },
@@ -553,8 +553,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T47",
         "text": (
             "🕹️ Sambil-sambil imbau kenangan {title}, jom tengok pakej {product_name} ({game_hint}) "
-            "yang sedia dihantar terus ke pintu rumah anda:
-"
+            "yang sedia dihantar terus ke pintu rumah anda:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -562,8 +562,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T48",
         "text": (
             "🎮 Satu pendrive penuh dengan memori zaman sekolah! Masukkan {title} dalam senarai tempahan "
-            "{product_name} ({game_hint}) anda kat sini:
-"
+            "{product_name} ({game_hint}) anda kat sini:\n"
+"\n"
             "✨ {shopee_url}"
         ),
     },
@@ -571,8 +571,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T49",
         "text": (
             "📺 Lagi syok layan {title} bila semua game tersusun kemas dalam menu OPL! "
-            "Dapatkan {product_name} ({game_hint}) di Shopee sekarang:
-"
+            "Dapatkan {product_name} ({game_hint}) di Shopee sekarang:\n"
+"\n"
             "👉 {shopee_url}"
         ),
     },
@@ -580,8 +580,8 @@ SHOPEE_COMMENT_TEMPLATES_50: List[Dict[str, str]] = [
         "id": "SHP_T50",
         "text": (
             "🚀 Klik pautan di bawah untuk lihat koleksi lengkap PS2 termasuk {title} dalam pakej "
-            "{product_name} ({game_hint})—terus main tanpa tunggu lama:
-"
+            "{product_name} ({game_hint})—terus main tanpa tunggu lama:\n"
+"\n"
             "🛒 {shopee_url}"
         ),
     },
