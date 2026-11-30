@@ -1219,9 +1219,9 @@ def publish_two_posts_to_facebook(
             raise RuntimeError(f"Post #1 berjaya ({post1_id}), tetapi gagal terbit Post #2 Video: {v_data}")
 
         post2_video_id = str(v_data["id"])
-        target_comment_obj_id = post2_video_id
+        candidate_targets: List[str] = []
 
-        # Cuba kesan post_id suapan bagi video tersebut (jika sedia diindeks FB)
+        # Cuba kesan post_id suapan bagi video tersebut dan pastikan berformat {page_id}_{post_id}
         time.sleep(3.0)
         try:
             info_resp = requests.get(
@@ -1232,15 +1232,31 @@ def publish_two_posts_to_facebook(
             if info_resp.status_code == 200:
                 linked_pid = str(info_resp.json().get("post_id") or "").strip()
                 if linked_pid:
-                    target_comment_obj_id = linked_pid
+                    full_post_id = (
+                        linked_pid
+                        if "_" in linked_pid
+                        else f"{fcfg.PS2N_FB_PAGE_ID}_{linked_pid}"
+                    )
+                    candidate_targets.append(full_post_id)
         except Exception:
             pass
 
-        # Komen interaksi selamat di Post #2 (jangan gagalkan skrip jika video masih transcode)
-        try:
-            post2_comment_id = _fb_post_text_comment(target_comment_obj_id, post2_interaction_comment)
-        except Exception as c_exc:
-            console.print(f"[yellow]⚠️ Info: Komen Post #2 dilangkau (video sedang diproses FB): {c_exc}[/yellow]")
+        # Tambah video_id sebagai sandaran terus pada nod video Graph API
+        if post2_video_id not in candidate_targets:
+            candidate_targets.append(post2_video_id)
+
+        # Komen interaksi selamat di Post #2 (cuba nod post suapan dahulu, kemudian nod video)
+        last_c_err: Optional[Exception] = None
+        for target_id in candidate_targets:
+            try:
+                post2_comment_id = _fb_post_text_comment(target_id, post2_interaction_comment)
+                last_c_err = None
+                break
+            except Exception as c_exc:
+                last_c_err = c_exc
+
+        if last_c_err is not None:
+            console.print(f"[yellow]⚠️ Info: Komen Post #2 dilangkau (video sedang diproses FB): {last_c_err}[/yellow]")
             post2_comment_id = "SKIPPED_FB_VIDEO_PROCESSING"
 
     return {
