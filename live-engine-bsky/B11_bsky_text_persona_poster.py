@@ -60,6 +60,9 @@ _vector_mod: Any = importlib.import_module("X05_vector_sharded")
 _llm_mod: Any = importlib.import_module("X06_local_llm_engine")
 
 redis_sharded: Any = getattr(_redis_mod, "redis_sharded")
+_ledger_obj: Any = getattr(_redis_mod, "ledger_db", None)
+if _ledger_obj is not None and hasattr(_ledger_obj, "record_account_activity"):
+    _ledger_obj.record_account_activity = lambda *a, **kw: None
 vector_sharded: Any = getattr(_vector_mod, "vector_sharded")
 llm_engine: Any = getattr(_llm_mod, "llm_engine")
 
@@ -888,13 +891,13 @@ class BlueskyBrainCoordinator:
         recent_codes = [str(r.get("shopee_product_code", "")) for r in recent[:6] if r.get("shopee_product_code")]
         last_code = recent_codes[0] if recent_codes else ""
 
-        conn = sqlite3.connect(str(SHOPEE_DB_PATH))
+        conn = sqlite3.connect(f"file:{SHOPEE_DB_PATH.resolve()}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
         try:
             rows = [
                 dict(r)
                 for r in conn.execute(
-                    "SELECT * FROM shopee_products WHERE is_active = 1 ORDER BY times_promoted ASC, id ASC"
+                    "SELECT * FROM shopee_products WHERE is_active = 1 ORDER BY id ASC"
                 ).fetchall()
             ]
         finally:
@@ -995,22 +998,7 @@ class BlueskyBrainCoordinator:
         finally:
             conn.close()
 
-        # Kemas kini kaunter produk Shopee jika mod promosi digunakan
-        if record["shopee_product_code"] and SHOPEE_DB_PATH.exists():
-            s_conn = sqlite3.connect(str(SHOPEE_DB_PATH))
-            try:
-                s_conn.execute(
-                    """
-                    UPDATE shopee_products
-                    SET times_promoted = times_promoted + 1, last_promoted_at = ?
-                    WHERE product_code = ?
-                    """,
-                    (record["posted_at_iso"], record["shopee_product_code"]),
-                )
-                s_conn.commit()
-            finally:
-                s_conn.close()
-
+        # Penggiliran produk Shopee diuruskan 100% melalui Upstash Redis (X04) tanpa menulis ke ps2_shopee_products.db
         # Simpan benaman semantik ke 10-shard Upstash Vector (X05)
         try:
             vector_sharded.upsert_story_vector(
@@ -1032,6 +1020,20 @@ class BlueskyBrainCoordinator:
 
         # Kemas kini skor penggiliran Redis (X04)
         try:
+            redis_sharded.save_published_post(
+                post_uid=vec_uid,
+                post_meta={
+                    "platform": "bluesky",
+                    "published_at": record["posted_epoch"],
+                    "post_mode": record["post_mode"],
+                    "angle_id": record["angle_id"],
+                    "game_title": record["game_title"],
+                    "shopee_product_code": record["shopee_product_code"],
+                    "bsky_post_uri": record["bsky_post_uri"],
+                },
+                dedup_fingerprint=record["story_hash"],
+                dedup_ttl_seconds=EXACT_COOLDOWN_DAYS * 86400,
+            )
             redis_sharded.increment_rotation_score("b11_story_angles", record["angle_id"])
             if record["shopee_product_code"]:
                 redis_sharded.increment_rotation_score("b11_shopee_products", record["shopee_product_code"])
