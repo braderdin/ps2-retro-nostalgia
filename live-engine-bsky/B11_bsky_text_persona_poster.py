@@ -116,7 +116,7 @@ SIMILAR_COOLDOWN_DAYS: int = 14
 DATA_DIR: Path = Path(getattr(cfg, "DATA_DIR", PROJECT_ROOT / "data"))
 TEMP_DIR: Path = Path(getattr(cfg, "TEMP_DIR", PROJECT_ROOT / "temp"))
 BSKY_HISTORY_DB_PATH: Path = DATA_DIR / "ps2_bsky_posts_history.db"
-SHOPEE_DB_PATH: Path = DATA_DIR / "ps2_shopee_products.db"
+SHOPEE_DB_PATH: Path = BSKY_HISTORY_DB_PATH
 SKRAPER_DB_PATH: Path = DATA_DIR / "ps2_skraper_catalog.db"
 LAST_OUTPUT_JSON: Path = TEMP_DIR / "b11_last_bsky_post.json"
 
@@ -626,6 +626,8 @@ INDONESIAN_REPLACEMENTS: List[Tuple[str, str]] = [
     (r"\bkangen\b", "rindu"),
     (r"\bmisterius\b", "misteri"),
     (r"\bdiletuk\b", "diletakkan"),
+    (r"\bberesonans\b", "bergema"),
+    (r"\bresonans\b", "gema"),
 ]
 
 BLOCKED_WEIRD_PHRASES: Tuple[str, ...] = (
@@ -815,7 +817,7 @@ class BlueskyBrainCoordinator:
                     if row:
                         d = dict(row)
                         return {
-                            "title": d["title"],
+                            "title": _clean_skraper_title(str(d["title"])),
                             "genre": d.get("genre") or "Retro PS2",
                             "release_year": d.get("release_year") or "Era PS2",
                             "synopsis": str(d.get("synopsis_en") or "")[:360],
@@ -834,7 +836,7 @@ class BlueskyBrainCoordinator:
                     d = dict(r)
                     pool.append(
                         {
-                            "title": d["title"],
+                            "title": _clean_skraper_title(str(d["title"])),
                             "genre": d.get("genre") or "Retro PS2",
                             "release_year": d.get("release_year") or "Era PS2",
                             "synopsis": str(d.get("synopsis_en") or "")[:360],
@@ -1059,6 +1061,12 @@ class BlueskyBrainCoordinator:
 # ==============================================================================
 # 7. PENAPIS KUALITI BAHASA, SEMPADAN AYAT & ANTI-DUPLIKASI SEMANTIK
 # ==============================================================================
+def _clean_skraper_title(raw_title: str) -> str:
+    t = re.sub(r"\s+", " ", raw_title).strip()
+    t = re.sub(r"^(.*?)\s*,\s*(The|A|An)$", r"\2 \1", t, flags=re.IGNORECASE)
+    return t.strip()
+
+
 def format_tier_label(storage_tier: str) -> str:
     mapping = {
         "PENDRIVE_32GB": "Pendrive 32GB PS2",
