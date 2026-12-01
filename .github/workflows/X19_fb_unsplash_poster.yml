@@ -1,10 +1,22 @@
-name: X19 - Persona AI 4 Unsplash Gallery Auto-Poster
+name: X19 - Persona AI 4 Unsplash Gallery Auto-Poster (1x Daily Staggered MYT)
 
 on:
   schedule:
-    # Minit ke-25 setiap jam dari 8:25 Pagi hingga 11:25 Malam MYT (00:25 - 15:25 UTC)
-    # Selang 5 minit daripada X17 (minit ke-20) & ditapis kuota dinamik 2-3 hari sekali
-    - cron: "25 0-15 * * *"
+    # Isnin: 21:15 MYT (13:15 UTC)
+    - cron: "15 13 * * 1"
+    # Selasa: 22:15 MYT (14:15 UTC)
+    - cron: "15 14 * * 2"
+    # Rabu: 07:15 MYT (Selasa 23:15 UTC)
+    - cron: "15 23 * * 2"
+    # Khamis: 14:15 MYT (06:15 UTC)
+    - cron: "15 6 * * 4"
+    # Jumaat: 15:15 MYT (07:15 UTC)
+    - cron: "15 7 * * 5"
+    # Sabtu: 11:15 MYT (03:15 UTC)
+    - cron: "15 3 * * 6"
+    # Ahad: 12:15 MYT (04:15 UTC)
+    - cron: "15 4 * * 0"
+
   workflow_dispatch:
     inputs:
       dry_run:
@@ -49,6 +61,9 @@ jobs:
   fb-unsplash-gallery-post:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+
+    env:
+      TZ: Asia/Kuala_Lumpur
 
     steps:
       - name: 1. Nyahsekat DNS Runner (Guna Cloudflare 1.1.1.1 & Google 8.8.8.8)
@@ -119,7 +134,7 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           fi
-          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.force }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --force"
           fi
           if [ -n "${{ github.event.inputs.query }}" ]; then
