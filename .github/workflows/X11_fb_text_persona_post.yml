@@ -1,4 +1,4 @@
-name: X11 - Persona AI 1 FB Text-Only Persona Auto-Poster (2x Daily Staggered MYT)
+name: X11 - Persona AI 1 FB & Bluesky Auto-Poster (2x Daily Staggered MYT)
 
 on:
   schedule:
@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Dry run sahaja tanpa post ke Facebook?"
+        description: "Dry run sahaja tanpa post ke Facebook & Bluesky?"
         required: true
         default: false
         type: boolean
@@ -152,7 +152,29 @@ jobs:
               --error-step "fb_text_post (outcome=${{ steps.fb_text_post.outcome }}, job=${{ job.status }})"
           fi
 
-      - name: 11. Auto-Commit & Sync Pangkalan Data SQLite (.db) ke GitHub (Auto-Rebase Safe)
+      - name: 11. Terbit Hantaran Bluesky & Balasan Pertama Hidup (B11 - Staggered Time)
+        id: bsky_text_post
+        if: always()
+        env:
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
+          PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            # Jeda 1 minit (60 saat) supaya waktu siaran berbeza tanpa membazir minit runner
+            echo "⏳ Menunggu 60 saat sebelum siaran Bluesky..."
+            sleep 60
+          fi
+          if [ -n "${{ inputs.force_game }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --game \"${{ inputs.force_game }}\""
+          fi
+          eval python3 live-engine-bsky/B11_bsky_text_persona_poster.py $EXTRA_ARGS
+
+      - name: 12. Auto-Commit & Sync Pangkalan Data SQLite (.db) ke GitHub (Auto-Rebase Safe)
         if: always() && inputs.dry_run != true
         run: |
           git config --global user.name "github-actions[bot]"
@@ -176,7 +198,7 @@ jobs:
           git add -f data/*.db 2>/dev/null || true
 
           if ! git diff --cached --quiet; then
-            git commit -m "cron(x11): sync sqlite history & shopee counters [skip ci]"
+            git commit -m "cron(x11+b11): sync fb & bsky sqlite history + shopee counters [skip ci]"
           else
             echo "ℹ️ Tiada perubahan rekod pangkalan data baharu untuk di-commit."
             exit 0
@@ -188,14 +210,14 @@ jobs:
             git fetch origin main
             if git rebase origin/main; then
               if git push origin main; then
-                echo "✅ Berjaya rebase & sync pangkalan data .db (X11) ke GitHub!"
+                echo "✅ Berjaya rebase & sync pangkalan data .db (X11 + B11) ke GitHub!"
                 exit 0
               fi
             else
               git rebase --abort 2>/dev/null || true
               if git merge -X ours --no-edit origin/main; then
                 if git push origin main; then
-                  echo "✅ Berjaya merge & push pangkalan data .db (X11) ke GitHub!"
+                  echo "✅ Berjaya merge & push pangkalan data .db (X11 + B11) ke GitHub!"
                   exit 0
                 fi
               fi
@@ -205,11 +227,13 @@ jobs:
           done
           exit 1
 
-      - name: 12. Muat Naik Laporan JSON Hantaran X11
+      - name: 13. Muat Naik Laporan JSON Hantaran X11 & B11
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: x11-fb-text-post-report
-          path: temp/x11_last_text_post.json
+          name: x11-b11-post-reports
+          path: |
+            temp/x11_last_text_post.json
+            temp/b11_last_bsky_post.json
           retention-days: 7
           if-no-files-found: ignore
