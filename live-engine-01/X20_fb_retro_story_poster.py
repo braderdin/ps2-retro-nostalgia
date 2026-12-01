@@ -4,11 +4,7 @@
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-01/X20_fb_retro_story_poster.py
 #
 # FUNGSI UTAMA (MOD HIBRID 50% KAD GRAFIK MINIMALIS / 50% KAD FOTO + TEKS BERTINDIH):
-# 1. Jadual Dinamik 2-3 Hari Sekali (1-2 Story / 66 Jam, 9:35 AM - 10:35 PM MYT):
-#    Menyemak kuota gelongsor Upstash Redis (`fb_stories_dynamic_cycle` dalam
-#    ruang nama `ps2n_stories`) + kebarangkalian rawak setiap jam SEBELUM
-#    memuatkan model AI atau audio supaya masa runner GitHub Actions sifar pembaziran.
-# 2. Enjin Visual Hibrid 1080x1920 (Pillow + Integrasi X18 Unsplash):
+# 1. Enjin Visual Hibrid 1080x1920 (Pillow + Integrasi X18 Unsplash):
 #    - 50% Kad Foto Sebenar + Teks Bertindih (`STYLE_PHOTO_OVERLAY_STORY`):
 #      Menarik foto Unsplash mengikut mood/topik melalui X18, tapisan pantas OpenCV,
 #      potongan tengah 1080x1920, lapisan gelap lutsinar (Dark Gradient Overlay),
@@ -16,10 +12,15 @@
 #    - 50% Kad Teks & Grafik Minimalis (4 Gaya Sedia Ada):
 #      `STYLE_MOOD_ATMOSPHERE`, `STYLE_NOW_PLAYING_VIBE`, `STYLE_COMMUNITY_VERSUS`,
 #      dan `STYLE_Y2K_CRT_CAPSULE`.
-# 3. Video Story 15 Saat Bermuzik (`X15` Librosa + `MoviePy`):
-#    Menggabungkan kad visual `1080x1920` dengan klip muzik latar 15 saat dari
-#    `assets/music/` tanpa memerlukan modul OCR/Vision berat.
-# 4. Penerbitan Rasmi Meta Graph API:
+# 2. 4 Mood Penalaan Stabil (Stateless 1 Tugasan = 1 Panggilan | Bergilir Setiap Post):
+#    - M1_FAKTA_SANTAI      (temp=0.30, top_p=0.80, top_k=25, repeat_penalty=1.15)
+#    - M2_REFLEKSI_HARIAN   (temp=0.38, top_p=0.84, top_k=30, repeat_penalty=1.16)
+#    - M3_SEMBANG_KOMUNITI  (temp=0.45, top_p=0.86, top_k=35, repeat_penalty=1.15)
+#    - M4_NOSTALGIA_HIDUP   (temp=0.52, top_p=0.88, top_k=40, repeat_penalty=1.16)
+# 3. 18 Tema Penceritaan Luas & 16 Topik Debat Komuniti:
+#    Meliputi gaya hidup santai di Malaysia, kopi/teh tarik, cuaca hujan,
+#    lepas kerja, lepak mamak, balik kampung, kenangan sekolah, muzik & retro.
+# 4. Video Story 15 Saat Bermuzik (`X15` + `imageio_ffmpeg`) & Meta Graph API:
 #    - Laluan Utama: `/{page-id}/video_stories` (3 fasa: start -> upload -> finish).
 #    - Sandaran Automatik: `/{page-id}/photo_stories` jika video gagal.
 # ==============================================================================
@@ -28,6 +29,7 @@ import argparse
 import hashlib
 import hmac
 import importlib
+import inspect
 import json
 import os
 import random
@@ -37,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -98,15 +101,15 @@ WORK_DIR: Path = TEMP_DIR / "x20_story_run"
 STORIES_HISTORY_DB_PATH: Path = DATA_DIR / "ps2_stories_history.db"
 LAST_OUTPUT_JSON: Path = TEMP_DIR / "x20_last_story_post.json"
 
-# Kawalan Kuota Dinamik: 1-2 Story Setiap 2-3 Hari (66 Jam)
+# Kawalan Kuota Dinamik: 1-2 Story Setiap 2-3 Hari (66 Jam) jika tanpa --force
 STORIES_QUOTA_KEY: str = "fb_stories_dynamic_cycle"
 STORY_DURATION_SEC: float = 15.0
 STORY_WIDTH: int = 1080
 STORY_HEIGHT: int = 1920
 
 # Kawalan Teks Kad Story (Padat, Jelas & Mudah Dibaca pada Skrin Telefon)
-STORY_TEXT_MIN_CHARS: int = 75
-STORY_TEXT_MAX_CHARS: int = 165
+STORY_TEXT_MIN_CHARS: int = 85
+STORY_TEXT_MAX_CHARS: int = 135
 STORY_EXACT_COOLDOWN_DAYS: int = 180
 
 # Had Saiz SQLite < 30 MB untuk GitHub
@@ -121,60 +124,214 @@ MINIMALIST_STORY_STYLES: List[str] = [
 ]
 PHOTO_OVERLAY_STYLE: str = "STYLE_PHOTO_OVERLAY_STORY"
 
-# Bank Tema Luas Pelbagai Kategori + Padanan Kategori Unsplash (X18)
+
+# ==============================================================================
+# 4 MOOD PENALAAN STABIL UNTUK TEXT-ONLY (BERGILIR SETIAP POST)
+# ==============================================================================
+STORY_PERSONA_MOODS: List[Dict[str, Any]] = [
+    {
+        "mood_id": "M1_FAKTA_SANTAI",
+        "label": "Mood 1 :: Nota Ringkas & Fakta Santai",
+        "temperature": 0.30,
+        "top_p": 0.80,
+        "top_k": 25,
+        "repeat_penalty": 1.15,
+        "instruction": (
+            "Tulis ayat yang ringkas, jelas, bersahaja, dan terus ke maksud tanpa bunga bahasa berlebihan."
+        ),
+    },
+    {
+        "mood_id": "M2_REFLEKSI_HARIAN",
+        "label": "Mood 2 :: Refleksi Hidup & Ketenangan",
+        "temperature": 0.38,
+        "top_p": 0.84,
+        "top_k": 30,
+        "repeat_penalty": 1.16,
+        "instruction": (
+            "Gaya renungan matang lelaki Malaysia berusia 35 tahun tentang nikmat rehat, ketenangan minda, "
+            "dan menghargai detik kecil dalam kehidupan seharian."
+        ),
+    },
+    {
+        "mood_id": "M3_SEMBANG_KOMUNITI",
+        "label": "Mood 3 :: Sembang Mesra & Tanya Khabar",
+        "temperature": 0.45,
+        "top_p": 0.86,
+        "top_k": 35,
+        "repeat_penalty": 1.15,
+        "instruction": (
+            "Gaya borak santai macam member lama menyapa pengikut di Story dengan nada ramah atau soalan ringan."
+        ),
+    },
+    {
+        "mood_id": "M4_NOSTALGIA_HIDUP",
+        "label": "Mood 4 :: Nostalgia Kenangan Era 2000-an",
+        "temperature": 0.52,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.16,
+        "instruction": (
+            "Gaya penceritaan yang menggamit kenangan zaman remaja, sekolah, lepak bersama kawan-kawan, "
+            "dan suasana santai era 2000-an di Malaysia."
+        ),
+    },
+]
+
+
+# ==============================================================================
+# 18 TEMA PENCERITAAN LUAS (GAYA HIDUP MALAYSIA, KENANGAN, MUZIK & RETRO)
+# ==============================================================================
 DIVERSE_STORY_TOPICS: List[Dict[str, Any]] = [
     {
         "topic_id": "LIFE_KOPI_REHAT",
         "category": "GAYA_HIDUP_SANTAI",
-        "prompt_angle": "Nikmat secawan kopi atau teh tarik panas waktu rehat di tengah kesibukan hari.",
+        "prompt_angle": "Nikmat secawan kopi atau teh tarik panas waktu rehat untuk segarkan semula fikiran.",
+        "facts": "Secawan kopi panas atau teh tarik di kedai kopi tempatan sering menjadi terapi ringkas di tengah kesibukan kerja.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
         "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK"],
     },
     {
         "topic_id": "LIFE_HUJAN_TENANG",
         "category": "SUASANA_CUACA",
-        "prompt_angle": "Suasana hujan renyai di Malaysia yang buat fikiran rasa tenang dan menggamit memori lama.",
+        "prompt_angle": "Suasana hujan renyai di Malaysia yang menyejukkan udara dan buat hati rasa damai.",
+        "facts": "Bunyi hujan turun di luar rumah memberikan ketenangan semula jadi dan membuatkan suasana rehat terasa lebih nyaman.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
         "unsplash_categories": ["UNSPLASH_RAINY_NIGHT_MOOD", "UNSPLASH_NATURE_SERENITY"],
     },
     {
         "topic_id": "LIFE_LEPAS_KERJA",
         "category": "TERAPI_MINDA",
-        "prompt_angle": "Perasaan lega bila dapat balik rumah, tutup lampu utama, dan layan masa sendiri tanpa gangguan.",
+        "prompt_angle": "Perasaan lega bila tamat waktu kerja, sampai rumah dan dapat rehat tanpa memikirkan tugasan.",
+        "facts": "Selepas seharian bekerja keras, ruang rehat yang tenang di rumah sangat penting untuk memulihkan tenaga.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
         "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK", "UNSPLASH_CYBER_NEON_CITY"],
     },
     {
         "topic_id": "LIFE_MEMORI_SEKOLAH",
         "category": "KENANGAN_ZAMAN_DULU",
-        "prompt_angle": "Mengimbau zaman balik sekolah dulu—singgah kedai runcit, lepak dengan kawan, dan hidup tanpa stres kerja.",
+        "prompt_angle": "Mengimbau zaman balik sekolah tahun 2000-an—singgah kedai runcit dan lepak santai tanpa stres kerja.",
+        "facts": "Zaman persekolahan tahun 2000-an penuh dengan kenangan ringkas bersama rakan sebaya sebelum komitmen dewasa bermula.",
         "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_Y2K_CRT_CAPSULE"],
         "unsplash_categories": ["UNSPLASH_NOSTALGIC_STREETS"],
+    },
+    {
+        "topic_id": "LIFE_PORT_MAMAK",
+        "category": "BUDAYA_LEPAK",
+        "prompt_angle": "Budaya lepak kedai mamak di Malaysia—order air segelas tapi bersembang macam-macam cerita sampai lewat.",
+        "facts": "Kedai mamak menjadi tempat pertemuan paling santai untuk bertanya khabar kawan lama dan berkongsi cerita hidup.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_NOSTALGIC_STREETS", "UNSPLASH_COZY_COFFEE_DESK"],
+    },
+    {
+        "topic_id": "LIFE_BALIK_KAMPUNG",
+        "category": "PERJALANAN_TENANG",
+        "prompt_angle": "Suasana memandu santai pulang ke kampung halaman sambil ditemani lagu-lagu lama di radio kereta.",
+        "facts": "Perjalanan pulang ke kampung sentiasa membawa rasa teruja dan mengubat rindu kepada suasana tenang desa.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_NATURE_SERENITY", "UNSPLASH_NOSTALGIC_STREETS"],
+    },
+    {
+        "topic_id": "LIFE_SEMANGAT_HARIAN",
+        "category": "MOTIVASI_HARIAN",
+        "prompt_angle": "Pesan ringkas supaya melangkah tenang hari ini, selesaikan satu perkara pada satu masa tanpa terburu-buru.",
+        "facts": "Ketenangan dalam merancang tugasan harian membantu kita kekal fokus dan tidak mudah tertekan.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE"],
+        "unsplash_categories": ["UNSPLASH_NATURE_SERENITY", "UNSPLASH_COZY_COFFEE_DESK"],
+    },
+    {
+        "topic_id": "LIFE_KAWAN_LAMA",
+        "category": "PERSAHABATAN",
+        "prompt_angle": "Bila umur makin meningkat, makin jarang berjumpa kawan lama tapi sekali bersembang tetap mesra macam dulu.",
+        "facts": "Persahabatan sejati tidak luntur walaupun masing-masing sibuk dengan kerjaya dan keluarga sendiri.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_Y2K_CRT_CAPSULE"],
+        "unsplash_categories": ["UNSPLASH_NOSTALGIC_STREETS"],
+    },
+    {
+        "topic_id": "LIFE_RUANG_HOBI",
+        "category": "TERAPI_HOBI",
+        "prompt_angle": "Pentingnya ada satu sudut hobi kecil di rumah sebagai tempat melepaskan penat selepas seharian bekerja.",
+        "facts": "Meluangkan masa sekejap untuk hobi kegemaran membantu menyegarkan semula emosi dan kreativiti diri.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_DESK_SETUP_RGB", "UNSPLASH_COZY_COFFEE_DESK"],
+    },
+    {
+        "topic_id": "LIFE_KETENANGAN_MALAM",
+        "category": "SUASANA_MALAM",
+        "prompt_angle": "Suasana malam yang tenang bila jalan raya mulai lengang dan fikiran boleh berehat seketika.",
+        "facts": "Waktu malam yang sunyi memberi ruang terbaik untuk berehat dan menenangkan fikiran sebelum hari esok.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_CYBER_NEON_CITY", "UNSPLASH_RAINY_NIGHT_MOOD"],
+    },
+    {
+        "topic_id": "LIFE_JUADAH_RINGKAS",
+        "category": "SELERA_MALAYSIA",
+        "prompt_angle": "Juadah ringkas macam nasi lemak bungkus atau mi panas tetap jadi pilihan paling padu bila perut lapar.",
+        "facts": "Makanan tempatan yang ringkas sering membangkitkan selera dan kenangan zaman membesar di Malaysia.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE"],
+        "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK", "UNSPLASH_NOSTALGIC_STREETS"],
+    },
+    {
+        "topic_id": "LIFE_HUJUNG_MINGGU",
+        "category": "HUJUNG_MINGGU",
+        "prompt_angle": "Suasana hujung minggu di Malaysia—sama ada keluar cari makan bersama keluarga atau lepak santai di rumah.",
+        "facts": "Hujung minggu menjadi masa berkualiti untuk berehat daripada jadual kerja harian.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
+        "unsplash_categories": ["UNSPLASH_NATURE_SERENITY", "UNSPLASH_NOSTALGIC_STREETS"],
     },
     {
         "topic_id": "MUSIC_THERAPY_CHILL",
         "category": "ALUNAN_MUZIK",
         "prompt_angle": "Kuasa muzik latar yang mampu menukar mood penat menjadi tenang dalam masa beberapa minit.",
+        "facts": "Alunan muzik instrumental membantu meredakan tekanan dan mencipta suasana santai di ruang rehat.",
         "preferred_styles": ["STYLE_NOW_PLAYING_VIBE"],
         "unsplash_categories": ["UNSPLASH_VINYL_RETRO_AUDIO"],
     },
     {
-        "topic_id": "WEEKEND_VIBE_MALAYSIA",
-        "category": "HUJUNG_MINGGU",
-        "prompt_angle": "Suasana hujung minggu di Malaysia—sama ada keluar jalan-jalan cari makan atau lepak santai di rumah.",
-        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE", "STYLE_NOW_PLAYING_VIBE"],
-        "unsplash_categories": ["UNSPLASH_NATURE_SERENITY", "UNSPLASH_NOSTALGIC_STREETS"],
+        "topic_id": "MUSIC_LAGU_ERA_2000",
+        "category": "NOSTALGIA_MUZIK",
+        "prompt_angle": "Lagu-lagu era 2000-an punya aura tersendiri—sekali dengar terus teringat zaman remaja dulu.",
+        "facts": "Muzik era 2000-an kekal malar segar dan sering menggamit memori indah zaman sekolah dan kolej.",
+        "preferred_styles": ["STYLE_NOW_PLAYING_VIBE", "STYLE_Y2K_CRT_CAPSULE"],
+        "unsplash_categories": ["UNSPLASH_VINYL_RETRO_AUDIO"],
+    },
+    {
+        "topic_id": "TECH_KHAZANAH_LAMA",
+        "category": "KOLEKSI_BERHARGA",
+        "prompt_angle": "Barang lama yang dijaga elok bukan sekadar objek, tapi menyimpan cerita zaman kita membesar.",
+        "facts": "Barangan klasik era 2000-an mempunyai nilai sentimental yang tinggi bagi generasi berusia 30-an.",
+        "preferred_styles": ["STYLE_Y2K_CRT_CAPSULE", "STYLE_MOOD_ATMOSPHERE"],
+        "unsplash_categories": ["UNSPLASH_VINYL_RETRO_AUDIO", "UNSPLASH_RETRO_GAMING"],
     },
     {
         "topic_id": "RETRO_NOSTALGIA_TOUCH",
         "category": "NOSTALGIA_RETRO",
-        "prompt_angle": "Bunyi kipas konsol lama dan skrin TV klasik yang sentiasa ada tempat istimewa dalam memori geng era 2000-an.",
+        "prompt_angle": "Bunyi kipas konsol lama dan skrin TV klasik sentiasa ada tempat istimewa dalam memori geng era 2000-an.",
+        "facts": "Konsol klasik PlayStation 2 menjadi simbol hiburan ruang tamu paling ikonik bagi generasi 2000-an.",
         "preferred_styles": ["STYLE_Y2K_CRT_CAPSULE", "STYLE_NOW_PLAYING_VIBE"],
-        "unsplash_categories": ["UNSPLASH_RETRO_GAMING", "UNSPLASH_ARCADE_CRT", "UNSPLASH_DESK_SETUP_RGB"],
+        "unsplash_categories": ["UNSPLASH_RETRO_GAMING", "UNSPLASH_ARCADE_CRT"],
+    },
+    {
+        "topic_id": "RETRO_MAIN_BERDUA",
+        "category": "LEPAK_RETRO",
+        "prompt_angle": "Seronoknya zaman lepak main berdua depan satu skrin TV tanpa perlu sambungan internet laju.",
+        "facts": "Hiburan luar talian bersama adik-beradik dan kawan di ruang tamu mencipta kemeriahan sebenar.",
+        "preferred_styles": ["STYLE_Y2K_CRT_CAPSULE", "STYLE_MOOD_ATMOSPHERE"],
+        "unsplash_categories": ["UNSPLASH_RETRO_GAMING", "UNSPLASH_DESK_SETUP_RGB"],
+    },
+    {
+        "topic_id": "LIFE_SYUKUR_HARI_INI",
+        "category": "RENUNGAN_SANTAI",
+        "prompt_angle": "Walaupun jadual harian padat, sempat tarik nafas dan bersyukur dengan apa yang ada sudah cukup bermakna.",
+        "facts": "Menghargai detik tenang di tengah kesibukan menjadikan hidup terasa lebih seimbang.",
+        "preferred_styles": ["STYLE_MOOD_ATMOSPHERE"],
+        "unsplash_categories": ["UNSPLASH_NATURE_SERENITY"],
     },
 ]
 
-# Topik Debat "Pilih Mana Satu?" (Pelbagai Kategori Harian + Sedikit Retro)
+
+# ==============================================================================
+# 16 TOPIK DEBAT "PILIH MANA SATU?" (PELBAGAI KATEGORI HARIAN & RETRO)
+# ==============================================================================
 VERSUS_POLL_TOPICS: List[Dict[str, str]] = [
     {
         "vs_id": "VS_KOPI_TEH",
@@ -186,7 +343,7 @@ VERSUS_POLL_TOPICS: List[Dict[str, str]] = [
         "vs_id": "VS_HUJAN_MODE",
         "question": "Bila luar hujan lebat, mana lagi syok buat?",
         "option_a": "TARIK SELIMUT TIDUR",
-        "option_b": "LAYAN MOVIE / GAME",
+        "option_b": "LAYAN MOVIE / MUZIK",
     },
     {
         "vs_id": "VS_LEPAK_PORT",
@@ -213,10 +370,46 @@ VERSUS_POLL_TOPICS: List[Dict[str, str]] = [
         "option_b": "MAGGI KARI TELUR",
     },
     {
+        "vs_id": "VS_SARAPAN_PAGI",
+        "question": "Sarapan pagi paling padu kat Malaysia?",
+        "option_a": "NASI LEMAK BUNGKUS",
+        "option_b": "ROTI CANAI BANJIR",
+    },
+    {
+        "vs_id": "VS_LAGU_MOOD",
+        "question": "Tengah memandu jauh, lagu mana lagi layan?",
+        "option_a": "LAGU ERA 2000-AN",
+        "option_b": "MUZIK CHILL SANTAI",
+    },
+    {
+        "vs_id": "VS_BALIK_KAMPUNG",
+        "question": "Kalau balik kampung, korang lagi suka laluan mana?",
+        "option_a": "LEBUHRAYA TERUS",
+        "option_b": "JALAN LAMA SANTAI",
+    },
+    {
+        "vs_id": "VS_CUACA_MALAYSIA",
+        "question": "Suasana mana paling kena dengan mood korang?",
+        "option_a": "PETANG REDUP BERANGIN",
+        "option_b": "MALAM SUNYI TENANG",
+    },
+    {
+        "vs_id": "VS_HIBURAN_MALAM",
+        "question": "Lepas penat kerja seharian, mana pilihan korang?",
+        "option_a": "TENGOK BOLA LIVE",
+        "option_b": "REHAT AWAL KAT BILIK",
+    },
+    {
         "vs_id": "VS_ERA_HIBURAN",
         "question": "Hiburan mana yang paling melekat kat jiwa?",
         "option_a": "KLASIK ERA 2000-AN",
         "option_b": "MODEN SERBA PANTAS",
+    },
+    {
+        "vs_id": "VS_GAYA_MAIN",
+        "question": "Bila layan game klasik, mana lagi best?",
+        "option_a": "MAIN SORANG FOKUS",
+        "option_b": "BERDUA KECOH SEKALI",
     },
     {
         "vs_id": "VS_KONSOL_LEGEND",
@@ -224,6 +417,42 @@ VERSUS_POLL_TOPICS: List[Dict[str, str]] = [
         "option_a": "PS2 FAT (LEGEND)",
         "option_b": "PS2 SLIM (RINGKAS)",
     },
+    {
+        "vs_id": "VS_MINUMAN_PETANG",
+        "question": "Minum petang paling ngam pekena apa?",
+        "option_a": "PISANG GORENG PANAS",
+        "option_b": "KARIPAP & TEH O",
+    },
+    {
+        "vs_id": "VS_GAYA_CUTI",
+        "question": "Hujung minggu ideal bagi korang macam mana?",
+        "option_a": "JALAN CARI MAKAN",
+        "option_b": "REHAT PENUH KAT RUMAH",
+    },
+]
+
+# Penapis perkataan Indonesia supaya kekal 100% Bahasa Melayu Malaysia
+INDONESIAN_REPLACEMENTS: List[Tuple[str, str]] = [
+    (r"\bayo\b", "jom"),
+    (r"\byuk\b", "jom"),
+    (r"\bbisa\b", "boleh"),
+    (r"\bbanget\b", "sangat"),
+    (r"\bnggak\b", "tak"),
+    (r"\bngak\b", "tak"),
+    (r"\bgak\b", "tak"),
+    (r"\bbikin\b", "buat"),
+    (r"\bgampang\b", "senang"),
+    (r"\bcobain\b", "cuba"),
+    (r"\bcoba\b", "cuba"),
+    (r"\bcocok\b", "sesuai"),
+    (r"\bkalian\b", "korang"),
+    (r"\bteman-teman\b", "kawan-kawan"),
+    (r"\bkeren\b", "hebat"),
+    (r"\bseru\b", "menarik"),
+    (r"\bgame ini\b", "game ni"),
+    (r"\brusak\b", "rosak"),
+    (r"\bkendor\b", "perlahan"),
+    (r"\bmaupun\b", "mahupun"),
 ]
 
 
@@ -318,7 +547,6 @@ def get_dynamic_myt_story_context() -> Dict[str, Any]:
 # 2. PENARIK FOTO UNSPLASH PANTAS (UNTUK 50% KAD FOTO + TEKS BERTINDIH)
 # ==============================================================================
 def _detect_front_face_opencv(image_path: Path) -> bool:
-    """Semakan wajah hadapan pantas OpenCV Haar Cascade tanpa memuatkan model VLM."""
     try:
         cv2: Any = importlib.import_module("cv2")
         cascade_dir = getattr(getattr(cv2, "data", None), "haarcascades", "")
@@ -340,11 +568,6 @@ def fetch_single_clean_story_photo(
     work_dir: Path,
     dry_run: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], str, str]:
-    """
-    Menarik 1 keping gambar bersih daripada Unsplash (X18) yang sepadan dengan tema Story,
-    disemak menggunakan OpenCV Haar Cascade + penggantian automatik daripada reserve pool.
-    Memulangkan: (photo_dict_atau_None, unsplash_category, unsplash_query)
-    """
     cat_choices: List[str] = list(topic_obj.get("unsplash_categories") or ["UNSPLASH_NATURE_SERENITY"])
     chosen_cat = random.choice(cat_choices)
     cat_info = UNSPLASH_CURATED_CATEGORIES.get(chosen_cat) or UNSPLASH_CURATED_CATEGORIES["UNSPLASH_NATURE_SERENITY"]
@@ -368,7 +591,6 @@ def fetch_single_clean_story_photo(
     seen_ids: Set[str] = set(str(i) for i in (pkg.get("seen_ids") or []) if i)
     rejected_ids: List[str] = []
 
-    # Utamakan gambar menegak (portrait/square) supaya ngam 1080x1920
     candidates.sort(key=lambda x: 1 if int(x.get("height", 0)) >= int(x.get("width", 0)) else 0, reverse=True)
 
     for _ in range(3):
@@ -402,10 +624,94 @@ def fetch_single_clean_story_photo(
 
 
 # ==============================================================================
-# 3. PENJANA TEKS STORY RINGKAS & PELBAGAI (75 - 165 AKSARA)
+# 3. ENJIN PENJANA STATELESS (1 TUGASAN = 1 PANGGILAN | 4 MOOD STABIL)
 # ==============================================================================
+def _invoke_stateless_story_call(
+    system_prompt: str,
+    user_prompt: str,
+    mood: Dict[str, Any],
+    max_tokens: int = 150,
+) -> Dict[str, Any]:
+    """
+    Pemprosesan Berasingan Tanpa Sejarah Chat (1 Tugasan = 1 Panggilan Stateless):
+    - Menetapkan semula memori KV cache (`reset()`) sebelum panggilan.
+    - Menghantar senarai `messages` baharu (`[system, user]`) tanpa sejarah chat.
+    - Mengunci parameter tepat (`temperature`, `top_p`, `top_k`, `repeat_penalty`).
+    """
+    t0 = time.perf_counter()
+    temp = float(mood["temperature"])
+    top_p = float(mood["top_p"])
+    top_k = int(mood["top_k"])
+    rep_pen = float(mood["repeat_penalty"])
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    raw_llm = getattr(llm_engine, "llm", None) or getattr(llm_engine, "model", None)
+    if raw_llm is None and hasattr(llm_engine, "_ensure_loaded"):
+        try:
+            llm_engine._ensure_loaded()
+            raw_llm = getattr(llm_engine, "llm", None) or getattr(llm_engine, "model", None)
+        except Exception:
+            raw_llm = None
+
+    if raw_llm is not None and hasattr(raw_llm, "create_chat_completion"):
+        if hasattr(raw_llm, "reset"):
+            raw_llm.reset()
+        resp: Any = raw_llm.create_chat_completion(
+            messages=messages,
+            temperature=temp,
+            top_p=top_p,
+            top_k=top_k,
+            repeat_penalty=rep_pen,
+            max_tokens=max_tokens,
+        )
+        raw_text = str(resp["choices"][0]["message"]["content"] or "")
+        usage = resp.get("usage") or {}
+        comp_tokens = int(usage.get("completion_tokens") or max(1, len(raw_text) // 4))
+        elapsed = round(time.perf_counter() - t0, 2)
+        tok_s = round(comp_tokens / max(0.01, elapsed), 1)
+        return {
+            "raw_text": raw_text,
+            "elapsed_sec": elapsed,
+            "completion_tokens": comp_tokens,
+            "tok_per_sec": tok_s,
+        }
+
+    sig = inspect.signature(llm_engine.generate_chat)
+    kwargs: Dict[str, Any] = {
+        "system_prompt": system_prompt,
+        "user_prompt": user_prompt,
+        "temperature": temp,
+        "max_tokens": max_tokens,
+    }
+    if "top_p" in sig.parameters:
+        kwargs["top_p"] = top_p
+    if "top_k" in sig.parameters:
+        kwargs["top_k"] = top_k
+    if "repeat_penalty" in sig.parameters:
+        kwargs["repeat_penalty"] = rep_pen
+    return llm_engine.generate_chat(**kwargs)
+
+
+def _clean_story_text_bm(raw_text: str, self_ref: str) -> str:
+    text = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL | re.IGNORECASE)
+    text = clean_and_scrub_bm_story(text, max_chars=220)
+    text = re.sub(r"^(?:story|nota|kapsyen|status|hasil|output)[,\s:!]+", "", text, flags=re.IGNORECASE).strip()
+
+    for pattern, repl in INDONESIAN_REPLACEMENTS:
+        text = re.sub(pattern, repl, text, flags=re.IGNORECASE)
+
+    text = re.sub(r"\b(aku|saya)\b", self_ref, text, flags=re.IGNORECASE)
+    text = re.sub(rf"(^|[.!?]\s+){self_ref}\b", lambda m: f"{m.group(1)}{self_ref.capitalize()}", text)
+    text = re.sub(r"#\w+", "", text)
+    text = re.sub(r"[^\x20-\x7E]", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _build_failsafe_story_line(
-    self_ref: str,
     topic_obj: Dict[str, Any],
     music_info: Dict[str, Any],
     cal_ctx: Dict[str, Any],
@@ -417,31 +723,75 @@ def _build_failsafe_story_line(
     fallbacks: Dict[str, List[str]] = {
         "LIFE_KOPI_REHAT": [
             f"Secawan kopi panas waktu {period_low} macam ni memang ngam untuk tenangkan kepala sekejap.",
-            "Rehat lima minit layan kopi dulu geng, kerja banyak mana pun kesihatan minda tetap nombor satu.",
+            "Rehat lima minit layan teh tarik dulu geng, kerja banyak mana pun kepala kena bagi ruang bernafas.",
         ],
         "LIFE_HUJAN_TENANG": [
-            "Cuaca redup macam ni memang buat fikiran melayang teringat kenangan lama yang tenang.",
+            "Cuaca redup dengan hujan renyai memang buat fikiran rasa tenang dan menggamit memori lama.",
             f"Bunyi hujan di luar dengan alunan {song} memang kombinasi paling damai {period_low} ni.",
         ],
         "LIFE_LEPAS_KERJA": [
-            "Masa paling mahal adalah bila dapat duduk relaks tanpa fikir hal kerja langsung.",
-            "Tarik nafas dalam-dalam geng, bagi ruang kat diri sendiri untuk rehat secukupnya.",
+            "Masa paling mahal adalah bila dapat duduk relaks di rumah tanpa fikir hal kerja langsung.",
+            "Tarik nafas dalam-dalam geng, bagi ruang kat diri sendiri untuk rehat secukupnya hari ni.",
         ],
         "LIFE_MEMORI_SEKOLAH": [
             "Zaman balik sekolah dulu tak ada duit banyak pun hati tetap rasa cukup dan gembira.",
             "Kadang-kadang rindu betul suasana santai tahun 2000-an masa semua benda rasa ringkas.",
         ],
+        "LIFE_PORT_MAMAK": [
+            "Order teh tarik segelas kat kedai mamak tapi sembang dengan member sampai berjam-jam tak sedar masa.",
+            "Port lepak paling legend kat Malaysia tetap kedai mamak bila berkumpul dengan geng lama.",
+        ],
+        "LIFE_BALIK_KAMPUNG": [
+            "Dapat memandu santai balik kampung sambil layan lagu lama memang ubat paling mujarab hilangkan stres.",
+            "Suasana tenang kat kampung sentiasa buat hati rasa lapang dari hiruk-pikuk bandar.",
+        ],
+        "LIFE_SEMANGAT_HARIAN": [
+            "Jalan perlahan-lahan pun tak apa geng, janji setiap hari ada kemajuan dan hati kekal tenang.",
+            "Fokus satu perkara pada satu masa, insya-Allah urusan hari ni dipermudahkan.",
+        ],
+        "LIFE_KAWAN_LAMA": [
+            "Makin meningkat umur makin jarang jumpa kawan lama, tapi sekali berborak tetap mesra macam dulu.",
+            "Sahabat zaman susah senang dulu sentiasa ada tempat istimewa dalam ingatan kita.",
+        ],
+        "LIFE_RUANG_HOBI": [
+            "Simpan satu hobi kecil kat rumah sebagai terapi untuk sejukkan kepala lepas penat bekerja.",
+            "Luangkan masa sekejap buat benda yang kita minat supaya emosi kekal segar.",
+        ],
+        "LIFE_KETENANGAN_MALAM": [
+            "Bila malam makin sunyi dan lampu dah malap, itulah masa terbaik untuk tenangkan fikiran.",
+            "Rehatkan badan dan minda malam ni supaya esok bangun dengan tenaga baharu.",
+        ],
+        "LIFE_JUADAH_RINGKAS": [
+            "Nasi lemak bungkus panas dengan kopi o pun dah cukup buat hati rasa bahagia hari ni.",
+            "Juadah ringkas tempatan tetap juara bila perut mula berbunyi waktu santai.",
+        ],
+        "LIFE_HUJUNG_MINGGU": [
+            "Hujung minggu ni korang plan keluar jalan cari makan ke lagi suka lepak santai kat rumah?",
+            "Selamat berhujung minggu semua, manfaatkan masa rehat bersama keluarga tersayang.",
+        ],
         "MUSIC_THERAPY_CHILL": [
             f"Layan rentak '{song}' kejap, biar alunan muzik ni sejukkan kepala yang tengah serabut.",
             f"Muzik yang kena dengan jiwa memang boleh ubah terus suasana {period_low} jadi lebih tenang.",
         ],
-        "WEEKEND_VIBE_MALAYSIA": [
-            "Hujung minggu ni korang plan keluar jalan-jalan ke lagi suka lepak santai kat rumah?",
-            "Selamat bercuti dan berehat semua, semoga urusan korang minggu ni dipermudahkan.",
+        "MUSIC_LAGU_ERA_2000": [
+            "Lagu-lagu era 2000-an memang ada aura lain, sekali dengar terus terbayang zaman remaja dulu.",
+            "Playlist lagu lama tetap jadi peneman setia waktu memandu atau berehat kat rumah.",
+        ],
+        "TECH_KHAZANAH_LAMA": [
+            "Barang lama yang dijaga elok bukan sekadar koleksi, tapi menyimpan cerita zaman kita membesar.",
+            "Setiap generasi ada kenangan tersendiri yang buat kita tersenyum bila teringat semula.",
         ],
         "RETRO_NOSTALGIA_TOUCH": [
             "Bunyi kipas konsol lama pun dah cukup buat geng era 2000-an tersenyum sorang-sorang.",
             "Teknologi makin canggih, tapi jiwa hiburan klasik era dulu tetap tak terganti.",
+        ],
+        "RETRO_MAIN_BERDUA": [
+            "Zaman lepak main berdua depan satu TV tanpa internet laju tetap jadi kenangan paling meriah.",
+            "Dapat luangkan masa santai kat ruang tamu bersama keluarga memang nikmat tak ternilai.",
+        ],
+        "LIFE_SYUKUR_HARI_INI": [
+            "Sempat tarik nafas tenang dan bersyukur dengan rezeki hari ni pun dah satu nikmat besar.",
+            "Semoga segala urusan korang hari ni berjalan lancar dan dipermudahkan.",
         ],
     }
     choices = fallbacks.get(tid, fallbacks["LIFE_LEPAS_KERJA"])
@@ -455,63 +805,67 @@ def generate_diverse_story_caption(
     bg_photo: Optional[Dict[str, Any]],
     music_info: Dict[str, Any],
     cal_ctx: Dict[str, Any],
+    chosen_mood: Dict[str, Any],
     recent_stories: List[Dict[str, Any]],
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
     Menjana ayat ringkas untuk kad Story 24-jam (75 - 165 aksara, tanpa emoji)
-    dengan gaya santai dan tema yang luas.
-    Memulangkan: (story_text, story_hash, meta_diag)
+    menggunakan Pemprosesan Berasingan Tanpa Sejarah Chat (1 Tugasan = 1 Panggilan)
+    dan 4 Mood Penalaan Stabil.
     """
     if visual_style == "STYLE_COMMUNITY_VERSUS" and versus_obj is not None:
         q_text = versus_obj["question"]
         q_hash = hashlib.sha256(q_text.lower().encode("utf-8")).hexdigest()
-        return q_text, q_hash, {"source": "VERSUS_CURATED", "chars": len(q_text)}
+        return q_text, q_hash, {
+            "source": "VERSUS_CURATED",
+            "mood_id": chosen_mood["mood_id"],
+            "chars": len(q_text),
+        }
 
     self_ref = random.choice(["admin", "min"])
-    recent_openings = [
-        " ".join(re.findall(r"\b[a-zA-Z0-9]{2,}\b", str(r.get("story_text", "")))[:3])
-        for r in recent_stories[:6]
-    ]
-    recent_openings = [o for o in recent_openings if o]
-    avoid_line = f"Elakkan mulakan ayat dengan: {', '.join(recent_openings)}." if recent_openings else ""
     photo_hint = ""
     if bg_photo and bg_photo.get("description"):
-        photo_hint = f"\nSuasana gambar latar: {str(bg_photo['description'])[:120]}"
+        photo_hint = f"\nSuasana gambar latar: {str(bg_photo['description'])[:110]}"
 
     system_prompt = (
-        f"Kau ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang mengendalikan halaman "
-        "'PS2 Retro Nostalgia'.\n"
-        "Tulis SATU nota status pendek (1 hingga 2 ayat ringkas sahaja) untuk Facebook Story 24-jam.\n"
-        "Panduan:\n"
-        "- Gaya bahasa Melayu Malaysia harian yang santai, mesra, dan hidup macam manusia sebenar.\n"
-        f"- Bahasakan diri sebagai '{self_ref}' jika perlu (jangan guna 'aku' atau 'saya') dan sapa pembaca sebagai 'korang' atau 'geng'.\n"
-        f"- Waktu sekarang ialah {cal_ctx['period']} ({cal_ctx['allowed_cues']}).\n"
-        f"- {avoid_line}\n"
-        "- Panjang MESTI antara 80 hingga 155 aksara, SIFAR emoji, tanpa hashtag, dan tanpa link."
+        f"Anda ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang matang, santai, "
+        "dan mengendalikan halaman 'PS2 Retro Nostalgia'.\n"
+        f"MOOD PENULISAN ({chosen_mood['label']}):\n"
+        f"{chosen_mood['instruction']}\n\n"
+        "PERATURAN WAJIB (STATELESS & ANTI-HALUSINASI):\n"
+        "1. Tulis SATU nota pendek (1 ayat padat atau 2 ayat sangat ringkas) untuk Facebook Story 24-jam.\n"
+        "2. Terus masuk kepada isi cerita secara kreatif—DILARANG memulakan ayat dengan perkataan 'Malam ni' atau 'Pagi ni'.\n"
+        "3. Guna Bahasa Melayu Malaysia harian yang natural (sapa pembaca sebagai 'korang' atau 'geng', "
+        f"bahasakan diri sebagai '{self_ref}' jika perlu). DILARANG guna perkataan Indonesia ('ayo', 'bisa', 'banget', 'nggak', 'yuk', 'kalian', 'seru', 'keren').\n"
+        f"4. Sekarang waktu {cal_ctx['period']}; elakkan sebarang sapaan waktu yang bercanggah.\n"
+        "5. Panjang MESTI antara 90 hingga 130 aksara, diakhiri noktah (.) atau tanda soal (?) yang lengkap, SIFAR emoji, tanpa hashtag, dan tanpa link."
     )
 
     user_prompt = (
         f"Kategori: {topic_obj['category']}\n"
-        f"Idea utama: {topic_obj['prompt_angle']}{photo_hint}\n"
-        f"Muzik latar Story: '{music_info.get('title', 'Chill Track')}' ({music_info.get('bpm', 100)} BPM)\n\n"
-        "Tulis 1 nota Story pendek yang santai (80 - 155 aksara, tanpa emoji):"
+        f"Idea Utama: {topic_obj['prompt_angle']}\n"
+        f"Fakta Ringkas: {topic_obj.get('facts', '')}{photo_hint}\n\n"
+        "Tulis 1 nota Story ringkas yang lengkap dan natural dalam Bahasa Melayu Malaysia (90 - 130 aksara, tanpa emoji):"
     )
 
-    for attempt in range(1, 4):
-        inf = llm_engine.generate_chat(
+    # 1 Tugasan = 1 Panggilan Stateless (maksimum 2 cubaan dengan parameter mood kekal)
+    for attempt in range(1, 3):
+        inf = _invoke_stateless_story_call(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            temperature=round(0.70 + ((attempt - 1) * 0.05), 2),
-            max_tokens=160,
+            mood=chosen_mood,
+            max_tokens=150,
         )
-        cleaned = clean_and_scrub_bm_story(inf["raw_text"], max_chars=160)
-        cleaned = re.sub(r"\b(aku|saya)\b", self_ref, cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(rf"(^|[.!?]\s+){self_ref}\b", lambda m: f"{m.group(1)}{self_ref.capitalize()}", cleaned)
-        cleaned = re.sub(r"#\w+", "", cleaned)
-        cleaned = re.sub(r"[^\x20-\x7E]", "", cleaned)
-        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        cleaned = _clean_story_text_bm(inf["raw_text"], self_ref=self_ref)
 
+        if len(cleaned) > STORY_TEXT_MAX_CHARS:
+            cut_zone = cleaned[:STORY_TEXT_MAX_CHARS]
+            last_end = max(cut_zone.rfind("."), cut_zone.rfind("!"), cut_zone.rfind("?"))
+            if last_end >= STORY_TEXT_MIN_CHARS - 1:
+                cleaned = cut_zone[: last_end + 1].strip()
         if len(cleaned) < STORY_TEXT_MIN_CHARS or len(cleaned) > STORY_TEXT_MAX_CHARS:
+            continue
+        if cleaned[-1] not in ".!?":
             continue
 
         low = cleaned.lower()
@@ -526,7 +880,7 @@ def generate_diverse_story_caption(
         is_dup_vec, _, vec_shard = stories_vector.check_semantic_duplicate(
             game_title=f"story:{topic_obj['category']}",
             candidate_story=cleaned,
-            similarity_threshold=0.82,
+            similarity_threshold=0.80,
             exact_threshold=0.95,
             exact_cooldown_days=60,
             similar_cooldown_days=7,
@@ -536,15 +890,23 @@ def generate_diverse_story_caption(
             continue
 
         return cleaned, s_hash, {
-            "source": "LLM_X06",
+            "source": "LLM_STATELESS",
+            "mood_id": chosen_mood["mood_id"],
             "attempt": attempt,
+            "elapsed_sec": inf["elapsed_sec"],
+            "tok_per_sec": inf["tok_per_sec"],
             "chars": len(cleaned),
             "vector_shard": vec_shard,
         }
 
-    fb_line = _build_failsafe_story_line(self_ref, topic_obj, music_info, cal_ctx)
+    fb_line = _build_failsafe_story_line(topic_obj, music_info, cal_ctx)
     fb_hash = hashlib.sha256(fb_line.lower().encode("utf-8")).hexdigest()
-    return fb_line, fb_hash, {"source": "FAILSAFE_SYNTHESIZER", "chars": len(fb_line), "vector_shard": 0}
+    return fb_line, fb_hash, {
+        "source": "FAILSAFE_SYNTHESIZER",
+        "mood_id": chosen_mood["mood_id"],
+        "chars": len(fb_line),
+        "vector_shard": 0,
+    }
 
 
 # ==============================================================================
@@ -594,29 +956,22 @@ def _prepare_photo_background_1080x1920(
     photo_path: Path,
     palette: Dict[str, Tuple[int, int, int]],
 ) -> Image.Image:
-    """
-    Memotong gambar Unsplash ke 1080x1920 dan melapisinya dengan Dark Gradient Overlay
-    serta kad kaca lutsinar di tengah supaya teks nota di atas foto sentiasa tajam.
-    """
     with Image.open(photo_path) as raw_im:
         rgb_im = raw_im.convert("RGB")
         fitted = ImageOps.fit(rgb_im, (STORY_WIDTH, STORY_HEIGHT), method=Image.Resampling.LANCZOS)
 
     base_rgba = fitted.convert("RGBA")
 
-    # Lapisan 1: Dark Gradient Overlay keseluruhan skrin
     tint_rgb = palette["card_bg"]
     grad_overlay = Image.new("RGBA", (STORY_WIDTH, STORY_HEIGHT), (0, 0, 0, 0))
     g_draw = ImageDraw.Draw(grad_overlay)
     for y in range(STORY_HEIGHT):
-        # Lebih gelap di bahagian atas & bawah, lutsinar sederhana di tengah supaya foto jelas
         norm = abs((y / max(1, STORY_HEIGHT - 1)) - 0.48) * 2.0
-        alpha = int(115 + (norm * 75))  # Julat alpha 115..190
+        alpha = int(115 + (norm * 75))
         g_draw.line([(0, y), (STORY_WIDTH, y)], fill=(tint_rgb[0], tint_rgb[1], tint_rgb[2], min(210, alpha)))
 
     composited = Image.alpha_composite(base_rgba, grad_overlay)
 
-    # Lapisan 2: Panel Kaca Gelap Lutsinar untuk kawasan teks utama
     glass_layer = Image.new("RGBA", (STORY_WIDTH, STORY_HEIGHT), (0, 0, 0, 0))
     gl_draw = ImageDraw.Draw(glass_layer)
     accent = palette["accent"]
@@ -662,7 +1017,6 @@ def render_story_card_image(
     music_info: Dict[str, Any],
     cal_ctx: Dict[str, Any],
 ) -> Path:
-    """Melukis kad visual Story 1080x1920 (Foto Sebenar Bertindih atau 4 Gaya Grafik)."""
     output_png_path.parent.mkdir(parents=True, exist_ok=True)
     pal = cal_ctx["palette"]
     accent: Tuple[int, int, int] = pal["accent"]
@@ -685,7 +1039,6 @@ def render_story_card_image(
 
     draw = ImageDraw.Draw(img)
 
-    # Kesan garisan halus retro hanya untuk mod grafik bergradien (bukan foto sebenar)
     if not is_photo_mode:
         for y in range(0, STORY_HEIGHT, 8):
             draw.line([(0, y), (STORY_WIDTH, y)], fill=(12, 16, 28))
@@ -697,7 +1050,6 @@ def render_story_card_image(
     font_sub = _load_truetype_font(34, bold=False)
     font_vs = _load_truetype_font(44, bold=True)
 
-    # Bar Atas: Masa Malaysia & Lencana Mood
     draw.rounded_rectangle([(90, 140), (990, 235)], radius=28, fill=card_bg, outline=accent, width=3)
     _draw_centered_wrapped_text(
         draw,
@@ -710,7 +1062,6 @@ def render_story_card_image(
     )
 
     if is_photo_mode and bg_photo is not None:
-        # Kad Foto Sebenar + Panel Kaca Lutsinar + Teks Bertindih
         cat_label = topic_obj["category"].replace("_", " ")
         _draw_centered_wrapped_text(
             draw,
@@ -899,7 +1250,6 @@ def render_story_card_image(
             fill=accent,
         )
 
-    # Bar Bawah: Identiti Halaman
     _draw_centered_wrapped_text(
         draw,
         "PS2 RETRO NOSTALGIA  •  KOMUNITI MALAYSIA",
@@ -915,7 +1265,6 @@ def render_story_card_image(
 
 
 def _resolve_ffmpeg_binary() -> str:
-    """Mendapatkan laluan binari FFmpeg selamat untuk GitHub Actions & WSL."""
     try:
         iio_ffmpeg = importlib.import_module("imageio_ffmpeg")
         exe = str(iio_ffmpeg.get_ffmpeg_exe()).strip()
@@ -936,7 +1285,6 @@ def render_15s_music_story_video(
     duration_sec: float = STORY_DURATION_SEC,
     music_info: Optional[Dict[str, Any]] = None,
 ) -> Path:
-    """Menggabungkan kad PNG 1080x1920 dengan audio muzik 15 saat menggunakan imageio_ffmpeg."""
     output_mp4_path.parent.mkdir(parents=True, exist_ok=True)
     if audio_clip is not None:
         try:
@@ -983,7 +1331,6 @@ def render_15s_music_story_video(
             if res.returncode == 0 and output_mp4_path.exists() and output_mp4_path.stat().st_size > 10_000:
                 return output_mp4_path
 
-    # Sandaran audio senyap stereo jika fail lagu tidak dijumpai
     silent_cmd = [
         ffmpeg_exe,
         "-y",
@@ -1006,6 +1353,7 @@ def render_15s_music_story_video(
     if res_silent.returncode != 0 or not output_mp4_path.exists():
         raise RuntimeError(f"FFmpeg gagal menjana video Story: {res_silent.stderr[-250:]}")
     return output_mp4_path
+
 
 # ==============================================================================
 # 5. PENERBIT RASMI FACEBOOK PAGE STORIES (VIDEO_STORIES -> FALLBACK PHOTO_STORIES)
@@ -1120,7 +1468,7 @@ class FacebookPageStoryPublisher:
 
 
 # ==============================================================================
-# 6. PENYELARAS REKOD SQLITE (< 30 MB) & PINTU KUOTA 2-3 HARI
+# 6. PENYELARAS REKOD SQLITE (< 30 MB) & PINTU KUOTA
 # ==============================================================================
 def _clean_sqlite_wal_files(db_path: Path) -> None:
     if not db_path.exists():
@@ -1159,6 +1507,7 @@ class StoriesHistoryCoordinator:
                     run_env TEXT NOT NULL,
                     publish_mode TEXT NOT NULL,
                     visual_style TEXT NOT NULL,
+                    mood_id TEXT DEFAULT '',
                     topic_category TEXT NOT NULL,
                     topic_id TEXT NOT NULL,
                     story_text TEXT NOT NULL,
@@ -1170,10 +1519,11 @@ class StoriesHistoryCoordinator:
                 )
                 """
             )
-            # Pastikan lajur unsplash_photo_id wujud jika DB dicipta sebelum naik taraf foto
             cols = [r[1] for r in conn.execute("PRAGMA table_info(fb_stories_history)").fetchall()]
             if "unsplash_photo_id" not in cols:
                 conn.execute("ALTER TABLE fb_stories_history ADD COLUMN unsplash_photo_id TEXT DEFAULT ''")
+            if "mood_id" not in cols:
+                conn.execute("ALTER TABLE fb_stories_history ADD COLUMN mood_id TEXT DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_stories_epoch ON fb_stories_history(posted_epoch DESC)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_stories_hash ON fb_stories_history(story_hash)")
             conn.commit()
@@ -1215,7 +1565,7 @@ class StoriesHistoryCoordinator:
                 rows = conn.execute(
                     """
                     SELECT post_uid, posted_at_iso, posted_epoch, visual_style,
-                           topic_category, topic_id, story_text, story_hash
+                           mood_id, topic_category, topic_id, story_text, story_hash
                     FROM fb_stories_history
                     ORDER BY posted_epoch DESC
                     LIMIT ?
@@ -1251,9 +1601,9 @@ class StoriesHistoryCoordinator:
                 """
                 INSERT OR REPLACE INTO fb_stories_history (
                     post_uid, posted_at_iso, posted_epoch, run_env, publish_mode,
-                    visual_style, topic_category, topic_id, story_text, story_hash,
-                    music_filename, music_bpm, unsplash_photo_id, fb_post_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    visual_style, mood_id, topic_category, topic_id, story_text,
+                    story_hash, music_filename, music_bpm, unsplash_photo_id, fb_post_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     post_uid,
@@ -1262,6 +1612,7 @@ class StoriesHistoryCoordinator:
                     record["run_env"],
                     record["publish_mode"],
                     record["visual_style"],
+                    record.get("mood_id", ""),
                     record["topic_category"],
                     record["topic_id"],
                     record["story_text"],
@@ -1298,6 +1649,7 @@ class StoriesHistoryCoordinator:
                 "publish_mode": record["publish_mode"],
                 "fb_post_id": record["fb_post_id"],
                 "visual_style": record["visual_style"],
+                "mood_id": record.get("mood_id", ""),
                 "topic_category": record["topic_category"],
                 "music_filename": music_info["filename"],
                 "unsplash_photo_id": photo_id_str,
@@ -1316,6 +1668,7 @@ class StoriesHistoryCoordinator:
                 "posted_at_iso": record["posted_at_iso"],
                 "posted_epoch": record["posted_epoch"],
                 "visual_style": record["visual_style"],
+                "mood_id": record.get("mood_id", ""),
                 "topic_category": record["topic_category"],
                 "topic_id": record["topic_id"],
                 "story_text": record["story_text"],
@@ -1327,6 +1680,8 @@ class StoriesHistoryCoordinator:
         )
         stories_redis.increment_rotation_score("story_visual_styles", record["visual_style"])
         stories_redis.increment_rotation_score("story_topics", record["topic_id"])
+        if record.get("mood_id"):
+            stories_redis.increment_rotation_score("story_moods", record["mood_id"])
 
         try:
             stories_vector.upsert_story_vector(
@@ -1336,6 +1691,7 @@ class StoriesHistoryCoordinator:
                 extra_meta={
                     "source": "fb_page_story_24h",
                     "visual_style": record["visual_style"],
+                    "mood_id": record.get("mood_id", ""),
                     "posted_epoch": record["posted_epoch"],
                 },
             )
@@ -1344,9 +1700,8 @@ class StoriesHistoryCoordinator:
 
 
 def should_execute_story_slot(force_run: bool = False) -> Tuple[bool, str]:
-    """Mengawal kekerapan Story supaya terbit 1-2 kali setiap 2-3 hari pada jam rawak MYT."""
     if force_run:
-        return True, "Mod --force aktif (melepasi pintu rawak & kuota)."
+        return True, "Mod --force aktif (terbit terus mengikut jadual)."
 
     max_events_cycle = 2 if (datetime.now(tz=MYT).isocalendar().week % 2 == 0) else 1
     window_sec = 66 * 3600
@@ -1360,7 +1715,7 @@ def should_execute_story_slot(force_run: bool = False) -> Tuple[bool, str]:
         hrs_left = round(wait_sec / 3600.0, 1)
         return (
             False,
-            f"Kuota Story 2-3 hari sudah dipenuhi ({used_in_cycle}/{max_events_cycle} Story). Tunggu ~{hrs_left} jam lagi.",
+            f"Kuota Story sudah dipenuhi ({used_in_cycle}/{max_events_cycle} Story). Tunggu ~{hrs_left} jam lagi.",
         )
 
     now = datetime.now(tz=MYT)
@@ -1373,11 +1728,11 @@ def should_execute_story_slot(force_run: bool = False) -> Tuple[bool, str]:
     if roll <= prob:
         return (
             True,
-            f"Slot rawak Story terpilih (Roll {roll:.2f} <= {prob:.2f} | Kitaran 2-3 hari: {used_in_cycle}/{max_events_cycle}).",
+            f"Slot rawak Story terpilih (Roll {roll:.2f} <= {prob:.2f}).",
         )
     return (
         False,
-        f"Slot jam ini dilangkau secara rawak (Roll {roll:.2f} > {prob:.2f} | Kitaran 2-3 hari: {used_in_cycle}/{max_events_cycle}).",
+        f"Slot jam ini dilangkau secara rawak (Roll {roll:.2f} > {prob:.2f}).",
     )
 
 
@@ -1390,7 +1745,13 @@ def main() -> None:
         type=str,
         default="auto",
         choices=["auto", "photo", "mood", "music", "versus", "retro"],
-        help="Gaya kad visual Story (auto = 50% Foto Bertindih / 50% Grafik Minimalis).",
+        help="Gaya kad visual Story (auto = 50%% Foto Bertindih / 50%% Grafik Minimalis).",
+    )
+    parser.add_argument(
+        "--mood",
+        type=str,
+        default="",
+        help="Paksa kod mood tertentu (M1_FAKTA_SANTAI, M2_REFLEKSI_HARIAN, M3_SEMBANG_KOMUNITI, M4_NOSTALGIA_HIDUP).",
     )
     args = parser.parse_args()
 
@@ -1429,7 +1790,24 @@ def main() -> None:
             )
         )
 
-        # 1. Pilih Gaya Visual (50% Foto Bertindih vs 50% Grafik Minimalis 4 Gaya)
+        # 1. Pilih 1 daripada 4 Mood Penalaan Stabil (elak ulang mood terakhir)
+        last_mood = recent_stories[0].get("mood_id", "") if recent_stories else ""
+        if args.mood:
+            chosen_mood = next(
+                (m for m in STORY_PERSONA_MOODS if m["mood_id"].lower() == args.mood.strip().lower()),
+                random.choice(STORY_PERSONA_MOODS),
+            )
+        else:
+            avail_moods = [m for m in STORY_PERSONA_MOODS if m["mood_id"] != last_mood] or STORY_PERSONA_MOODS
+            mood_by_id = {m["mood_id"]: m for m in avail_moods}
+            picked_mid = stories_redis.pick_least_used_item(
+                pool_name="story_moods",
+                candidate_ids=list(mood_by_id.keys()),
+                exclude_ids=[last_mood] if last_mood else [],
+            )
+            chosen_mood = mood_by_id.get(picked_mid or "", random.choice(avail_moods))
+
+        # 2. Pilih Gaya Visual (50% Foto Bertindih vs 50% Grafik Minimalis 4 Gaya)
         style_map = {
             "photo": PHOTO_OVERLAY_STYLE,
             "mood": "STYLE_MOOD_ATMOSPHERE",
@@ -1448,30 +1826,44 @@ def main() -> None:
                     MINIMALIST_STORY_STYLES,
                 ) or random.choice(MINIMALIST_STORY_STYLES)
 
+        recent_topic_ids = [str(r.get("topic_id", "")) for r in recent_stories[:6] if r.get("topic_id")]
         versus_obj: Optional[Dict[str, str]] = None
         if chosen_style == "STYLE_COMMUNITY_VERSUS":
             vs_ids = [v["vs_id"] for v in VERSUS_POLL_TOPICS]
-            picked_vs_id = stories_redis.pick_least_used_item("story_topics", vs_ids) or random.choice(vs_ids)
+            picked_vs_id = stories_redis.pick_least_used_item(
+                "story_topics",
+                vs_ids,
+                exclude_ids=recent_topic_ids[:4],
+            ) or random.choice(vs_ids)
             versus_obj = next((v for v in VERSUS_POLL_TOPICS if v["vs_id"] == picked_vs_id), VERSUS_POLL_TOPICS[0])
             topic_obj = {
                 "topic_id": versus_obj["vs_id"],
                 "category": "DEBAT_KOMUNITI",
                 "prompt_angle": versus_obj["question"],
+                "facts": versus_obj["question"],
                 "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK"],
             }
         elif chosen_style == PHOTO_OVERLAY_STYLE:
             t_ids = [t["topic_id"] for t in DIVERSE_STORY_TOPICS]
-            picked_tid = stories_redis.pick_least_used_item("story_topics", t_ids) or random.choice(t_ids)
+            picked_tid = stories_redis.pick_least_used_item(
+                "story_topics",
+                t_ids,
+                exclude_ids=recent_topic_ids[:5],
+            ) or random.choice(t_ids)
             topic_obj = next((t for t in DIVERSE_STORY_TOPICS if t["topic_id"] == picked_tid), DIVERSE_STORY_TOPICS[0])
         else:
             matching_topics = [
                 t for t in DIVERSE_STORY_TOPICS if chosen_style in t.get("preferred_styles", [])
             ] or DIVERSE_STORY_TOPICS
             t_ids = [t["topic_id"] for t in matching_topics]
-            picked_tid = stories_redis.pick_least_used_item("story_topics", t_ids) or random.choice(t_ids)
+            picked_tid = stories_redis.pick_least_used_item(
+                "story_topics",
+                t_ids,
+                exclude_ids=recent_topic_ids[:5],
+            ) or random.choice(t_ids)
             topic_obj = next((t for t in matching_topics if t["topic_id"] == picked_tid), matching_topics[0])
 
-        # 2. Jika mod Foto Bertindih terpilih, tarik 1 foto bersih Unsplash melalui X18
+        # 3. Jika mod Foto Bertindih terpilih, tarik 1 foto bersih Unsplash melalui X18
         bg_photo: Optional[Dict[str, Any]] = None
         unsplash_cat = ""
         unsplash_q = ""
@@ -1485,12 +1877,12 @@ def main() -> None:
             if bg_photo is None:
                 chosen_style = "STYLE_MOOD_ATMOSPHERE"
 
-        # 3. Pilih Muzik Latar 15 Saat daripada assets/music/ (X15)
+        # 4. Pilih Muzik Latar 15 Saat daripada assets/music/ (X15)
         with console.status("[bold cyan]1b. Memilih lagu segar dari assets/music/ (15 saat)...[/bold cyan]"):
             audio_clip, music_info = prepare_reels_music_track(target_duration_sec=int(STORY_DURATION_SEC))
 
-        # 4. Jana Nota Story Santai (75 - 165 Aksara)
-        with console.status("[bold cyan]2. Menjana nota santai Story 24-jam...[/bold cyan]"):
+        # 5. Jana Nota Story Santai (Stateless 1-Call | 75 - 165 Aksara)
+        with console.status("[bold cyan]2. Menjana nota santai Story 24-jam (Stateless 1-Call)...[/bold cyan]"):
             story_text, story_hash, gen_meta = generate_diverse_story_caption(
                 visual_style=chosen_style,
                 topic_obj=topic_obj,
@@ -1498,11 +1890,12 @@ def main() -> None:
                 bg_photo=bg_photo,
                 music_info=music_info,
                 cal_ctx=cal_ctx,
+                chosen_mood=chosen_mood,
                 recent_stories=recent_stories,
             )
         llm_engine.unload()
 
-        # 5. Lukis Kad Visual 1080x1920 & Cantum Video 15 Saat Bermuzik
+        # 6. Lukis Kad Visual 1080x1920 & Cantum Video 15 Saat Bermuzik
         card_png = WORK_DIR / f"story_card_{cal_ctx['now_epoch']}.png"
         out_mp4 = WORK_DIR / f"story_video_{cal_ctx['now_epoch']}.mp4"
         with console.status("[bold cyan]3. Melukis kad visual 1080x1920 & mencantum video muzik 15s...[/bold cyan]"):
@@ -1524,6 +1917,11 @@ def main() -> None:
                 music_info=music_info,
             )
 
+        mood_params_str = (
+            f"{chosen_mood['mood_id']} (temp={chosen_mood['temperature']}, "
+            f"top_p={chosen_mood['top_p']}, top_k={chosen_mood['top_k']}, "
+            f"repeat_penalty={chosen_mood['repeat_penalty']})"
+        )
         photo_detail = (
             f"{bg_photo['id']} ({bg_photo['photographer_name']} | '{unsplash_q}')"
             if bg_photo
@@ -1532,6 +1930,7 @@ def main() -> None:
         summary_tbl = Table(title="Ringkasan Produksi FB Story 24-Jam (X20)", box=box.ROUNDED, header_style="bold yellow")
         summary_tbl.add_column("Komponen", style="bold white")
         summary_tbl.add_column("Butiran", style="cyan")
+        summary_tbl.add_row("Mood Penalaan", mood_params_str)
         summary_tbl.add_row("Gaya Visual", chosen_style)
         summary_tbl.add_row("Foto Latar", photo_detail)
         summary_tbl.add_row("Kategori & Topik", f"{topic_obj['category']} ({topic_obj['topic_id']})")
@@ -1539,7 +1938,7 @@ def main() -> None:
         summary_tbl.add_row("Teks Kad Story", f"{story_text} ({len(story_text)} aksara)")
         console.print(summary_tbl)
 
-        # 6. Terbitkan ke Facebook Page Stories (video_stories -> fallback photo_stories)
+        # 7. Terbitkan ke Facebook Page Stories (video_stories -> fallback photo_stories)
         fb_res = {"publish_mode": "DRY_RUN", "fb_post_id": "DRY_RUN", "fallback_reason": ""}
         if not args.dry_run:
             with console.status("[bold cyan]4. Menerbitkan ke Facebook Page Stories (24 Jam)...[/bold cyan]"):
@@ -1559,6 +1958,13 @@ def main() -> None:
             "run_env": run_env,
             "publish_mode": fb_res["publish_mode"],
             "visual_style": chosen_style,
+            "mood_id": chosen_mood["mood_id"],
+            "mood_params": {
+                "temperature": chosen_mood["temperature"],
+                "top_p": chosen_mood["top_p"],
+                "top_k": chosen_mood["top_k"],
+                "repeat_penalty": chosen_mood["repeat_penalty"],
+            },
             "unsplash_photo_id": str(bg_photo["id"]) if bg_photo else "",
             "photographer": str(bg_photo["photographer_name"]) if bg_photo else "",
             "topic_category": topic_obj["category"],
