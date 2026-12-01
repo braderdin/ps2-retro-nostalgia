@@ -171,7 +171,31 @@ jobs:
             echo "ℹ️ Slot jam ini dilangkau ($POST_STATUS). Laporan Telegram tidak perlu dihantar."
           fi
 
-      - name: 10. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
+      - name: 10. Terbitkan Bluesky Story 24-Jam Bermuzik & Auto-Padam >24j (B20)
+        id: bsky_story_post
+        if: always()
+        env:
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
+          PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
+          PS2N_UNSPLASH_APPLICATION_ID: ${{ secrets.PS2N_UNSPLASH_APPLICATION_ID }}
+          PS2N_UNSPLASH_ACCESS_KEY: ${{ secrets.PS2N_UNSPLASH_ACCESS_KEY }}
+          PS2N_UNSPLASH_SECRET_KEY: ${{ secrets.PS2N_UNSPLASH_SECRET_KEY }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 60 saat sebelum siaran Bluesky Story 24-Jam (B20)..."
+            sleep 60
+          fi
+          if [ -n "${{ github.event.inputs.style }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --style ${{ github.event.inputs.style }}"
+          fi
+          eval "python3 live-engine-bsky/B20_bsky_retro_story_poster.py $EXTRA_ARGS"
+
+      - name: 11. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
         if: always()
         run: |
           git config --global user.name "github-actions[bot]"
@@ -195,7 +219,7 @@ jobs:
           git add -f data/*.db 2>/dev/null || true
 
           if ! git diff --cached --quiet; then
-            git commit -m "cron(x20): sync stories sqlite history [skip ci]"
+            git commit -m "cron(x20+b20): sync fb & bsky stories sqlite history [skip ci]"
           else
             echo "ℹ️ Tiada perubahan rekod pangkalan data baharu untuk di-commit."
             exit 0
@@ -224,11 +248,13 @@ jobs:
           done
           exit 1
 
-      - name: 11. Muat Naik Artifak Laporan JSON
+      - name: 12. Muat Naik Artifak Laporan JSON
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: x20-fb-story-post-report
-          path: temp/x20_last_story_post.json
+          name: x20-b20-story-post-report
+          path: |
+            temp/x20_last_story_post.json
+            temp/b20_last_bsky_story.json
           retention-days: 7
           if-no-files-found: ignore
