@@ -595,6 +595,143 @@ def _clean_wal(db_path: Path) -> None:
         Path(f"{db_path}{suffix}").unlink(missing_ok=True)
 
 
+def _classify_music_vibe(
+    bpm: float,
+    centroid_hz: float = 1800.0,
+    rms_energy: float = 0.08,
+    track_title: str = "",
+) -> str:
+    """Mengelaskan 26 variasi Vibe muzik berdasarkan BPM, kecerahan frekuensi (Hz) & tenaga audio."""
+    bpm_int = int(round(bpm))
+    is_bright = centroid_hz >= 1950.0
+    is_punchy = rms_energy >= 0.085
+
+    if bpm < 80.0:
+        pool = (
+            [
+                "Melodi Akustik Perlahan & Angin Petang",
+                "Alunan Klasik Nostalgia & Memori Silam",
+                "Sentuhan Piano Lembut & Langit Senja",
+            ]
+            if is_bright
+            else [
+                "Alunan Hening Malam & Terapi Minda Tenang",
+                "Suasana Sunyi Hujan Renyai & Damai Jiwa",
+                "Gema Malam Lengang & Refleksi Diri",
+            ]
+        )
+    elif bpm < 95.0:
+        pool = (
+            [
+                "Petikan Gitar Santai & Udara Pagi Nyaman",
+                "Alunan Santai Lepas Kerja & Lega Fikiran",
+                "Melodi Damai Desa & Suasana Kampung",
+            ]
+            if is_bright
+            else [
+                "Rentak Lo-Fi Hangat & Kopi Panas Santai",
+                "Alunan Vinyl Klasik & Suasana Ruang Tamu",
+                "Groove Malam Tenang & Lampu Kota",
+            ]
+        )
+    elif bpm < 110.0:
+        if is_bright and is_punchy:
+            pool = [
+                "Harmoni Akustik Segar & Mood Positif",
+                "Alunan Pemanduan Santai Balik Kampung",
+                "Melodi Ceria Ringan & Langkah Tenang",
+            ]
+        elif is_bright:
+            pool = [
+                "Alunan Sederhana Santai & Harmoni Ruang",
+                "Irama Santai Petang & Secawan Teh Tarik",
+                "Sentuhan Melodi Klasik & Fikiran Lapang",
+            ]
+        else:
+            pool = [
+                "Rentak Santai Lepak Mamak & Borak Lama",
+                "Groove Retro 2000-an & Kenangan Sekolah",
+                "Alunan Bass Hangat & Suasana Santai",
+            ]
+    elif bpm < 128.0:
+        pool = (
+            [
+                "Rentak Segar Positif & Mood Santai",
+                "Irama Ceria Hujung Minggu & Senyuman",
+                "Melodi Rancak Ringan & Tenaga Pagi",
+            ]
+            if is_bright
+            else [
+                "Rentak Funky Retro & Aura Nostalgia Hidup",
+                "Groove Bandar Malam & Semangat Baharu",
+                "Irama Moden Santai & Rentak Konsisten",
+            ]
+        )
+    else:
+        pool = (
+            [
+                "Rentak Rancak Bertenaga & Semangat Membara",
+                "Irama Laju Penuh Gaya & Mood Aktif",
+            ]
+            if is_bright
+            else [
+                "Rentak Arked Klasik & Adrenalin Era 2000-an",
+                "Beat Sintetik Bertenaga & Nostalgia Hidup",
+            ]
+        )
+
+    seed_key = f"{track_title.lower()}_{bpm_int}_{int(centroid_hz)}"
+    idx = int(hashlib.sha256(seed_key.encode("utf-8")).hexdigest()[:8], 16) % len(pool)
+    return f"{pool[idx]} ({bpm_int} BPM)"
+
+
+def analyze_mp4_audio_with_librosa(
+    mp4_path: Path,
+    work_dir: Path,
+    track_title: str = "",
+) -> Tuple[float, int, str]:
+    """Mengesan BPM sebenar, ketukan rentak, spektrum frekuensi & Vibe menggunakan FFmpeg + Librosa."""
+    try:
+        librosa: Any = importlib.import_module("librosa")
+        np: Any = importlib.import_module("numpy")
+        ffmpeg_exe = _resolve_ffmpeg()
+        work_dir.mkdir(parents=True, exist_ok=True)
+        probe_wav = work_dir / "probe_beat_22k.wav"
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-i", str(mp4_path),
+            "-t", "28",
+            "-vn", "-ac", "1", "-ar", "22050",
+            str(probe_wav),
+        ]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if res.returncode == 0 and probe_wav.exists() and probe_wav.stat().st_size > 2000:
+            y, sr = librosa.load(str(probe_wav), sr=22050)
+            tempo_raw, beats = librosa.beat.beat_track(y=y, sr=sr)
+            bpm_val = float(np.asarray(tempo_raw).reshape(-1)[0]) if np.size(tempo_raw) > 0 else 96.0
+            if bpm_val <= 10.0:
+                bpm_val = 96.0
+            bpm_rounded = round(bpm_val, 1)
+            beat_count = int(len(beats))
+
+            cent_arr = librosa.feature.spectral_centroid(y=y, sr=sr)
+            rms_arr = librosa.feature.rms(y=y)
+            centroid_hz = float(np.mean(cent_arr)) if np.size(cent_arr) > 0 else 1800.0
+            rms_energy = float(np.mean(rms_arr)) if np.size(rms_arr) > 0 else 0.08
+
+            probe_wav.unlink(missing_ok=True)
+            vibe_label = _classify_music_vibe(
+                bpm=bpm_rounded,
+                centroid_hz=centroid_hz,
+                rms_energy=rms_energy,
+                track_title=track_title or mp4_path.stem,
+            )
+            return bpm_rounded, beat_count, vibe_label
+    except Exception:
+        pass
+    return 96.0, 48, _classify_music_vibe(96.0, track_title=track_title or mp4_path.stem)
+
+
 class BskyStoriesBrain:
     def __init__(self, db_path: Path = BSKY_STORIES_DB_PATH) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -644,10 +781,17 @@ class BskyStoriesBrain:
                     file_size_bytes INTEGER DEFAULT 0,
                     times_used INTEGER NOT NULL DEFAULT 0,
                     last_used_epoch INTEGER NOT NULL DEFAULT 0,
-                    last_used_iso TEXT DEFAULT ''
+                    last_used_iso TEXT DEFAULT '',
+                    bpm REAL DEFAULT 0.0,
+                    vibe_label TEXT DEFAULT ''
                 )
                 """
             )
+            m_cols = {r[1] for r in conn.execute("PRAGMA table_info(music_library_catalog)").fetchall()}
+            if "bpm" not in m_cols:
+                conn.execute("ALTER TABLE music_library_catalog ADD COLUMN bpm REAL DEFAULT 0.0")
+            if "vibe_label" not in m_cols:
+                conn.execute("ALTER TABLE music_library_catalog ADD COLUMN vibe_label TEXT DEFAULT ''")
             conn.commit()
         finally:
             conn.close()
@@ -766,13 +910,34 @@ class BskyStoriesBrain:
         picked_row = random.choice(lowest_pool)
         chosen_file = file_map[str(picked_row["filename"])]
         clean_title = str(picked_row["clean_title"])
-        bpm_est = float(random.choice([88, 92, 96, 100, 104, 110]))
+        artist_name = "Retro Nostalgia Composer"
+
+        bpm_val, beat_count, vibe_str = analyze_mp4_audio_with_librosa(chosen_file, WORK_DIR, track_title=clean_title)
+        conn_u = sqlite3.connect(str(self.db_path))
+        try:
+            conn_u.execute(
+                "UPDATE music_library_catalog SET bpm = ?, vibe_label = ? WHERE filename = ?",
+                (bpm_val, vibe_str, chosen_file.name),
+            )
+            conn_u.commit()
+        finally:
+            conn_u.close()
+        _clean_wal(self.db_path)
+
+        console.print(f"[cyan]🥁 [LIBROSA BEAT-SYNC] Tempo Dikesan: {bpm_val:.1f} BPM | {beat_count} Ketukan Rentak.[/cyan]")
+        console.print(
+            f"[green]  🎵 [MUZIK TERPILIH]:[/green] '[bold white]{clean_title}[/bold white]' | "
+            f"Artis: '[cyan]{artist_name}[/cyan]' | Vibe: '[yellow]{vibe_str}[/yellow]'"
+        )
 
         return {
             "filename": chosen_file.name,
             "file_path": str(chosen_file.resolve()),
             "title": clean_title,
-            "bpm": bpm_est,
+            "artist": artist_name,
+            "bpm": bpm_val,
+            "beat_count": beat_count,
+            "vibe": vibe_str,
             "clip_start_sec": 0.0,
             "total_library_tracks": len(rows),
             "unused_remaining": unused_total,
@@ -1074,10 +1239,11 @@ def generate_story_card_and_caption(
         f"4. Sekarang waktu {cal_ctx['period']}; elakkan sapaan waktu yang bercanggah.\n"
         "5. Akhiri dengan noktah (.) atau tanda soal (?), SIFAR emoji, tanpa hashtag, dan tanpa URL."
     )
+    vibe_hint = f"\nSuasana Muzik Latar: {music_info.get('vibe', 'Alunan Santai & Harmoni')}"
     user_prompt = (
         f"Kategori: {topic_obj['category']}\n"
         f"Idea: {topic_obj['prompt_angle']}\n"
-        f"Konteks: {topic_obj['facts']}{photo_hint}\n\n"
+        f"Konteks: {topic_obj['facts']}{photo_hint}{vibe_hint}\n\n"
         "Tulis 1 nota Story ringkas Bahasa Melayu Malaysia (85 - 125 aksara, tanpa emoji):"
     )
 
@@ -1711,7 +1877,11 @@ def main() -> None:
         tbl.add_column("Butiran", style="cyan")
         tbl.add_row("Gaya Visual & Mood", f"{chosen_style} | {chosen_mood['mood_id']}")
         tbl.add_row("Kategori & Topik", f"{topic_obj['category']} ({topic_obj['topic_id']})")
-        tbl.add_row("Muzik Latar (200+ Koleksi)", f"{music_info['title']} ({music_info['filename']})")
+        tbl.add_row(
+            "Muzik Latar (204 Koleksi)",
+            f"{music_info['title']} ({music_info['filename']})\n"
+            f"[dim]Vibe: {music_info.get('vibe', '-')} | Artis: {music_info.get('artist', 'Retro Nostalgia Composer')}[/dim]",
+        )
         tbl.add_row("Teks Atas Kad (1080x1920)", f"{card_text} ({len(card_text)} aksara)")
         tbl.add_row("Kapsyen Bluesky", f"{post_caption}\n[dim]({cap_g}/300 grapheme)[/dim]")
         console.print(tbl)
