@@ -856,7 +856,7 @@ def process_single_game_import(
             if up_ok:
                 break
             low_err = up_msg.lower()
-            if any(k in low_err for k in ("503", "520", "502", "504", "no tomes available", "service_unavailable", "500", "429", "timeout", "reset", "connection")):
+            if re.search(r"\b5\d{2}\b", low_err) or any(k in low_err for k in ("429", "no tomes available", "service_unavailable", "timeout", "timed out", "reset", "connection")):
                 if isinstance(current_target_acc, dict) and current_target_acc.get("index"):
                     failed_bucket_indices.add(int(current_target_acc["index"]))
                 alt_acc = _pick_alternate_b2_bucket(failed_bucket_indices, int(m_info["size_bytes"]))
