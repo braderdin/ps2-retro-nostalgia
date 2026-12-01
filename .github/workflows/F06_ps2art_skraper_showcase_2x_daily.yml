@@ -55,6 +55,8 @@ jobs:
       PS2N_FB_PAGE_TOKEN: ${{ secrets.PS2N_FB_PAGE_TOKEN }}
       PS2N_FB_GRAPH_VERSION: ${{ secrets.PS2N_FB_GRAPH_VERSION }}
       TELEGRAM_ALL_KEY_JSON: ${{ secrets.TELEGRAM_ALL_KEY_JSON }}
+      PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
+      PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
 
     steps:
       - name: 1. Nyahsekat DNS Runner (Guna Cloudflare 1.1.1.1 & Google 8.8.8.8)
@@ -108,14 +110,39 @@ jobs:
             python3 live-engine-02-F/F06_fb_skraper_showcase_poster.py
           fi
 
-      - name: 9. Auto-Commit & Auto-Rebase Pangkalan Data Katalog & Shopee
-        if: github.event.inputs.dry_run != 'true'
+      - name: 9. Terbitkan Connected Thread Katalog PS2 ke Bluesky (B06)
+        if: always()
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            python3 live-engine-bsky/B06_bsky_skraper_showcase_poster.py --dry-run
+          else
+            echo "⏳ Menunggu 60 saat sebelum siaran Connected Thread Bluesky (B06)..."
+            sleep 60
+            python3 live-engine-bsky/B06_bsky_skraper_showcase_poster.py
+          fi
+
+      - name: 10. Auto-Commit & Auto-Rebase Pangkalan Data Katalog, Shopee & Bluesky
+        if: always() && github.event.inputs.dry_run != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/ps2_skraper_catalog.db data/ps2_shopee_products.db
+          python3 -c '
+          import glob, os, sqlite3
+          for db_file in glob.glob("data/*.db"):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+          git add data/ps2_skraper_catalog.db data/ps2_shopee_products.db data/ps2_bsky_skraper_history.db
           if ! git diff --cached --quiet; then
-            git commit -m "chore(ps2art): update skraper catalog & shopee rotation [skip ci]"
+            git commit -m "chore(ps2art+b06): update skraper catalog, shopee & bsky showcase db [skip ci]"
             git pull --rebase origin main || true
             git push origin HEAD:main
           else
