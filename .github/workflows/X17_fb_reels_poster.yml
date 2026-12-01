@@ -1,11 +1,21 @@
-name: X17 - Persona AI 3 Facebook Reels Auto-Poster (2 Reels / 2 Hari | 9AM-9PM MYT)
+name: X17 - Persona AI 3 Facebook Reels Auto-Poster (1x Daily Staggered MYT)
 
 on:
   schedule:
-    # Menyemak setiap jam pada minit ke-20 dari 01:20 UTC (9:20 AM MYT) hingga 13:20 UTC (9:20 PM MYT).
-    # X17 menggunakan Upstash Redis Sliding Quota (max 2 Reels / 48 jam) + pintu rawak harian
-    # supaya tepat 2 video Reels diterbitkan setiap 2 hari pada jam rawak berbeza.
-    - cron: "20 1-13 * * *"
+    # Isnin: 13:20 MYT (05:20 UTC)
+    - cron: "20 5 * * 1"
+    # Selasa: 14:20 MYT (06:20 UTC)
+    - cron: "20 6 * * 2"
+    # Rabu: 15:20 MYT (07:20 UTC)
+    - cron: "20 7 * * 3"
+    # Khamis: 16:20 MYT (08:20 UTC)
+    - cron: "20 8 * * 4"
+    # Jumaat: 17:20 MYT (09:20 UTC)
+    - cron: "20 9 * * 5"
+    # Sabtu: 18:20 MYT (10:20 UTC)
+    - cron: "20 10 * * 6"
+    # Ahad: 19:20 MYT (11:20 UTC)
+    - cron: "20 11 * * 0"
 
   workflow_dispatch:
     inputs:
@@ -41,6 +51,9 @@ jobs:
   publish-fb-reels-persona:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+
+    env:
+      TZ: Asia/Kuala_Lumpur
 
     steps:
       - name: 1. Nyahsekat DNS Runner (Guna Cloudflare 1.1.1.1 & Google 8.8.8.8)
@@ -119,7 +132,7 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           fi
-          if [ "${{ inputs.force_run }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.force_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --force"
           fi
           if [ -n "${{ inputs.query }}" ]; then
@@ -167,7 +180,6 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Gabungkan jurnal WAL SQLite ke fail utama & padam fail sementara (-wal/-shm)
           python3 -c '
           import glob, os, sqlite3
           for db_file in glob.glob("data/*.db"):
@@ -183,7 +195,6 @@ jobs:
                       os.remove(j)
           '
 
-          # Pantau semua fail binari SQLite (termasuk fail pecahan partNNN.db jika auto-split berlaku)
           git add -f data/*.db 2>/dev/null || true
 
           if ! git diff --cached --quiet; then
@@ -193,7 +204,6 @@ jobs:
             exit 0
           fi
 
-          # Pastikan working tree 100% bersih sebelum rebase/merge dengan remote main
           git checkout -- . 2>/dev/null || true
 
           for i in 1 2 3; do
