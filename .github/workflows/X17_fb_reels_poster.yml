@@ -1,21 +1,21 @@
 name: X17 - Persona AI 3 Facebook Reels Auto-Poster (1x Daily Staggered MYT)
 
 on:
-  schedule:
+#  schedule:
     # Isnin: 13:20 MYT (05:20 UTC)
-    - cron: "20 5 * * 1"
+#    - cron: "20 5 * * 1"
     # Selasa: 14:20 MYT (06:20 UTC)
-    - cron: "20 6 * * 2"
+#    - cron: "20 6 * * 2"
     # Rabu: 15:20 MYT (07:20 UTC)
-    - cron: "20 7 * * 3"
+#    - cron: "20 7 * * 3"
     # Khamis: 16:20 MYT (08:20 UTC)
-    - cron: "20 8 * * 4"
+#    - cron: "20 8 * * 4"
     # Jumaat: 17:20 MYT (09:20 UTC)
-    - cron: "20 9 * * 5"
+#    - cron: "20 9 * * 5"
     # Sabtu: 18:20 MYT (10:20 UTC)
-    - cron: "20 10 * * 6"
+#    - cron: "20 10 * * 6"
     # Ahad: 19:20 MYT (11:20 UTC)
-    - cron: "20 11 * * 0"
+#    - cron: "20 11 * * 0"
 
   workflow_dispatch:
     inputs:
