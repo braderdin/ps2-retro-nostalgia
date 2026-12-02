@@ -1,28 +1,28 @@
 name: X11 - Persona AI 1 FB & Bluesky Auto-Poster (2x Daily Staggered MYT)
 
 on:
-  schedule:
+#  schedule:
     # Isnin: 09:40 MYT (01:40 UTC) & 17:40 MYT (09:40 UTC)
-    - cron: "40 1 * * 1"
-    - cron: "40 9 * * 1"
+#    - cron: "40 1 * * 1"
+#    - cron: "40 9 * * 1"
     # Selasa: 10:40 MYT (02:40 UTC) & 18:40 MYT (10:40 UTC)
-    - cron: "40 2 * * 2"
-    - cron: "40 10 * * 2"
+#    - cron: "40 2 * * 2"
+#    - cron: "40 10 * * 2"
     # Rabu: 11:40 MYT (03:40 UTC) & 19:40 MYT (11:40 UTC)
-    - cron: "40 3 * * 3"
-    - cron: "40 11 * * 3"
+#    - cron: "40 3 * * 3"
+#    - cron: "40 11 * * 3"
     # Khamis: 12:40 MYT (04:40 UTC) & 20:40 MYT (12:40 UTC)
-    - cron: "40 4 * * 4"
-    - cron: "40 12 * * 4"
+#    - cron: "40 4 * * 4"
+#    - cron: "40 12 * * 4"
     # Jumaat: 13:40 MYT (05:40 UTC) & 21:40 MYT (13:40 UTC)
-    - cron: "40 5 * * 5"
-    - cron: "40 13 * * 5"
+#    - cron: "40 5 * * 5"
+#    - cron: "40 13 * * 5"
     # Sabtu: 07:40 MYT (Jumaat 23:40 UTC) & 15:40 MYT (Sabtu 07:40 UTC)
-    - cron: "40 23 * * 5"
-    - cron: "40 7 * * 6"
+#    - cron: "40 23 * * 5"
+#    - cron: "40 7 * * 6"
     # Ahad: 08:40 MYT (00:40 UTC) & 16:40 MYT (08:40 UTC)
-    - cron: "40 0 * * 0"
-    - cron: "40 8 * * 0"
+#    - cron: "40 0 * * 0"
+#    - cron: "40 8 * * 0"
 
   workflow_dispatch:
     inputs:
