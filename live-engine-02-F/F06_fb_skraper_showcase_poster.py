@@ -18,6 +18,7 @@
 
 import argparse
 import importlib.util
+import io
 import json
 import re
 import sqlite3
@@ -29,6 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 from llama_cpp import Llama
+from PIL import Image
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
@@ -78,9 +80,9 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M1_FAKTA_KETAT",
         "name": "Mod 1 :: Fakta Sinopsis Ketat",
-        "temperature": 0.35,
-        "top_p": 0.82,
-        "top_k": 30,
+        "temperature": 0.32,
+        "top_p": 0.80,
+        "top_k": 25,
         "repeat_penalty": 1.15,
         "style_prompt": (
             "Gaya penceritaan berfakta, jelas, dan tersusun dalam Bahasa Melayu Malaysia yang santai. "
@@ -92,9 +94,9 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M2_ULASAN_KOLEKTOR",
         "name": "Mod 2 :: Ulasan Kolektor Retro",
-        "temperature": 0.45,
-        "top_p": 0.85,
-        "top_k": 35,
+        "temperature": 0.38,
+        "top_p": 0.84,
+        "top_k": 30,
         "repeat_penalty": 1.16,
         "style_prompt": (
             "Gaya ulasan santai seorang pengumpul khazanah PlayStation 2 di Malaysia. "
@@ -106,12 +108,12 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M3_PLOT_SINEMATIK",
         "name": "Mod 3 :: Hook Sinematik & Plot Utama",
-        "temperature": 0.65,
-        "top_p": 0.90,
-        "top_k": 45,
+        "temperature": 0.45,
+        "top_p": 0.86,
+        "top_k": 35,
         "repeat_penalty": 1.15,
         "style_prompt": (
-            "Gaya penceritaan dramatik yang memikat perhatian sejak ayat pertama. "
+            "Gaya penceritaan kemas yang memikat perhatian sejak ayat pertama. "
             "Gambarkan konflik utama atau misi mendebarkan permainan ini mengikut fakta sinopsis asal "
             "dalam Bahasa Melayu Malaysia semula jadi, dan akhiri dengan ajakan bersembang di ruangan komen."
         ),
@@ -119,14 +121,14 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M4_NOSTALGIA_EKSPRESIF",
         "name": "Mod 4 :: Ekspresif & Mesra Ruang Tamu",
-        "temperature": 0.72,
-        "top_p": 0.92,
-        "top_k": 50,
-        "repeat_penalty": 1.18,
+        "temperature": 0.52,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.16,
         "style_prompt": (
-            "Gaya bercerita yang hidup, mesra, dan menggamit memori lepak main PS2 bersama kawan atau "
-            "adik-beradik di ruang tamu. Terangkan keunikan plot dan gameplay permainan ini berpandukan "
-            "sinopsis rasmi, kemudian tutup dengan soalan santai yang memancing reaksi pembaca."
+            "Gaya bercerita yang mesra dan menggamit memori lepak main PS2 bersama kawan atau "
+            "adik-beradik di ruang tamu era 2000-an. Terangkan keunikan plot dan gameplay permainan ini "
+            "berpandukan sinopsis rasmi, kemudian tutup dengan soalan santai untuk pembaca."
         ),
     },
 ]
@@ -652,6 +654,7 @@ INDONESIAN_REPLACEMENTS: List[Tuple[str, str]] = [
     (r"\bnggak\b", "tak"),
     (r"\bngak\b", "tak"),
     (r"\bgak\b", "tak"),
+    (r"\benggak\b", "tak"),
     (r"\bbikin\b", "buat"),
     (r"\bgampang\b", "senang"),
     (r"\bcobain\b", "cuba"),
@@ -661,12 +664,37 @@ INDONESIAN_REPLACEMENTS: List[Tuple[str, str]] = [
     (r"\bteman-teman\b", "kawan-kawan"),
     (r"\bkeren\b", "hebat"),
     (r"\bseru\b", "menarik"),
+    (r"\bkeseruan\b", "keseronokan"),
     (r"\bgame ini\b", "game ni"),
     (r"\bkepribadian\b", "perwatakan"),
     (r"\bkerusakan\b", "kerosakan"),
+    (r"\brusak\b", "rosak"),
     (r"\bmaupun\b", "mahupun"),
     (r"\bmenantang\b", "mencabar"),
     (r"\bkesian\b", "teruja"),
+    (r"\bbeda\b", "berbeza"),
+    (r"\bberbeda\b", "berbeza"),
+    (r"\bautentik\b", "asli"),
+    (r"\bnyata\b", "sebenar"),
+    (r"\bbatasnya\b", "tahap maksimum"),
+    (r"\bdilewatkan\b", "dilepaskan"),
+    (r"\bmelewatkan\b", "melepaskan"),
+    (r"\bintens\b", "sengit"),
+    (r"\blegendaris\b", "legenda"),
+    (r"\bmisterius\b", "misteri"),
+    (r"\bketahuan\b", "dapat tahu"),
+    (r"\bsebalihnya\b", "sebaliknya"),
+    (r"\btengam\b", "tengok"),
+    (r"\btengap\b", "tengok"),
+    (r"\bciter\b", "cerita"),
+    (r"\btempak\b", "tempat"),
+    (r"\bkemasukan\b", "bawa"),
+    (r"\bmembalikkan\b", "mengubah"),
+    (r"\bbawahan-bawahannya\b", "orang suruhannya"),
+    (r"\bbawahan\b", "orang suruhan"),
+    (r"\bgue\b", "min"),
+    (r"\blu\b", "korang"),
+    (r"\banda\b", "korang"),
     (r"\baku\b", "min"),
     (r"\bsaya\b", "min"),
 ]
@@ -905,12 +933,23 @@ def _clean_ai_output(raw_text: str) -> str:
         txt.strip(),
         flags=re.IGNORECASE,
     )
+    # Buang pembuka klise AI seperti "Hey geng, admin sini lagi..." atau "Sokong geng,..."
+    txt = re.sub(
+        r"^(?:hey|hai|halo|sokong)\s+geng[,!.]?\s*(?:admin\s+sini\s+lagi[^.!?]*[.!?]\s*)?",
+        "",
+        txt.strip(),
+        flags=re.IGNORECASE,
+    )
     txt = re.sub(r"https?://\S+", "", txt)
     txt = re.sub(r"#\w+", "", txt)
     txt = _scrub_indonesian_to_bm_malaysia(txt)
+    txt = re.sub(r"(\d)([a-zA-Z]{3,})", r"\1 \2", txt)
     txt = re.sub(r"[^\x00-\x7F]+", " ", txt)
     lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in txt.splitlines()]
-    return "\n\n".join(ln for ln in lines if ln).strip()
+    cleaned = "\n\n".join(ln for ln in lines if ln).strip()
+    if cleaned and cleaned[0].islower():
+        cleaned = cleaned[0].upper() + cleaned[1:]
+    return cleaned
 
 
 def _trim_at_sentence_boundary(text: str, max_chars: int, min_chars: int = 120) -> str:
@@ -943,10 +982,16 @@ def generate_post1_album_caption_stateless(
     soalan interaksi pembaca di bahagian akhir.
     """
     system_prompt = (
-        "Anda ialah admin lelaki Malaysia berumur 35 tahun bagi halaman Facebook 'PS2 Retro Nostalgia'.\n"
+        "Anda ialah admin lelaki Malaysia berumur 35 tahun bagi halaman Facebook 'PS2 Retro Nostalgia'.\n\n"
+        "CONTOH GAYA AYAT BAHASA MELAYU MALAYSIA YANG BETUL:\n"
+        "\"Siapa pernah layan game ni masa zaman PS2 dulu? Keluaran tahun 2004 ni memang antara tajuk yang cukup "
+        "mengasyikkan sebab jalan ceritanya padat dan kawalan permainannya kemas. Korang akan mengembara merentasi "
+        "pelbagai lokasi mencabar untuk menyelesaikan misi utama sambil berdepan musuh yang semakin sukar. "
+        "Min sendiri masih ingat betapa puas hatinya bila berjaya tamatkan misi akhir tanpa guna kod bantuan. "
+        "Korang dulu sempat habiskan game ni sampai tamat ke?\"\n\n"
         "PERATURAN WAJIB:\n"
-        "1. Tulis dalam Bahasa Melayu Malaysia yang santai dan semula jadi (bahasakan diri sebagai 'min' atau 'admin', sapa pembaca sebagai 'korang' atau 'geng'). DILARANG sebut 'pagi', 'petang', atau 'malam'.\n"
-        "2. DILARANG KERAS guna perkataan Indonesia seperti 'ayo', 'bisa', 'banget', 'nggak', 'cobain', 'cocok', 'yuk', 'kalian', atau 'seru'.\n"
+        "1. Tulis dalam Bahasa Melayu Malaysia yang semula jadi (bahasakan diri sebagai 'min' atau 'admin', sapa pembaca sebagai 'korang' atau 'geng'). DILARANG mulakan ayat dengan 'Hey geng, admin sini lagi' dan DILARANG sebut 'pagi', 'petang', atau 'malam'.\n"
+        "2. DILARANG KERAS guna perkataan Indonesia seperti 'ayo', 'bisa', 'banget', 'nggak', 'beda', 'autentik', 'nyata', 'dilewatkan', 'intens', 'keseruan', 'yuk', 'kalian', atau 'seru'.\n"
         "3. PANJANG SASARAN: Mesti antara 520 hingga 820 aksara (had mutlak 450–850 aksara) "
         "supaya penceritaan sempat habis dengan ayat yang lengkap.\n"
         "4. ANTI-HALUSINASI: Gunakan HANYA fakta daripada maklumat game dan sinopsis rasmi yang dibekalkan.\n"
@@ -1005,13 +1050,16 @@ def generate_post2_video_continuation_stateless(
     pengikut menonton paparan gameplay sebenar dalam video ini.
     """
     system_prompt = (
-        "Anda ialah admin halaman Facebook 'PS2 Retro Nostalgia' di Malaysia.\n"
+        "Anda ialah admin halaman Facebook 'PS2 Retro Nostalgia' di Malaysia.\n\n"
+        "CONTOH AYAT SAMBUNGAN BAHASA MELAYU MALAYSIA YANG BETUL:\n"
+        "\"Sambungan daripada gambar tadi, ini pula sedutan video gameplay sebenar di konsol PS2. "
+        "Korang boleh tengok sendiri rentak aksi dan kawalan permainannya yang cukup lancar pada zamannya.\"\n\n"
         "PERATURAN WAJIB:\n"
         "1. Tulis 1 hingga 2 perenggan pendek (240 hingga 420 aksara) sebagai AYAT SAMBUNGAN daripada hantaran "
         "gambar sebelumnya untuk memperkenalkan video gameplay sebenar permainan PS2 ini.\n"
         "2. Terangkan secara ringkas aksi atau suasana gameplay yang pengikut boleh lihat dalam video ini "
-        "berdasarkan sinopsis rasmi tanpa merekah fakta palsu.\n"
-        "3. Gunakan Bahasa Melayu Malaysia yang santai ('korang', 'geng', 'min'), DILARANG guna 'aku'/'saya', DILARANG sebut 'pagi'/'petang'/'malam', DILARANG guna perkataan Indonesia, "
+        "berdasarkan sinopsis rasmi tanpa mereka fakta palsu.\n"
+        "3. Gunakan Bahasa Melayu Malaysia yang santai ('korang', 'geng', 'min'), DILARANG guna 'aku'/'saya', DILARANG sebut 'pagi'/'petang'/'malam', DILARANG guna perkataan Indonesia ('beda', 'nyata', 'intens', 'bisa', 'banget', 'seru', 'kalian'), "
         "DILARANG letak hashtag (#), dan DILARANG letak sebarang link URL."
     )
     user_prompt = (
@@ -1119,21 +1167,67 @@ def build_post1_shopee_comment(
 # ==============================================================================
 # 5. PENERBITAN 2 POST KE FACEBOOK GRAPH API (POST #1 ALBUM + POST #2 VIDEO)
 # ==============================================================================
+def _download_and_normalize_fb_image(photo_url: str) -> bytes:
+    """Memuat turun foto dari proksi B2 & menukar ke JPEG RGB bersih supaya 100% diterima Meta API."""
+    last_exc: Optional[Exception] = None
+    raw_bytes: bytes = b""
+    for attempt in range(1, 4):
+        try:
+            dl_resp = requests.get(photo_url, timeout=45)
+            dl_resp.raise_for_status()
+            if len(dl_resp.content) < 512:
+                raise RuntimeError(f"Saiz fail imej terlalu kecil ({len(dl_resp.content)} bytes).")
+            raw_bytes = dl_resp.content
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            time.sleep(2.0 * attempt)
+
+    if last_exc is not None or not raw_bytes:
+        raise RuntimeError(f"Gagal memuat turun foto dari proksi B2 ({photo_url}): {last_exc}")
+
+    with Image.open(io.BytesIO(raw_bytes)) as im:
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            bg = Image.new("RGB", im.size, (0, 0, 0))
+            rgba = im.convert("RGBA")
+            bg.paste(rgba, mask=rgba.split()[3])
+            rgb = bg
+        else:
+            rgb = im.convert("RGB")
+
+        w, h = rgb.size
+        if w < 200 or h < 200:
+            scale = max(200 / max(1, w), 200 / max(1, h))
+            rgb = rgb.resize((max(200, int(w * scale)), max(200, int(h * scale))), Image.Resampling.LANCZOS)
+
+        buf = io.BytesIO()
+        rgb.save(buf, format="JPEG", quality=92, optimize=True)
+        return buf.getvalue()
+
+
 def _fb_upload_unpublished_photo(photo_url: str) -> str:
     endpoint = f"{fcfg.PS2N_FB_GRAPH_BASE}/{fcfg.PS2N_FB_PAGE_ID}/photos"
-    resp = requests.post(
-        endpoint,
-        data={
-            "url": photo_url,
-            "published": "false",
-            "access_token": fcfg.PS2N_FB_PAGE_TOKEN,
-        },
-        timeout=60,
-    )
-    data = resp.json()
-    if resp.status_code != 200 or "id" not in data:
-        raise RuntimeError(f"Gagal muat naik foto FB ({photo_url}): {data}")
-    return str(data["id"])
+    img_bytes = _download_and_normalize_fb_image(photo_url)
+
+    last_data: Any = {}
+    for attempt in range(1, 4):
+        resp = requests.post(
+            endpoint,
+            data={
+                "published": "false",
+                "access_token": fcfg.PS2N_FB_PAGE_TOKEN,
+            },
+            files={"source": ("ps2_artwork.jpg", img_bytes, "image/jpeg")},
+            timeout=60,
+        )
+        data = resp.json()
+        if resp.status_code == 200 and "id" in data:
+            return str(data["id"])
+        last_data = data
+        time.sleep(2.5 * attempt)
+
+    raise RuntimeError(f"Gagal muat naik foto FB ({photo_url}): {last_data}")
 
 
 def _fb_post_text_comment(fb_target_id: str, message_text: str) -> str:
