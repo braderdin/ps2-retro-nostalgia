@@ -1,0 +1,123 @@
+name: B22 - Penemuan Organik Komuniti Malaysia Bluesky (3x Seminggu 4:10 Pagi MYT)
+
+on:
+  schedule:
+    # 3 kali seminggu pada jam 04:10 pagi MYT (Isnin, Rabu, Jumaat)
+    # 04:10 MYT (UTC+8) = 20:10 UTC hari sebelumnya (Ahad=0, Selasa=2, Khamis=4)
+    - cron: "10 20 * * 0,2,4"
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Mod Simulasi Sahaja Tanpa Follow/Like (true/false)"
+        required: false
+        default: "false"
+        type: boolean
+      category:
+        description: "Kategori sasaran (auto = campuran semua segmen Malaysia)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - AFFILIATE_SHOPEE_LAZADA
+          - BERITA_MEDIA_MY
+          - POLITIK_TOKOH_MY
+          - SUKAN_MALAYSIA
+          - GAMER_RETRO_HANDHELD_MY
+          - GAYA_HIDUP_NEGERI_MY
+          - HIBURAN_MUZIK_FILEM_MY
+          - TECH_AUTOMOTIF_MY
+      follow_limit:
+        description: "Bilangan tepat akaun baharu di-follow setiap run (lalai: 25)"
+        required: false
+        default: "25"
+        type: string
+      like_limit:
+        description: "Bilangan tepat pos di-like setiap run (lalai: 25)"
+        required: false
+        default: "25"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  bsky-malaysia-organic-discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      TZ: Asia/Kuala_Lumpur
+
+    steps:
+      - name: 1. Nyahsekat DNS Runner (Cloudflare 1.1.1.1 & Google 8.8.8.8)
+        run: |
+          sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
+
+      - name: 2. Checkout Repositori
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 3. Sediakan Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 4. Pasang Pustaka Python & Enjin AI Ringan
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests rich huggingface-hub llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+
+      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (25 Follow Baharu + 25 Like)
+        env:
+          PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
+          PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
+        run: |
+          F_LIM="${{ github.event.inputs.follow_limit }}"
+          L_LIM="${{ github.event.inputs.like_limit }}"
+          CAT_IN="${{ github.event.inputs.category }}"
+          [ -z "$F_LIM" ] && F_LIM="25"
+          [ -z "$L_LIM" ] && L_LIM="25"
+          [ -z "$CAT_IN" ] && CAT_IN="auto"
+
+          EXTRA_ARGS="--engage --follow-limit $F_LIM --like-limit $L_LIM --category $CAT_IN"
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="--dry-run --category $CAT_IN"
+          fi
+          python3 live-engine-bsky/B22_bsky_malaysia_community_discovery.py $EXTRA_ARGS
+
+      - name: 6. Auto-Commit & Auto-Rebase Pangkalan Data B22 Sahaja (.db)
+        if: always() && github.event.inputs.dry_run != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 -c '
+          import glob, os, sqlite3
+          for db_file in glob.glob("data/*.db"):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+          git add data/ps2_bsky_malaysia_discovery.db
+          if ! git diff --cached --quiet; then
+            git commit -m "cron(b22): update malaysia organic follow and like discovery db [skip ci]"
+            for i in 1 2 3; do
+              git fetch origin main
+              if git rebase origin/main && git push origin main; then
+                exit 0
+              fi
+              git rebase --abort 2>/dev/null || true
+              sleep 2
+            done
+          else
+            echo "Tiada perubahan rekod baharu pada ps2_bsky_malaysia_discovery.db."
+          fi
