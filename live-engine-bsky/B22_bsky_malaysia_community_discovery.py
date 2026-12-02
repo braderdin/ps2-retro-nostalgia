@@ -82,31 +82,54 @@ ROUND2_KEYWORD_BUDGET = 15   # 6 AI (40%) + 9 Templat (60%)
 MAX_QUALIFIED_CANDIDATES = 200  # Had kolam calon layak sehingga 200 (Paparan Top 35)
 
 # ==============================================================================
-# 1. BANK 320+ KATA KUNCI KURASI MALAYSIA (11 SEGMEN: CERITA, BERITA, SUKAN & POLITIK)
+# 1. BANK 380+ KATA KUNCI MALAYSIA (50% KATA KUNCI PENDEK : 50% FRASA | 12 SEGMEN)
 # ==============================================================================
 MALAYSIA_CURATED_CATEGORIES: Dict[str, Dict[str, Any]] = {
+    "AFFILIATE_SHOPEE_PARCEL_MY": {
+        "label": "Affiliate Shopee, Lazada & TikTok Shop MY",
+        "ai_topic": "affiliate Shopee Malaysia, Lazada, TikTok Shop, link shope.ee, beg kuning, racun shopee, baucar dan ulasan parcel",
+        "keywords": [
+            "shopee", "shope.ee", "lazada", "tiktok shop", "beg kuning",
+            "racun shopee", "link bio", "voucher", "parcel", "pos laju",
+            "j&t", "spx", "cod", "affiliate", "checkout",
+            "shopee malaysia", "affiliate shopee", "lazada malaysia", "tiktok shop malaysia",
+            "beli kat shopee", "parcel sampai", "abang j&t", "barang murah",
+            "berbaloi beli", "review barang", "sale shopee", "free shipping malaysia",
+            "barang dah sampai", "kurier hantar", "kedai shopee", "harga rahmah",
+        ],
+    },
+    "PENIAGA_KECIL_BISNES_MY": {
+        "label": "Peniaga Kecil, Preloved, Bundle & Dropship MY",
+        "ai_topic": "peniaga kecil Malaysia, bisnes online, jual preloved, bundle Malaysia, dropship, stokis, ready stock dan jualan murah",
+        "keywords": [
+            "preloved", "bundle", "dropship", "stokis", "ready stock",
+            "niaga", "bisnes", "order", "pm tepi", "dm tepi",
+            "bazar", "kuih raya", "kek batik", "sambal", "telekung",
+            "peniaga kecil", "bisnes kecil", "jualan murah", "preloved malaysia",
+            "bundle malaysia", "open order", "trusted seller", "support bisnes",
+            "rezeki berniaga", "pos seluruh malaysia", "cod area", "agent sah",
+            "barang rare", "kasut bundle", "baju preloved", "makanan viral",
+        ],
+    },
     "BERITA_SEMASA_MY": {
         "label": "Berita, Media & Isu Semasa Malaysia",
-        "ai_topic": "berita semasa Malaysia, Malaysiakini, Astro Awani, Bernama, Sinar Harian, Berita Harian, Buletin TV3, Amanz dan agensi kerajaan Malaysia",
+        "ai_topic": "berita semasa Malaysia, Malaysiakini, Astro Awani, Bernama, Sinar Harian, Berita Harian, Buletin TV3 dan Amanz",
         "keywords": [
             "malaysiakini", "astro awani", "bernama", "sinar harian",
-            "berita harian", "harian metro", "kosmo online", "buletin tv3",
-            "rtm berita", "utusan malaysia", "berita malaysia", "isu semasa",
-            "kemalangan jalan raya", "mahkamah tinggi", "polis diraja malaysia", "sprm malaysia",
-            "bank negara", "kwsp malaysia", "lhdn malaysia", "tabung haji",
-            "jpj malaysia", "kkm malaysia", "kpm malaysia", "tm unifi",
-            "amanz", "soyacincau", "paultan", "terkini malaysia",
+            "amanz", "soyacincau", "paultan", "kwsp", "lhdn", "jpj",
+            "kkm", "sprm", "unifi", "rtm", "utusan",
+            "berita harian", "harian metro", "buletin tv3", "berita malaysia",
+            "isu semasa", "bank negara", "tabung haji", "terkini malaysia",
         ],
     },
     "POLITIK_DASAR_MY": {
         "label": "Politik, Parlimen & Dasar Negara Malaysia",
-        "ai_topic": "politik Malaysia, Parlimen Malaysia, Dewan Rakyat, Kerajaan Madani, pemimpin Malaysia, ekonomi dan belanjawan Malaysia",
+        "ai_topic": "politik Malaysia, Parlimen Malaysia, Dewan Rakyat, Kerajaan Madani, pemimpin Malaysia, ekonomi dan ringgit",
         "keywords": [
-            "anwar ibrahim", "pmx", "rafizi ramli", "khairy jamaluddin",
-            "syed saddiq", "anthony loke", "hannah yeoh", "gobind singh",
-            "fahmi fadzil", "nik nazmi", "nurul izzah", "zahid hamidi",
-            "muhyiddin yassin", "hadi awang", "sanusi md nor", "abang johari",
-            "parlimen malaysia", "dewan rakyat", "kerajaan madani", "pembangkang malaysia",
+            "pmx", "anwar", "rafizi", "khairy", "syed saddiq",
+            "anthony loke", "hannah yeoh", "fahmi fadzil", "parlimen", "madani",
+            "ringgit", "subsidi", "belanjawan", "ekonomi", "kabinet",
+            "anwar ibrahim", "parlimen malaysia", "dewan rakyat", "kerajaan madani",
             "pilihan raya", "belanjawan malaysia", "ekonomi malaysia", "ringgit malaysia",
             "subsidi bersasar", "gaji minimum", "ahli parlimen", "kabinet malaysia",
         ],
@@ -115,116 +138,95 @@ MALAYSIA_CURATED_CATEGORIES: Dict[str, Dict[str, Any]] = {
         "label": "Sukan, Bola Sepak & Badminton Malaysia",
         "ai_topic": "sukan Malaysia termasuk Harimau Malaya, Liga Super Malaysia, JDT, Selangor FC, badminton negara dan Litar Sepang",
         "keywords": [
-            "harimau malaya", "jdt", "selangor fc", "terengganu fc",
-            "sabah fc", "kedah darul aman", "perak fc", "sri pahang",
-            "kuching city fc", "liga super malaysia", "piala malaysia", "fam malaysia",
-            "arif aiman", "faisal halim", "lee zii jia", "aaron chia",
-            "soh wooi yik", "pearly tan", "chen tang jie", "badminton malaysia",
-            "stadium bukit jalil", "stadium sultan ibrahim", "litar sepang", "motogp malaysia",
+            "jdt", "harimau malaya", "selangor fc", "terengganu fc", "sabah fc",
+            "badminton", "lee zii jia", "aaron chia", "sepang", "motogp",
+            "liga super", "piala malaysia", "bukit jalil", "arif aiman", "faisal halim",
+            "liga super malaysia", "fam malaysia", "soh wooi yik", "pearly tan",
+            "badminton malaysia", "stadium bukit jalil", "stadium sultan ibrahim", "litar sepang",
             "azizulhasni awang", "skuad kebangsaan", "sukan malaysia", "gol cantik",
         ],
     },
     "CERITA_KISAH_VIRAL_MY": {
         "label": "Cerita Rakyat, Luahan & Kisah Viral Malaysia",
-        "ai_topic": "cerita rakyat Malaysia, kisah benar, luahan hati, pengalaman kerja, cerita seram, kisah kelakar dan isu viral warganet Malaysia",
+        "ai_topic": "cerita rakyat Malaysia, kisah benar, luahan hati, pengalaman kerja, cerita seram dan kisah kelakar warganet Malaysia",
         "keywords": [
+            "cerita", "kisah", "luahan", "seram", "lawak",
+            "viral", "netizen", "warganet", "uitm", "ukm",
+            "upm", "utm", "kahwin", "kenduri", "gaji",
             "cerita malaysia", "kisah benar", "pengalaman kerja", "luahan hati",
-            "cerita seram", "kisah seram", "cerita kelakar", "lawak malaysia",
-            "viral malaysia", "netizen malaysia", "warganet malaysia", "kisah hidup",
+            "cerita seram", "lawak malaysia", "viral malaysia", "warganet malaysia",
             "tip kewangan", "simpanan emas", "rumah pertama", "beli rumah",
-            "sewa rumah", "kenduri kahwin", "cuti sekolah", "student uitm",
-            "universiti malaya", "ukm bangi", "upm serdang", "utm skudai",
-            "cerita dulu", "kisah sedih", "nasihat hidup", "pengalaman sendiri",
         ],
     },
     "BAHASA_PASAR_HARIAN_MY": {
         "label": "Bahasa Pasar & Ekspresi Harian Malaysia",
-        "ai_topic": "bahasa pasar harian rakyat Malaysia seperti gaji masuk, tengah bulan, kena sidai, balik kerja, jalan jem dan hujan lebat",
+        "ai_topic": "bahasa pasar harian rakyat Malaysia seperti gaji masuk, kena sidai, balik kerja, jalan jem, hujan lebat dan sembang santai",
         "keywords": [
+            "korang", "geng", "sidai", "jem", "lepak",
+            "padu", "syok", "ngantuk", "penat", "hujan",
+            "rezeki", "alhamdulillah", "sembang", "kopi", "sarapan",
             "gaji masuk", "tengah bulan", "hujung bulan", "kena sidai",
             "balik kerja", "lepas kerja", "jalan jem", "hujan lebat",
-            "panas terik", "tak larat", "ngantuk gila", "penat kerja",
-            "alhamdulillah rezeki", "esok kerja", "malas kerja", "cuti hujung minggu",
-            "tengah hari", "pagi tadi", "malam ni", "korang buat apa",
-            "macam mana ni", "tak boleh blah", "memang padu", "syok sendiri",
-            "sembang santai", "lepak malam", "kopi dulu", "sarapan pagi",
+            "panas terik", "tak larat", "ngantuk gila", "alhamdulillah rezeki",
         ],
     },
     "MAKANAN_LEPAK_MY": {
         "label": "Makanan, Minuman & Budaya Lepak Malaysia",
-        "ai_topic": "makanan dan minuman kegemaran rakyat Malaysia seperti nasi lemak, teh tarik, roti canai, kedai mamak, nasi kandar dan pasar malam",
+        "ai_topic": "makanan dan minuman kegemaran rakyat Malaysia seperti nasi lemak, teh tarik, roti canai, kedai mamak dan pasar malam",
         "keywords": [
-            "nasi lemak", "teh tarik", "roti canai", "kedai mamak",
-            "nasi kandar", "kuey teow", "ayam gepuk", "kopi ais",
-            "bazar ramadan", "pasar malam", "makan tengah hari", "lapar gila",
-            "nasi goreng kampung", "mee goreng mamak", "teh o ais", "milo ais",
-            "char kuey teow", "satay ayam", "rendang daging", "lemang ketupat",
-            "laksa penang", "nasi kerabu", "ayam gunting", "pisang goreng",
-            "kedai makan", "port makan", "sedap gila", "mengidam makan",
-        ],
-    },
-    "AFFILIATE_SHOPEE_PARCEL_MY": {
-        "label": "Belanja Online, Affiliate & Parcel Malaysia",
-        "ai_topic": "budaya beli-belah online rakyat Malaysia di Shopee, TikTok Shop, beg kuning, parcel sampai, abang J&T dan pos laju",
-        "keywords": [
-            "shopee malaysia", "affiliate shopee", "racun shopee", "lazada malaysia",
-            "tiktok shop malaysia", "beli kat shopee", "beg kuning", "parcel sampai",
-            "abang j&t", "pos laju", "barang murah", "berbaloi beli",
-            "cod barang", "duit raya", "jual murah", "voucher shopee",
-            "review barang", "sale shopee", "checkout shopee", "free shipping malaysia",
-            "barang dah sampai", "kurier hantar", "bungkusan parcel", "murah gila",
-            "kedai shopee", "promosi malaysia", "harga rahmah", "beli online",
+            "nasi lemak", "teh tarik", "roti canai", "mamak", "nasi kandar",
+            "kuey teow", "ayam gepuk", "kopi ais", "satay", "rendang",
+            "laksa", "nasi kerabu", "milo ais", "pisang goreng", "pasar malam",
+            "kedai mamak", "bazar ramadan", "makan tengah hari", "lapar gila",
+            "nasi goreng kampung", "mee goreng mamak", "teh o ais", "char kuey teow",
+            "lemang ketupat", "laksa penang", "ayam gunting", "port makan",
         ],
     },
     "NEGERI_BANDAR_TRANSIT_MY": {
         "label": "Negeri, Bandar & Pengangkutan Tempatan",
-        "ai_topic": "bandar dan negeri di Malaysia seperti Kuala Lumpur, Shah Alam, Johor Bahru, Pulau Pinang, Kota Kinabalu, Kuching serta naik MRT LRT",
+        "ai_topic": "bandar dan negeri di Malaysia seperti Kuala Lumpur, Shah Alam, Johor Bahru, Penang, Sabah, Sarawak serta MRT LRT",
         "keywords": [
-            "kuala lumpur", "shah alam", "petaling jaya", "johor bahru",
-            "pulau pinang", "kota kinabalu", "kuching sarawak", "ipoh perak",
-            "kuantan pahang", "melaka bandaraya", "seremban", "naik mrt",
-            "naik lrt", "tol plus", "warga malaysia", "geng malaysia",
-            "orang sabah", "orang sarawak", "anak jati", "balik kampung",
-            "lebuhraya plus", "putrajaya", "cyberjaya", "subang jaya",
-            "sungai petani", "alor setar", "kota bharu", "kuala terengganu",
+            "malaysia", "kuala lumpur", "selangor", "johor", "penang",
+            "sarawak", "sabah", "perak", "kelantan", "terengganu",
+            "pahang", "melaka", "putrajaya", "cyberjaya", "mrt", "lrt",
+            "shah alam", "petaling jaya", "johor bahru", "pulau pinang",
+            "kota kinabalu", "kuching sarawak", "ipoh perak", "kuantan pahang",
+            "naik mrt", "naik lrt", "tol plus", "balik kampung",
         ],
     },
     "HIBURAN_NOSTALGIA_MY": {
         "label": "Hiburan, Drama, Muzik & Nostalgia Tempatan",
-        "ai_topic": "drama Melayu, lagu Melayu, filem tempatan, muzik rock kapak, zaman sekolah dan kenangan zaman 90an 2000an di Malaysia",
+        "ai_topic": "drama Melayu, lagu Melayu, filem tempatan, muzik rock kapak, zaman sekolah dan kenangan zaman 90an 2000an",
         "keywords": [
-            "drama melayu", "lagu melayu", "filem melayu", "rock kapak",
-            "zaman sekolah", "budak 90an", "layan movie", "konsert kl",
-            "artis malaysia", "band tempatan", "indie malaysia", "ost drama",
-            "pawagam malaysia", "hiburan malaysia", "lagu 2000an", "kartun dulu",
-            "cerita hantu", "wayang malaysia", "muzik tempatan", "lagu raya",
-            "kenangan lama", "nostalgia dulu", "tengok wayang", "drama pukul 7",
-            "lagu jiwang", "penyanyi malaysia", "pelakon malaysia", "panggung wayang",
+            "drama melayu", "lagu melayu", "filem melayu", "rock kapak", "wayang",
+            "konsert", "indie", "nostalgia", "budak 90an", "zaman sekolah",
+            "lagu raya", "lagu jiwang", "ost", "pawagam", "kartun",
+            "layan movie", "konsert kl", "artis malaysia", "band tempatan",
+            "indie malaysia", "pawagam malaysia", "hiburan malaysia", "lagu 2000an",
+            "cerita hantu", "muzik tempatan", "kenangan lama", "drama pukul 7",
         ],
     },
     "GAMER_RETRO_HANDHELD_MY": {
         "label": "Gamer, Konsol Retro & Handheld Malaysia",
-        "ai_topic": "komuniti gamer Malaysia, peminat PS2, konsol retro dan retro handheld seperti Anbernic RG35XX, Miyoo Mini dan Retroid Pocket di Malaysia",
+        "ai_topic": "komuniti gamer Malaysia, peminat PS2, konsol retro dan retro handheld seperti Anbernic RG35XX, Miyoo Mini dan Retroid",
         "keywords": [
+            "ps2", "ps1", "psp", "anbernic", "miyoo mini",
+            "rg35xx", "retroid", "steam deck", "nintendo", "retro",
+            "emulator", "handheld", "gamer", "playstation", "opl",
             "gamer malaysia", "ps2 malaysia", "playstation malaysia", "konsol retro",
             "game retro", "zaman ps2", "main game", "layan game",
-            "kedai game", "psp malaysia", "pc gaming malaysia", "game zaman dulu",
-            "emulator ps2", "anbernic malaysia", "miyoo mini malaysia", "rg35xx malaysia",
-            "retroid pocket malaysia", "handheld gaming malaysia", "komuniti game", "kaki game",
-            "cd ps2", "memory card ps2", "ps1 malaysia", "ps3 malaysia",
-            "nintendo malaysia", "steam deck malaysia", "geng gamer", "beli game",
+            "psp malaysia", "anbernic malaysia", "miyoo mini malaysia", "rg35xx malaysia",
         ],
     },
     "ISU_TEKNOLOGI_AUTOMOTIF_MY": {
         "label": "Cuaca, Teknologi, Gajet & Kereta Tempatan",
-        "ai_topic": "cuaca Malaysia, banjir kilat, teknologi dan kereta tempatan Myvi Proton Saga Perodua Bezza serta motor kapcai di Malaysia",
+        "ai_topic": "cuaca Malaysia, banjir kilat, teknologi dan kereta tempatan Myvi Proton Saga Perodua Bezza serta motor kapcai",
         "keywords": [
+            "myvi", "proton", "perodua", "bezza", "axia",
+            "kapcai", "banjir", "puspakom", "roadtax", "gajet",
+            "kereta myvi", "proton saga", "perodua bezza", "motor kapcai",
             "kos sara hidup", "harga barang", "subsidi minyak", "banjir kilat",
-            "cuti umum", "kereta myvi", "proton saga", "perodua bezza",
-            "motor kapcai", "telefon baru", "internet laju", "pelan data",
-            "gajet malaysia", "proton x50", "perodua axia", "cuaca panas",
-            "amaran hujan", "kereta malaysia", "motor malaysia", "lebuhraya karak",
-            "jambatan pulau pinang", "puspakom", "roadtax kereta", "lesen memandu",
+            "gajet malaysia", "proton x50", "perodua axia", "amaran hujan",
         ],
     },
 }
@@ -318,7 +320,8 @@ _RE_ID_REGION_POLITICS = re.compile(
     r"palembang|bali|kalimantan|sulawesi|papua|sumatera|jawa barat|jawa tengah|jawa timur|"
     r"kabupaten|provinsi|pemprov|pemkot|pilkada|bupati|gubernur|dpr ri|kpu ri|"
     r"nasdem|gerindra|pdip|golkar|pkb|pks|pan|demokrat|jokowi|prabowo|anies|ganjar|"
-    r"bmkg|bps|citarum|rupiah|wib|wita|wit|netasgard"
+    r"bmkg|bps|citarum|rupiah|wib|wita|wit|netasgard|warteg|menfess|kuy|braw|ngaps|nitip|"
+    r"gue|gw|banget|nggak|bgt|rp\s?\d"
     r")\b)",
     re.IGNORECASE,
 )
@@ -343,6 +346,16 @@ _RE_MY_LOC_CULTURE = re.compile(
 )
 _RE_RETRO_GAMING = re.compile(
     r"\b(?:" + "|".join(re.escape(w) for w in RETRO_GAMING_SIGNALS) + r")\b",
+    re.IGNORECASE,
+)
+
+_RE_AFFILIATE_SELLER = re.compile(
+    r"(?:shope\.ee|s\.shopee|vt\.tiktok|\b(?:"
+    r"shopee|lazada|tiktok\s*shop|beg\s*kuning|racun\s*shopee|affiliate|"
+    r"link\s*(?:kat|di)?\s*bio|ready\s*stock|preloved|bundle|dropship|stokis|"
+    r"agent\s*sah|cod|pos\s*laju|j&t|ninjavan|spx|bisnes\s*kecil|peniaga\s*kecil|"
+    r"jualan\s*murah|harga\s*rahmah|open\s*order|trusted\s*seller|pm\s*tepi|dm\s*tepi"
+    r")\b)",
     re.IGNORECASE,
 )
 
@@ -533,6 +546,7 @@ class MalaysiaDiscoveryStore:
         count: int = 9,
         exclude_keywords: Optional[Set[str]] = None,
     ) -> List[Tuple[str, str]]:
+        """Memilih kata kunci kurasi dengan nisbah 50% pendek (1-2 perkataan) : 50% frasa."""
         excl = exclude_keywords or set()
         conn = sqlite3.connect(str(self.db_path))
         try:
@@ -544,7 +558,7 @@ class MalaysiaDiscoveryStore:
                     ORDER BY times_used ASC, last_used_epoch ASC, RANDOM()
                     LIMIT ?
                     """,
-                    (category_filter, count * 3),
+                    (category_filter, count * 5),
                 ).fetchall()
             else:
                 rows = conn.execute(
@@ -554,7 +568,7 @@ class MalaysiaDiscoveryStore:
                     ORDER BY times_used ASC, last_used_epoch ASC, RANDOM()
                     LIMIT ?
                     """,
-                    (count * 4,),
+                    (count * 6,),
                 ).fetchall()
         finally:
             conn.close()
@@ -562,23 +576,46 @@ class MalaysiaDiscoveryStore:
         pool = [(str(r[0]), str(r[1])) for r in rows if str(r[0]) not in excl]
         random.shuffle(pool)
 
-        selected: List[Tuple[str, str]] = []
-        seen_cats: Set[str] = set()
-        for kw, cat in pool:
-            if len(selected) >= count:
-                break
-            if category_filter == "auto" and cat in seen_cats and len(seen_cats) < len(MALAYSIA_CURATED_CATEGORIES):
-                continue
-            selected.append((kw, cat))
-            seen_cats.add(cat)
+        short_pool = [x for x in pool if len(x[0].split()) == 1 or len(x[0]) <= 12]
+        phrase_pool = [x for x in pool if x not in short_pool]
 
+        target_short = count // 2
+        target_phrase = count - target_short
+
+        def _pick_from(subpool: List[Tuple[str, str]], need: int) -> List[Tuple[str, str]]:
+            chosen: List[Tuple[str, str]] = []
+            seen_cats: Set[str] = set()
+            if category_filter == "auto":
+                for kw, cat in subpool:
+                    if len(chosen) >= min(2, need):
+                        break
+                    if cat in ("AFFILIATE_SHOPEE_PARCEL_MY", "PENIAGA_KECIL_BISNES_MY") and (kw, cat) not in chosen:
+                        chosen.append((kw, cat))
+                        seen_cats.add(cat)
+            for kw, cat in subpool:
+                if len(chosen) >= need:
+                    break
+                if (kw, cat) in chosen:
+                    continue
+                if category_filter == "auto" and cat in seen_cats and len(seen_cats) < len(MALAYSIA_CURATED_CATEGORIES):
+                    continue
+                chosen.append((kw, cat))
+                seen_cats.add(cat)
+            for kw, cat in subpool:
+                if len(chosen) >= need:
+                    break
+                if (kw, cat) not in chosen:
+                    chosen.append((kw, cat))
+            return chosen
+
+        selected = _pick_from(short_pool, target_short) + _pick_from(phrase_pool, target_phrase)
         if len(selected) < count:
-            for kw, cat in pool:
+            for item in pool:
                 if len(selected) >= count:
                     break
-                if (kw, cat) not in selected:
-                    selected.append((kw, cat))
-
+                if item not in selected:
+                    selected.append(item)
+        random.shuffle(selected)
         return selected[:count]
 
     def record_keyword_usage(self, keyword: str, category: str, source: str, hits_found: int, now_epoch: int) -> None:
@@ -640,6 +677,23 @@ class MalaysiaDiscoveryStore:
         try:
             rows = conn.execute("SELECT did, follow_status FROM discovered_accounts").fetchall()
             return {str(r[0]): str(r[1]) for r in rows if r and r[0]}
+        finally:
+            conn.close()
+
+    def get_malaysian_seed_dids(self, limit: int = 10) -> List[str]:
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            rows = conn.execute(
+                """
+                SELECT did FROM discovered_accounts
+                WHERE follow_status = 'FOLLOWED'
+                  AND category != 'SYNCED_EXISTING_FOLLOW'
+                ORDER BY RANDOM()
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [str(r[0]) for r in rows if r and r[0]]
         finally:
             conn.close()
 
@@ -783,20 +837,19 @@ def _resolve_gguf_model() -> Tuple[Optional[Path], str, str]:
 
 
 def _is_valid_ai_malaysian_keyword(kw: str, cat: str) -> bool:
-    """Memastikan kata kunci AI adalah frasa Bahasa Melayu Malaysia atau istilah retro Malaysia yang sah."""
-    if not kw or len(kw) < 4 or len(kw) > 36:
+    """Memastikan kata kunci AI sama ada istilah pendek Malaysia/Affiliate/Retro atau frasa Melayu sah."""
+    if not kw or len(kw) < 3 or len(kw) > 34:
         return False
     if has_foreign_script_or_language(kw):
         return False
     words = kw.split()
-    if len(words) < 2 or len(words) > 4:
+    if len(words) < 1 or len(words) > 3:
         return False
-    # Wajib ada sekurang-kurangnya 1 kosa kata Melayu ATAU isyarat identiti Malaysia
     has_malay = bool(_RE_MALAY_CORE.search(kw))
     has_my = bool(_RE_MY_LOC_CULTURE.search(kw))
-    if not (has_malay or has_my):
-        return False
-    return True
+    has_aff = bool(_RE_AFFILIATE_SELLER.search(kw))
+    has_retro = bool(_RE_RETRO_GAMING.search(kw))
+    return bool(has_malay or has_my or has_aff or has_retro)
 
 
 def generate_ai_malaysian_keywords(
@@ -828,15 +881,16 @@ def generate_ai_malaysian_keywords(
         "6. Sukan Tempatan: harimau malaya, liga super, beregu lelaki, stadium bukit jalil, jdt menang\n"
         "7. Isu Rakyat & Cuaca: kos sara hidup, harga barang, subsidi minyak, banjir kilat, balik kampung\n"
         "8. Kereta & Gajet: kereta myvi, proton saga, perodua bezza, motor kapcai, internet laju\n\n"
-        "CONTOH OUTPUT YANG TEPAT (FEW-SHOT):\n"
-        '[{"category": "BAHASA_PASAR_HARIAN_MY", "keyword": "gaji lambat masuk"}, '
+        "CONTOH OUTPUT YANG TEPAT (50% PENDEK 1-2 PERKATAAN + 50% FRASA 2-3 PERKATAAN):\n"
+        '[{"category": "AFFILIATE_SHOPEE_PARCEL_MY", "keyword": "racun shopee"}, '
+        '{"category": "PENIAGA_KECIL_BISNES_MY", "keyword": "preloved"}, '
         '{"category": "MAKANAN_LEPAK_MY", "keyword": "nasi lemak paru"}, '
-        '{"category": "GAMER_RETRO_HANDHELD_MY", "keyword": "layan game ps2"}]\n\n'
+        '{"category": "GAMER_RETRO_HANDHELD_MY", "keyword": "ps2"}]\n\n'
         "PERATURAN WAJIB:\n"
         "1. Jawab HANYA dalam format JSON senarai objek seperti contoh di atas.\n"
-        "2. Setiap keyword MESTI 2 hingga 3 patah perkataan Bahasa Melayu Malaysia atau istilah tempatan Malaysia.\n"
-        "3. DILARANG KERAS menjana perkataan Inggeris tunggal atau umum seperti 'gaming', 'shopee', 'promo', 'sabah'.\n"
-        "4. Jangan guna sebarang frasa yang ada dalam senarai ELAKKAN."
+        "2. Separuh (50%) mestilah kata kunci pendek 1-2 patah perkataan tajam (cth: 'preloved', 'bundle', 'beg kuning', 'myvi', 'mamak') dan separuh lagi frasa 2-3 patah perkataan.\n"
+        "3. Utamakan istilah Malaysia, affiliate Shopee/Lazada/TikTok, peniaga kecil, cerita harian dan retro gaming.\n"
+        "4. Jangan guna sebarang kata kunci yang ada dalam senarai ELAKKAN."
     )
 
     try:
@@ -1002,7 +1056,7 @@ class BlueskyMalaysiaEngine:
             hits_this_kw = 0
             is_retro_cat = (cat == "GAMER_RETRO_HANDHELD_MY")
 
-            for lang_param, sort_mode in ((None, "latest"), ("ms", "latest"), (None, "top")):
+            for lang_param, sort_mode in ((None, "latest"), ("ms", "latest")):
                 params: Dict[str, Any] = {"q": kw, "limit": 40, "sort": sort_mode}
                 if lang_param:
                     params["lang"] = lang_param
@@ -1242,7 +1296,7 @@ class BlueskyMalaysiaEngine:
                 txt = re.sub(r"\s+", " ", str(rec.get("text") or "")).strip()
                 if not txt:
                     continue
-                if has_foreign_script_or_language(txt):
+                if has_foreign_script_or_language(txt) or is_non_malaysian_regional_account(txt):
                     return False, "FOREIGN_LANG", latest_created_at, "", "", True
 
                 combined_texts.append(txt)
@@ -1360,6 +1414,8 @@ class BlueskyMalaysiaEngine:
 
                 if handle.lower().endswith(".my"):
                     score += 35
+                if cat in ("AFFILIATE_SHOPEE_PARCEL_MY", "PENIAGA_KECIL_BISNES_MY") or _RE_AFFILIATE_SELLER.search(blob):
+                    score += 38
 
                 last_iso = str(c_info.get("latest_post_iso") or "")
                 if last_iso:
@@ -1518,7 +1574,6 @@ def main() -> None:
     parser.add_argument("--engage", action="store_true", help="Aktifkan kedua-dua --follow dan --like sekali gus.")
     parser.add_argument("--follow-limit", type=int, default=25, help="Had tepat akaun baharu di-follow per run (lalai: 25).")
     parser.add_argument("--like-limit", type=int, default=25, help="Had tepat pos di-like per run (lalai: 25).")
-    parser.add_argument("--repost-limit", type=int, default=1, help="Had repost organik pos tempatan menarik (lalai: 1).")
     parser.add_argument("--delay", type=float, default=3.2, help="Jeda purata (saat) antara tindakan organik.")
     parser.add_argument(
         "--category",
@@ -1538,14 +1593,12 @@ def main() -> None:
 
     target_follows = max(1, min(40, args.follow_limit)) if do_follow else 0
     target_likes = max(1, min(40, args.like_limit)) if do_like else 0
-    target_reposts = max(0, min(2, args.repost_limit)) if do_like else 0
 
     now_myt = datetime.now(tz=MYT)
     now_epoch = int(now_myt.timestamp())
     store = MalaysiaDiscoveryStore(DISCOVERY_DB_PATH)
     recent_kws = store.get_recent_keywords(limit=80)
     liked_uris = store.get_liked_uris()
-    reposted_uris = store.get_reposted_uris()
 
     console.print(
         Panel.fit(
@@ -1694,13 +1747,17 @@ def main() -> None:
 
     # 1. Pelaksanaan Like Organik (100% Bahasa Melayu / Retro MY, Maksimum 1 Like per Penulis)
     liked_done = 0
-    reposted_done = 0
     liked_authors_this_run: Set[str] = set()
 
     if do_like and interesting_posts:
         fresh_posts = [p for p in interesting_posts if p["uri"] not in liked_uris]
         random.shuffle(fresh_posts)
-        fresh_posts.sort(key=lambda x: 1 if x.get("is_ms") else 0, reverse=True)
+        fresh_posts.sort(
+            key=lambda x: (
+                2 if (x.get("category") in ("AFFILIATE_SHOPEE_PARCEL_MY", "PENIAGA_KECIL_BISNES_MY") or _RE_AFFILIATE_SELLER.search(x.get("text", ""))) else 0
+            ) + (1 if x.get("is_ms") else 0),
+            reverse=True,
+        )
 
         like_targets: List[Dict[str, Any]] = []
         for p in fresh_posts:
@@ -1746,40 +1803,6 @@ def main() -> None:
             if idx < len(like_targets):
                 time.sleep(max(2.0, args.delay + random.uniform(-0.5, 1.5)))
 
-        # 1 Repost organik pada pos Bahasa Melayu paling menarik
-        if target_reposts > 0:
-            repost_pool = [
-                p for p in fresh_posts
-                if p["uri"] not in reposted_uris
-                and not p.get("already_reposted_live")
-                and p.get("engagement", 0) >= 1
-                and is_genuine_malay_post(
-                    p.get("text", ""),
-                    allow_my_retro_english=(p.get("category") == "GAMER_RETRO_HANDHELD_MY"),
-                )
-            ]
-            if repost_pool:
-                repost_pool.sort(key=lambda x: x.get("engagement", 0), reverse=True)
-                chosen_rp = repost_pool[0]
-                try:
-                    time.sleep(2.2)
-                    engine.repost_post(chosen_rp["uri"], chosen_rp["cid"])
-                    reposted_uris.add(chosen_rp["uri"])
-                    reposted_done += 1
-                    store.save_reposted_post(
-                        post_uri=chosen_rp["uri"],
-                        post_cid=chosen_rp["cid"],
-                        author_handle=chosen_rp["author_handle"],
-                        category=chosen_rp["category"],
-                        snippet=chosen_rp["text"],
-                        reposted_at_iso=datetime.now(tz=MYT).isoformat(),
-                    )
-                    console.print(
-                        f"  [blue]🔁 Repost organik pos Melayu @{chosen_rp['author_handle']}:[/blue] "
-                        f"[dim]{chosen_rp['text'][:72]}...[/dim]"
-                    )
-                except Exception:
-                    pass
 
     # 2. Pelaksanaan Follow Organik (Semak 5 pos terkini dahulu sebelum Follow)
     followed_done = 0
@@ -1866,6 +1889,64 @@ def main() -> None:
 
             time.sleep(max(2.2, args.delay + random.uniform(-0.5, 1.8)))
 
+        emergency_round = 0
+        while followed_done < target_follows and emergency_round < 2:
+            emergency_round += 1
+            still_need = target_follows - followed_done
+            console.print(
+                f"\n[cyan]🔄 Auto Follow Top-Up #{emergency_round}: Mencari baki {still_need} akaun aktif Malaysia "
+                f"menggunakan kata kunci pendek terkini...[/cyan]"
+            )
+            em_kws = store.pick_fresh_curated_keywords(
+                category_filter=args.category,
+                count=12,
+                exclude_keywords=used_kw_set,
+            )
+            if not em_kws:
+                break
+            em_plan = [(kw, cat, f"EMERGENCY_R{emergency_round}") for kw, cat in em_kws]
+            for kw, _, _ in em_plan:
+                used_kw_set.add(kw)
+
+            em_cands, _ = engine.search_malaysian_posts_and_actors(
+                keyword_plan=em_plan,
+                store=store,
+                now_epoch=now_epoch,
+            )
+            known_dids = store.get_known_dids()
+            em_evaluated = engine.evaluate_and_filter_accounts(candidate_map=em_cands, known_dids=known_dids)
+            for cand in em_evaluated:
+                if followed_done >= target_follows:
+                    break
+                if cand["did"] in already_followed_set:
+                    continue
+                is_alive, reason, last_iso, top_uri, top_cid, top_already_liked = engine.verify_account_recent_activity(
+                    did=cand["did"],
+                    allow_my_retro_english=bool(cand.get("allow_my_retro_english")),
+                    profile_blob=str(cand.get("profile_blob") or ""),
+                )
+                if not is_alive:
+                    cand["follow_status"] = "SKIPPED_NON_MY" if reason in ("FOREIGN_LANG", "NON_MY_PAGE") else "SKIPPED_INACTIVE"
+                    cand["last_post_iso"] = last_iso
+                    store.save_account(cand)
+                    continue
+                try:
+                    engine.follow_user(cand["did"])
+                    already_followed_set.add(cand["did"])
+                    followed_done += 1
+                    cand["follow_status"] = "FOLLOWED"
+                    cand["followed_at_iso"] = datetime.now(tz=MYT).isoformat()
+                    cand["last_post_iso"] = last_iso
+                    store.save_account(cand)
+                    console.print(
+                        f"  [green]✅ [{followed_done}/{target_follows}] Follow baharu @{cand['handle']}[/green] "
+                        f"[dim]({cand['category']} | Pos: {cand['posts']} | Skor: {cand['score']})[/dim]"
+                    )
+                except Exception as exc:
+                    if "429" in str(exc) or "RateLimit" in str(exc):
+                        break
+                time.sleep(max(2.2, args.delay + random.uniform(-0.5, 1.5)))
+
     report = {
         "run_at_iso": now_myt.isoformat(),
         "run_env": run_env,
@@ -1874,7 +1955,6 @@ def main() -> None:
         "candidates_found": len(candidates),
         "followed_new_count": followed_done,
         "liked_new_count": liked_done,
-        "reposted_count": reposted_done,
         "skipped_inactive": skipped_inactive,
         "skipped_non_my": skipped_non_my,
         "db_path": str(DISCOVERY_DB_PATH),
@@ -1885,7 +1965,6 @@ def main() -> None:
         f"\n[bold green]🎉 Selesai Sesi B22 ({run_env})![/bold green] "
         f"Follow Baharu: [bold]{followed_done}/{target_follows}[/bold] | "
         f"Like Bahasa Melayu: [bold]{liked_done}/{target_likes}[/bold] | "
-        f"Repost: [bold]{reposted_done}[/bold] | "
         f"Tapis Bukan-MY: [bold]{skipped_non_my}[/bold] | "
         f"Tapis Tidak Aktif: [bold]{skipped_inactive}[/bold]"
     )

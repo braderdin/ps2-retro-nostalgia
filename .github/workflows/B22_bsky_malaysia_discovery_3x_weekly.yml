@@ -29,9 +29,9 @@ on:
           - HIBURAN_MUZIK_FILEM_MY
           - TECH_AUTOMOTIF_MY
       follow_limit:
-        description: "Bilangan tepat akaun baharu di-follow setiap run (lalai: 35)"
+        description: "Bilangan tepat akaun baharu di-follow setiap run (lalai: 15)"
         required: false
-        default: "35"
+        default: "15"
         type: string
       like_limit:
         description: "Bilangan tepat pos di-like setiap run (lalai: 35)"
@@ -70,7 +70,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests rich huggingface-hub llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 
-      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (35 Follow Baharu + 35 Like)
+      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (15 Follow Baharu + 35 Like)
         env:
           PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
           PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
@@ -78,7 +78,7 @@ jobs:
           F_LIM="${{ github.event.inputs.follow_limit }}"
           L_LIM="${{ github.event.inputs.like_limit }}"
           CAT_IN="${{ github.event.inputs.category }}"
-          [ -z "$F_LIM" ] && F_LIM="35"
+          [ -z "$F_LIM" ] && F_LIM="15"
           [ -z "$L_LIM" ] && L_LIM="35"
           [ -z "$CAT_IN" ] && CAT_IN="auto"
 
