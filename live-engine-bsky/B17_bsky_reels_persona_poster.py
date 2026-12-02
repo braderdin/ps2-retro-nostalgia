@@ -297,32 +297,58 @@ TEMPLATE_EMOJI_PAIRS: List[Tuple[str, str]] = [
     ("📺", "💫"),
 ]
 
-# 24 Variasi Komen Interaksi Komuniti (70% Mod Organik — Tanpa Link)
-ORGANIC_REPLY_COMMENTS_24: List[str] = [
-    "💬 Korang kalau dapat masa lapang macam ni, lagi suka layan suasana tenang sorang-sorang ke lepak dengan member?",
+# 50 Variasi Komen Interaksi Komuniti Dinamik (70% Mod Organik — Tanpa Link)
+ORGANIC_REPLY_COMMENTS_50: List[str] = [
+    "🎧 Alunan '{music_title}' dengan vibe {vibe} ni memang ngam untuk waktu {period} macam ni. Korang tengah buat apa tu geng?",
+    "💬 Korang kalau dapat masa lapang waktu {period}, lagi suka layan suasana {topic} sorang-sorang ke lepak dengan member?",
+    "🎶 Rentak {bpm} BPM macam ni memang juara untuk sejukkan kepala lepas seharian menghadap kerja. Korang dah rehat ke belum?",
     "🎮 Jujur cakap geng, antara game era 2000-an dengan game moden sekarang, mana satu paling melekat dalam ingatan korang?",
-    "🎧 Rentak muzik latar macam ni memang ngam untuk sejukkan kepala lepas seharian menghadap kerja. Korang tengah buat apa tu?",
     "🕹️ Siapa kat sini masih simpan lagi konsol atau aksesori lama kat rumah? Cuba kongsi model apa yang masih elok!",
-    "✨ Kadang-kadang visual ringkas dengan alunan muzik tenang macam ni pun dah cukup buat fikiran rasa lapang. Setuju tak?",
-    "📺 Cuba kongsi satu tajuk game klasik yang kalau korang dengar bunyi dia je terus teringat zaman sekolah dulu!",
+    "✨ Kadang-kadang visual {topic} dengan muzik {vibe} macam ni pun dah cukup buat fikiran rasa lapang. Setuju tak?",
+    "📺 Cuba kongsi satu tajuk game klasik yang kalau korang dengar muzik latar dia je terus teringat zaman sekolah dulu!",
     "💾 Ingat lagi tak perasaan cemas bila save data lama tiba-tiba hilang masa tengah syok main? Apa kenangan paling epik korang?",
-    "🌿 Suasana tenang macam ni memang terapi mata! Korang dari negeri mana yang tengah singgah tengok klip ni?",
+    "🌿 Suasana tenang macam ni memang terapi mata! Korang dari negeri mana yang tengah singgah tengok klip ni di Bluesky?",
     "⚡ Kalau diberi peluang ulang balik satu hari zaman remaja dulu kat kedai game, korang nak main game apa dulu?",
     "🎯 Korang lebih minat setup meja yang penuh lampu neon warna-warni ke gaya ringkas dan kemas?",
     "🏆 Antara game lumba kereta, bola sepak klasik, dengan game pengembaraan dunia terbuka, mana satu pilihan nombor satu korang?",
-    "☕ Waktu-waktu macam ni paling sedap layan kopi panas sambil tengok visual santai. Korang dah rehat ke belum hari ni?",
+    "☕ Waktu {period} macam ni paling sedap layan kopi panas sambil dengar trek '{music_title}'. Korang team kopi ke team teh tarik?",
     "👾 Ramai geng 30-an sekarang mula kumpul balik barang retro zaman membesar dulu. Korang pun ada koleksi klasik ke?",
-    "🎶 Gabungan visual dan muzik macam ni lebih masuk dengan mood petang redup ke mood malam sunyi bagi korang?",
+    "🌙 Gabungan visual {topic} dengan vibe {vibe} ni lebih masuk dengan mood petang redup ke mood malam sunyi bagi korang?",
     "🚀 Kalau korang kena pilih SATU konsol sepanjang zaman untuk dibawa ke pulau terpencil, konsol apa yang korang pilih?",
     "🎲 Korang lagi suka main mode cerita seorang diri ke mode berdua yang selalu buat satu bilik riuh rendah?",
     "📀 Zaman dulu sanggup kumpul duit belanja sekolah semata-mata nak beli CD atau aksesori baru. Siapa pernah buat macam ni? 😄",
-    "🌙 Malam-malam lengang macam ni memang syok pasang fon kepala dan layan muzik santai tanpa gangguan!",
+    "🎼 Malam-malam lengang macam ni memang syok pasang fon kepala dan layan '{music_title}' ({bpm} BPM) tanpa gangguan!",
     "🕹️ Antara PS2 Fat yang tebal dengan PS2 Slim yang nipis, mana satu yang pernah jadi peneman setia kat ruang tamu korang?",
     "💡 Tip santai dari min: sekali-sekala bagi masa kat diri sendiri untuk relaks dan layan hobi lama supaya stres kerja hilang.",
-    "🎬 Dari 1 sampai 10, berapa markah korang bagi untuk ketenangan visual dan muzik latar dalam klip kali ni?",
+    "🎬 Dari 1 sampai 10, berapa markah korang bagi untuk ketenangan visual {topic} dan muzik latar dalam klip kali ni?",
     "🔥 Siapa kat sini jenis buat kerja atau ulang kaji sambil pasang muzik instrumental kat sebelah? Memang layan!",
     "🌟 Terima kasih yang sudi singgah dan tonton sampai habis! Jangan lupa follow supaya tak terlepas video santai seterusnya.",
-    "🎮 Kalau korang jumpa balik kawan lama yang pernah lepak main game sama-sama dulu, mesti terus borak panjang punya!",
+    "🤝 Kalau korang jumpa balik kawan lama yang pernah lepak main game sama-sama dulu, mesti terus borak panjang punya!",
+    "🎹 Vibe {vibe} daripada lagu '{music_title}' ni terus menggamit memori zaman lepas sekolah era 2000-an. Betul tak geng?",
+    "🌧️ Bila luar rumah hujan atau cuaca redup, memang ngam layan suasana {topic} macam ni sambil tarik nafas lega.",
+    "🕹️ Dulu kalau pergi kedai game sewa sejam RM2, game apa yang wajib korang buka dulu sebelum masa tamat? 😂",
+    "📻 Bunyi rentak {bpm} BPM ni mengingatkan min pada zaman susun playlist lagu dalam Winamp dan CD-R dulu!",
+    "🛋️ Lepas penat urus kerja seharian, sudut rehat ringkas kat rumah macam ni pun dah rasa macam syurga kecil. Setuju?",
+    "🎮 Antara butang X, Petak, Segitiga dengan Bulat kat DualShock 2, butang mana yang paling cepat haus kat controller korang dulu?",
+    "🌌 Waktu {period} macam ni, korang jenis tidur awal ke spesis burung hantu yang baru nak layan hobi?",
+    "🍜 Lepas layan video santai ni, kalau pekena nasi lemak bungkus atau roti canai garing memang padu! Korang dah makan ke?",
+    "🎧 Korang lagi suka dengar muzik latar guna speaker bilik atau pasang fon kepala biar rasa tenggelam dalam vibe {vibe}?",
+    "📀 Siapa dulu pernah guna teknik tiup cakera atau lap CD guna baju semata-mata nak lepas skrin loading merah PS2? 😆",
+    "🏞️ Sekali-sekala tengok visual {topic} yang tenang macam ni memang mujarab untuk rehatkan mata dari skrin kerja.",
+    "🕹️ Dalam banyak-banyak game klasik era 2000-an, game mana yang korang pernah tamatkan lebih daripada 3 kali?",
+    "💫 Aura nostalgia era 2000-an memang ada jiwa tersendiri—tak perlu internet laju pun dah cukup meriah satu ruang tamu!",
+    "🎯 Kalau hujung minggu ni ada masa terluang 2 jam tanpa gangguan, korang nak guna untuk tidur, layan muzik, atau main game?",
+    "🔥 Lagu '{music_title}' dengan rentak {vibe} ni memang sesuai jadi peneman waktu santai. Korang suka tak pilihan trek kali ni?",
+    "🧩 Kadang-kadang benda paling ringkas dalam hidup macam secawan air panas dan muzik tenang dah cukup buat hati lega.",
+    "🚗 Bila memandu santai balik kampung atau ronda petang, muzik berentak {bpm} BPM macam ni memang sedap dilayan!",
+    "🕹️ Korang dulu jenis main game ikut jalan cerita sampai habis, atau jenis suka pusing-pusing eksplor peta je? 😄",
+    "🌟 Geng Bluesky Malaysia! Cuba drop satu emoji yang paling menggambarkan mood korang waktu {period} ni 👇",
+    "📺 Rindu betul zaman duduk bersila depan TV kotak kat ruang tamu sambil tunggu giliran pegang alat kawalan!",
+    "🎶 Setiap lagu dalam koleksi kami ada cerita tersendiri—trek '{music_title}' ni membawakan vibe {vibe} khas untuk korang.",
+    "💾 Zaman sekarang semua dah mudah dalam satu pendrive OPL, tak payah risau lagi lens konsol calar. Korang dah cuba ke?",
+    "🌿 Semoga urusan korang hari ni dipermudahkan! Ambil masa sekejap untuk rehatkan minda bersama visual {topic} ni.",
+    "🎮 Kalau boleh bawa balik SATU kenangan zaman sekolah tahun 2000-an, kenangan apa yang paling korang rindu?",
+    "👏 Respect untuk geng retro yang masih menghargai seni visual dan muzik klasik sampai hari ni! Korang memang otai sejati.",
 ]
 
 # 14 Variasi Komen Promo Shopee Bersasar (30% Mod Promo + External Link Card)
@@ -859,6 +885,9 @@ class BskyReelsStore:
         topic_hint: str,
         recent_posts: List[Dict[str, Any]],
         force_promo_mode: Optional[str] = None,
+        music_info: Optional[Dict[str, Any]] = None,
+        cal_ctx: Optional[Dict[str, Any]] = None,
+        topic_category: str = "",
     ) -> Dict[str, Any]:
         """
         Strategi Balasan Hibrid 70% Organik / 30% Shopee Bersasar.
@@ -880,20 +909,51 @@ class BskyReelsStore:
                 for p in recent_posts
                 if p.get("reply_mode") == "ORGANIC_FOLLOWER_70" and p.get("reply_variant_idx") is not None
             ]
-            total_org = len(ORGANIC_REPLY_COMMENTS_24)
+            total_org = len(ORGANIC_REPLY_COMMENTS_50)
             cands = [f"org_{i:02d}" for i in range(total_org)]
-            excl = [f"org_{i:02d}" for i in used_org[:14]]
-            picked = bsky_reels_redis.pick_least_used_item("b17_organic_replies", cands, exclude_ids=excl)
+            excl = [f"org_{i:02d}" for i in used_org[:25]]
+            picked = bsky_reels_redis.pick_least_used_item("b17_organic_replies_50", cands, exclude_ids=excl)
             idx = int(picked.split("_")[1]) if (picked and picked.startswith("org_")) else random.randrange(total_org)
+
+            m_obj = music_info or {}
+            m_title = str(m_obj.get("title") or "alunan retro").strip()
+            raw_vibe = str(m_obj.get("vibe") or "Alunan Santai & Harmoni").strip()
+            clean_vibe = re.sub(r"\s*\(\d+\s*BPM\)\s*$", "", raw_vibe).strip().lower()
+            bpm_str = str(int(round(float(m_obj.get("bpm") or 96.0))))
+            period_str = str((cal_ctx or {}).get("period") or "santai").strip().lower()
+
+            topic_map_bm = {
+                "PS2_RETRO_CONSOLE": "konsol klasik",
+                "CRT_ARCADE_NOSTALGIA": "arkad & skrin retro",
+                "GAMING_SETUP_RGB": "setup ruang santai",
+                "CONTROLLER_HANDS_BACKVIEW": "aksi kawalan klasik",
+                "STORAGE_TECH_HARDWARE": "perkakasan retro",
+                "COZY_RAIN_NIGHT": "suasana hujan & lampu hangat",
+                "CYBER_NEON_VIBE": "cahaya neon malam",
+                "NATURE_CALM_ESCAPE": "alam semula jadi tenang",
+                "LATE_NIGHT_CHILL": "suasana rehat malam",
+                "TECH_AUDIO_RETRO": "audio klasik & vinyl",
+            }
+            topic_bm = topic_map_bm.get(topic_category.upper(), "suasana santai")
+
+            rendered_org = ORGANIC_REPLY_COMMENTS_50[idx].format(
+                vibe=clean_vibe,
+                music_title=m_title,
+                bpm=bpm_str,
+                period=period_str,
+                topic=topic_bm,
+            )
+            if count_graphemes(rendered_org) > BSKY_SAFE_MAX_GRAPHEMES:
+                rendered_org = truncate_by_graphemes(rendered_org, BSKY_SAFE_MAX_GRAPHEMES - 1).rstrip(" ,;-") + "."
 
             return {
                 "reply_mode": "ORGANIC_FOLLOWER_70",
                 "shopee_product_code": "TRAFFIC_ONLY",
-                "shopee_product_name": "Mod Interaksi Komuniti (Tanpa Link)",
+                "shopee_product_name": "Mod Interaksi Komuniti 50-Templat (Tanpa Link)",
                 "shopee_game_hint": "",
                 "shopee_url": "-",
                 "reply_variant_idx": idx,
-                "reply_text": ORGANIC_REPLY_COMMENTS_24[idx],
+                "reply_text": rendered_org,
             }
 
         # Baca produk Shopee secara READ-ONLY (?mode=ro)
@@ -1086,7 +1146,7 @@ class BskyReelsStore:
         bsky_reels_redis.increment_rotation_score("b17_mood_presets", rec["mood_id"])
 
         if rec["reply_mode"] == "ORGANIC_FOLLOWER_70":
-            bsky_reels_redis.increment_rotation_score("b17_organic_replies", f"org_{rec['reply_variant_idx']:02d}")
+            bsky_reels_redis.increment_rotation_score("b17_organic_replies_50", f"org_{rec['reply_variant_idx']:02d}")
         else:
             bsky_reels_redis.increment_rotation_score("b17_shopee_products", rec["shopee_product_code"])
             bsky_reels_redis.increment_rotation_score("b17_shopee_replies", f"shp_{rec['reply_variant_idx']:02d}")
@@ -1789,6 +1849,9 @@ def main() -> None:
             topic_hint=f"{pex_res['category']} {pex_res['query']} {ocr_pkg['cinematic_brief']}",
             recent_posts=recent_posts,
             force_promo_mode=force_mode,
+            music_info=music_info,
+            cal_ctx=cal_ctx,
+            topic_category=pex_res["category"],
         )
 
         g_post = count_graphemes(post_caption)

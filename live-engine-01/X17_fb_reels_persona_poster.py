@@ -121,6 +121,58 @@ STORY_SEMANTIC_SIMILAR_DAYS: int = 5
 SQLITE_MAX_SAFE_BYTES: int = 26 * 1024 * 1024
 SQLITE_MAX_ARCHIVE_SHARDS: int = 6
 
+# 4 Mood Penalaan Stabil untuk Text-Only (temp=0.30 hingga 0.52)
+X17_STABLE_MOOD_PRESETS: List[Dict[str, Any]] = [
+    {
+        "mood_id": "M1_PEMERHATIAN_SAHAJA",
+        "label": "Mood 1 :: Pemerhatian Bersahaja & Padat",
+        "temperature": 0.30,
+        "top_p": 0.80,
+        "top_k": 25,
+        "repeat_penalty": 1.15,
+        "style_directive": (
+            "Gaya catatan harian yang jujur, tenang, dan bersahaja. Terangkan suasana visual dan rentak "
+            "muzik secara terus terang tanpa ayat berbunga-bunga."
+        ),
+    },
+    {
+        "mood_id": "M2_REFLEKSI_TENANG",
+        "label": "Mood 2 :: Refleksi Ketenangan & Terapi Minda",
+        "temperature": 0.38,
+        "top_p": 0.84,
+        "top_k": 30,
+        "repeat_penalty": 1.16,
+        "style_directive": (
+            "Gaya renungan lelaki Malaysia berusia 35 tahun yang menghargai ketenangan selepas penat bekerja, "
+            "menghubungkan paparan skrin dan muzik latar sebagai ruang rehat minda."
+        ),
+    },
+    {
+        "mood_id": "M3_SEMBANG_KEDAI_KOPI",
+        "label": "Mood 3 :: Sembang Santai & Pancing Interaksi",
+        "temperature": 0.45,
+        "top_p": 0.86,
+        "top_k": 35,
+        "repeat_penalty": 1.15,
+        "style_directive": (
+            "Gaya borak santai macam kawan lama di kedai kopi Malaysia—mesra, ringan, dan menyelitkan "
+            "nada mengajak komuniti berkongsi rasa atau pengalaman mereka."
+        ),
+    },
+    {
+        "mood_id": "M4_NOSTALGIA_HIDUP_2000",
+        "label": "Mood 4 :: Nostalgia Hidup & Aura Era 2000-an",
+        "temperature": 0.52,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.16,
+        "style_directive": (
+            "Gaya penceritaan hidup yang menggamit kenangan zaman sekolah, kedai game, dan ruang tamu era "
+            "2000-an berpandukan objek, cahaya, serta irama muzik dalam klip."
+        ),
+    },
+]
+
 # Sudut pembuka dinamik untuk mengelak AI mengulang permulaan ayat lama
 DYNAMIC_HOOK_ANGLES: List[Dict[str, str]] = [
     {
@@ -865,6 +917,10 @@ class ReelsHistoryCoordinator:
             also_push_global=True,
         )
 
+        mood_used = str((record.get("llm_metrics") or {}).get("mood_id") or "")
+        if mood_used:
+            reels_redis.increment_rotation_score("x17_mood_presets", mood_used)
+
         if record["comment_mode"] == "ORGANIC_FOLLOWER_70":
             reels_redis.increment_rotation_score("reels_organic_comments", f"org_{record['comment_variant_idx']:02d}")
         else:
@@ -1054,6 +1110,18 @@ def polish_reels_bm_phrasing(text: str, self_ref: str) -> str:
         r"\bkejauhan\b": "dari jauh",
         r"\blewat masuk\b": "menembusi",
         r"\bsuara ketukan kaki\b": "bunyi tapak kaki",
+        r"\bturun-turun\b": "turun renyai",
+        r"\bterkedu\b": "kaku",
+        r"\bbersamping\b": "di sebelah",
+        r"\bmenengok\b": "menonton",
+        r"\bjugak\b": "juga",
+        r"\bpasal\b": "tentang",
+        r"\bbisa\b": "boleh",
+        r"\bbanget\b": "sangat",
+        r"\bnggak\b": "tak",
+        r"\bkalian\b": "korang",
+        r"\bkeren\b": "hebat",
+        r"\bseru\b": "menarik",
     }
     for pat, rep in local_bm_fixes.items():
         text = re.sub(pat, rep, text, flags=re.IGNORECASE)
@@ -1114,6 +1182,10 @@ def generate_dynamic_reels_story(
     ]
     themes_block = "\n".join(recent_themes) if recent_themes else "- Tiada rekod tema lepas."
 
+    mood_ids = [m["mood_id"] for m in X17_STABLE_MOOD_PRESETS]
+    picked_mood_id = reels_redis.pick_least_used_item("x17_mood_presets", mood_ids) or mood_ids[0]
+    base_mood_idx = next((i for i, m in enumerate(X17_STABLE_MOOD_PRESETS) if m["mood_id"] == picked_mood_id), 0)
+
     hooks_shuffled = list(DYNAMIC_HOOK_ANGLES)
     random.shuffle(hooks_shuffled)
 
@@ -1122,20 +1194,30 @@ def generate_dynamic_reels_story(
 
     for attempt in range(1, 5):
         hook_choice = hooks_shuffled[(attempt - 1) % len(hooks_shuffled)]
-        adj_temp = min(0.88, round(0.72 + ((attempt - 1) * 0.04), 2))
+        active_mood = X17_STABLE_MOOD_PRESETS[(base_mood_idx + attempt - 1) % len(X17_STABLE_MOOD_PRESETS)]
+        adj_temp = float(active_mood["temperature"])
+        adj_top_p = float(active_mood["top_p"])
+        adj_top_k = int(active_mood["top_k"])
+        adj_rep_pen = float(active_mood["repeat_penalty"])
 
         system_prompt = (
-            f"Kau ialah '{self_ref}', lelaki Malaysia berusia 35 tahun yang mengendalikan halaman "
+            f"Anda ialah '{self_ref}', lelaki Malaysia berusia 35 tahun yang mengendalikan halaman "
             "Facebook 'PS2 Retro Nostalgia'.\n\n"
+            "CONTOH GAYA BAHASA MELAYU MALAYSIA YANG BETUL & NATURAL:\n"
+            "\"Cahaya lampu meja dengan susunan perkakasan retro macam ni memang buat suasana bilik rasa tenang "
+            "lepas seharian penat bekerja. Ditemani alunan muzik latar yang santai, terus teringat zaman lepak "
+            "depan konsol klasik era 2000-an bersama kawan-kawan. Sekali-sekala bagi ruang kat diri sendiri "
+            "berehat sekejap memang buat fikiran kembali lapang.\"\n\n"
+            f"MOD PENALAAN ({active_mood['label']}):\n{active_mood['style_directive']}\n\n"
             f"WATAK HARI INI ({cal_ctx['day_name']} — {char_obj['label']}):\n"
             f"{char_obj['persona_guide']}\n\n"
             f"ARAHAN GAYA PEMBUKA AYAT WAJIB ({hook_choice['hook_id']}):\n"
             f"{hook_choice['directive']}\n\n"
             "PERATURAN KETAT:\n"
             f"1. HARAM mulakan ayat dengan frasa pembuka yang sudah digunakan ini: {forbidden_open_str}.\n"
-            "2. Tulis 1 perenggan cerita pendek yang hidup dan santai dalam Bahasa Melayu Malaysia harian "
-            "(macam abang-abang bersembang di kedai kopi, sifar campuran Bahasa Inggeris).\n"
-            "3. Gabungkan jalan cerita visual daripada babak video + suasana muzik latar secara bersahaja.\n"
+            "2. Tulis 1 perenggan cerita pendek yang kemas, terus terang, dan mudah difahami dalam Bahasa Melayu Malaysia harian "
+            "(elakkan ayat puitis pelik atau terjemahan kaku).\n"
+            "3. Gabungkan suasana visual daripada babak video + rentak muzik latar secara bersahaja.\n"
             f"4. Bahasakan diri sebagai '{self_ref}' (DILARANG guna 'aku' atau 'saya') dan sapa pembaca sebagai 'korang' atau 'geng'.\n"
             f"5. MASA SEBENAR MALAYSIA: {cal_ctx['timestamp_display']} | Mood: {cal_ctx['mood']} | Suasana: {cal_ctx['special_note']}.\n"
             f"   Jika sebut waktu, HANYA guna '{cal_ctx['allowed_cues']}' dan HARAM sebut '{cal_ctx['forbidden_cues']}'.\n"
@@ -1162,6 +1244,9 @@ def generate_dynamic_reels_story(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             temperature=adj_temp,
+            top_p=adj_top_p,
+            top_k=adj_top_k,
+            repeat_penalty=adj_rep_pen,
             max_tokens=380,
         )
 
@@ -1257,8 +1342,12 @@ def generate_dynamic_reels_story(
             "vector_shard": vec_shard,
             "llm_metrics": {
                 "attempt": attempt,
+                "mood_id": active_mood["mood_id"],
                 "hook_id": hook_choice["hook_id"],
                 "temperature_used": adj_temp,
+                "top_p_used": adj_top_p,
+                "top_k_used": adj_top_k,
+                "repeat_penalty_used": adj_rep_pen,
                 "elapsed_sec": inf["elapsed_sec"],
                 "completion_tokens": inf["completion_tokens"],
                 "tok_per_sec": inf["tok_per_sec"],
