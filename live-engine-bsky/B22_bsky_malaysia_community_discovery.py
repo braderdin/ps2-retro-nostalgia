@@ -82,9 +82,61 @@ ROUND2_KEYWORD_BUDGET = 15   # 6 AI (40%) + 9 Templat (60%)
 MAX_QUALIFIED_CANDIDATES = 200  # Had kolam calon layak sehingga 200 (Paparan Top 35)
 
 # ==============================================================================
-# 1. BANK 224+ KATA KUNCI KURASI BAHASA MELAYU MALAYSIA (8 SEGMEN KOMUNITI)
+# 1. BANK 320+ KATA KUNCI KURASI MALAYSIA (11 SEGMEN: CERITA, BERITA, SUKAN & POLITIK)
 # ==============================================================================
 MALAYSIA_CURATED_CATEGORIES: Dict[str, Dict[str, Any]] = {
+    "BERITA_SEMASA_MY": {
+        "label": "Berita, Media & Isu Semasa Malaysia",
+        "ai_topic": "berita semasa Malaysia, Malaysiakini, Astro Awani, Bernama, Sinar Harian, Berita Harian, Buletin TV3, Amanz dan agensi kerajaan Malaysia",
+        "keywords": [
+            "malaysiakini", "astro awani", "bernama", "sinar harian",
+            "berita harian", "harian metro", "kosmo online", "buletin tv3",
+            "rtm berita", "utusan malaysia", "berita malaysia", "isu semasa",
+            "kemalangan jalan raya", "mahkamah tinggi", "polis diraja malaysia", "sprm malaysia",
+            "bank negara", "kwsp malaysia", "lhdn malaysia", "tabung haji",
+            "jpj malaysia", "kkm malaysia", "kpm malaysia", "tm unifi",
+            "amanz", "soyacincau", "paultan", "terkini malaysia",
+        ],
+    },
+    "POLITIK_DASAR_MY": {
+        "label": "Politik, Parlimen & Dasar Negara Malaysia",
+        "ai_topic": "politik Malaysia, Parlimen Malaysia, Dewan Rakyat, Kerajaan Madani, pemimpin Malaysia, ekonomi dan belanjawan Malaysia",
+        "keywords": [
+            "anwar ibrahim", "pmx", "rafizi ramli", "khairy jamaluddin",
+            "syed saddiq", "anthony loke", "hannah yeoh", "gobind singh",
+            "fahmi fadzil", "nik nazmi", "nurul izzah", "zahid hamidi",
+            "muhyiddin yassin", "hadi awang", "sanusi md nor", "abang johari",
+            "parlimen malaysia", "dewan rakyat", "kerajaan madani", "pembangkang malaysia",
+            "pilihan raya", "belanjawan malaysia", "ekonomi malaysia", "ringgit malaysia",
+            "subsidi bersasar", "gaji minimum", "ahli parlimen", "kabinet malaysia",
+        ],
+    },
+    "SUKAN_MALAYSIA_MY": {
+        "label": "Sukan, Bola Sepak & Badminton Malaysia",
+        "ai_topic": "sukan Malaysia termasuk Harimau Malaya, Liga Super Malaysia, JDT, Selangor FC, badminton negara dan Litar Sepang",
+        "keywords": [
+            "harimau malaya", "jdt", "selangor fc", "terengganu fc",
+            "sabah fc", "kedah darul aman", "perak fc", "sri pahang",
+            "kuching city fc", "liga super malaysia", "piala malaysia", "fam malaysia",
+            "arif aiman", "faisal halim", "lee zii jia", "aaron chia",
+            "soh wooi yik", "pearly tan", "chen tang jie", "badminton malaysia",
+            "stadium bukit jalil", "stadium sultan ibrahim", "litar sepang", "motogp malaysia",
+            "azizulhasni awang", "skuad kebangsaan", "sukan malaysia", "gol cantik",
+        ],
+    },
+    "CERITA_KISAH_VIRAL_MY": {
+        "label": "Cerita Rakyat, Luahan & Kisah Viral Malaysia",
+        "ai_topic": "cerita rakyat Malaysia, kisah benar, luahan hati, pengalaman kerja, cerita seram, kisah kelakar dan isu viral warganet Malaysia",
+        "keywords": [
+            "cerita malaysia", "kisah benar", "pengalaman kerja", "luahan hati",
+            "cerita seram", "kisah seram", "cerita kelakar", "lawak malaysia",
+            "viral malaysia", "netizen malaysia", "warganet malaysia", "kisah hidup",
+            "tip kewangan", "simpanan emas", "rumah pertama", "beli rumah",
+            "sewa rumah", "kenduri kahwin", "cuti sekolah", "student uitm",
+            "universiti malaya", "ukm bangi", "upm serdang", "utm skudai",
+            "cerita dulu", "kisah sedih", "nasihat hidup", "pengalaman sendiri",
+        ],
+    },
     "BAHASA_PASAR_HARIAN_MY": {
         "label": "Bahasa Pasar & Ekspresi Harian Malaysia",
         "ai_topic": "bahasa pasar harian rakyat Malaysia seperti gaji masuk, tengah bulan, kena sidai, balik kerja, jalan jem dan hujan lebat",
@@ -163,30 +215,16 @@ MALAYSIA_CURATED_CATEGORIES: Dict[str, Dict[str, Any]] = {
             "nintendo malaysia", "steam deck malaysia", "geng gamer", "beli game",
         ],
     },
-    "SUKAN_KEBANGGAAN_MY": {
-        "label": "Sukan, Bola Sepak & Badminton Malaysia",
-        "ai_topic": "sukan kebanggaan Malaysia termasuk Harimau Malaya, Liga Super, JDT, Selangor FC dan pemain badminton beregu lelaki negara",
-        "keywords": [
-            "harimau malaya", "liga super", "pemain badminton", "beregu lelaki",
-            "stadium bukit jalil", "jdt menang", "selangor fc", "badminton malaysia",
-            "lee zii jia", "fam malaysia", "sukan malaysia", "sepang circuit",
-            "motogp malaysia", "skuad kebangsaan", "piala malaysia", "futsal malaysia",
-            "aaron chia", "terengganu fc", "sabah fc", "bola sepak malaysia",
-            "penyokong bola", "perlawanan akhir", "pingat emas", "atlet malaysia",
-            "kejohanan badminton", "stadium sultan ibrahim", "liga malaysia", "gol cantik",
-        ],
-    },
     "ISU_TEKNOLOGI_AUTOMOTIF_MY": {
-        "label": "Isu Rakyat, Cuaca, Teknologi & Kereta Tempatan",
-        "ai_topic": "isu semasa rakyat Malaysia, kos sara hidup, harga barang, subsidi minyak, banjir kilat serta kereta tempatan Myvi Proton Saga Perodua Bezza",
+        "label": "Cuaca, Teknologi, Gajet & Kereta Tempatan",
+        "ai_topic": "cuaca Malaysia, banjir kilat, teknologi dan kereta tempatan Myvi Proton Saga Perodua Bezza serta motor kapcai di Malaysia",
         "keywords": [
             "kos sara hidup", "harga barang", "subsidi minyak", "banjir kilat",
             "cuti umum", "kereta myvi", "proton saga", "perodua bezza",
             "motor kapcai", "telefon baru", "internet laju", "pelan data",
-            "buletin utama", "tv3 malaysia", "malaysiakini", "astro awani",
-            "bernama", "sinar harian", "berita terkini", "kerajaan madani",
-            "parlimen malaysia", "rakyat malaysia", "ekonomi malaysia", "gajet malaysia",
-            "proton x50", "perodua axia", "cuaca panas", "amaran hujan",
+            "gajet malaysia", "proton x50", "perodua axia", "cuaca panas",
+            "amaran hujan", "kereta malaysia", "motor malaysia", "lebuhraya karak",
+            "jambatan pulau pinang", "puspakom", "roadtax kereta", "lesen memandu",
         ],
     },
 }
@@ -273,6 +311,27 @@ _RE_FOREIGN_STOPWORDS = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+
+_RE_ID_REGION_POLITICS = re.compile(
+    r"(?:\.id\b|\b(?:"
+    r"indonesia|jakarta|bandung|surabaya|yogyakarta|jogja|medan|makassar|semarang|padang|"
+    r"palembang|bali|kalimantan|sulawesi|papua|sumatera|jawa barat|jawa tengah|jawa timur|"
+    r"kabupaten|provinsi|pemprov|pemkot|pilkada|bupati|gubernur|dpr ri|kpu ri|"
+    r"nasdem|gerindra|pdip|golkar|pkb|pks|pan|demokrat|jokowi|prabowo|anies|ganjar|"
+    r"bmkg|bps|citarum|rupiah|wib|wita|wit|netasgard"
+    r")\b)",
+    re.IGNORECASE,
+)
+
+
+def is_non_malaysian_regional_account(text: str) -> bool:
+    """Mengesan akaun berita/politik/wilayah khusus Indonesia supaya senarai Follow fokus Malaysia."""
+    if not text:
+        return False
+    low = text.lower()
+    if "malaysia" in low or ".my" in low:
+        return False
+    return bool(_RE_ID_REGION_POLITICS.search(text))
 
 _RE_MALAY_CORE = re.compile(
     r"\b(?:" + "|".join(re.escape(w) for w in MALAY_CORE_WORDS) + r")\b",
@@ -943,8 +1002,8 @@ class BlueskyMalaysiaEngine:
             hits_this_kw = 0
             is_retro_cat = (cat == "GAMER_RETRO_HANDHELD_MY")
 
-            for lang_param in (None, "ms"):
-                params: Dict[str, Any] = {"q": kw, "limit": 25, "sort": "latest"}
+            for lang_param, sort_mode in ((None, "latest"), ("ms", "latest"), (None, "top")):
+                params: Dict[str, Any] = {"q": kw, "limit": 40, "sort": sort_mode}
                 if lang_param:
                     params["lang"] = lang_param
                 try:
@@ -1042,7 +1101,7 @@ class BlueskyMalaysiaEngine:
                 r_act = requests.get(
                     f"{self.user_pds}/xrpc/app.bsky.actor.searchActors",
                     headers=self._headers(),
-                    params={"q": kw, "limit": 12},
+                    params={"q": kw, "limit": 5},
                     timeout=20,
                 )
                 if r_act.status_code == 200:
@@ -1086,6 +1145,55 @@ class BlueskyMalaysiaEngine:
             time.sleep(0.25)
 
         return candidate_map, interesting_posts
+
+    def harvest_malaysian_network_neighbors(
+        self,
+        seed_dids: List[str],
+        candidate_map: Dict[str, Dict[str, Any]],
+        known_dids: Dict[str, str],
+        max_seeds: int = 5,
+    ) -> int:
+        """Mengumpul calon aktif Malaysia daripada rantaian pengikut akaun Malaysia yang sah."""
+        added = 0
+        skip_statuses = {"FOLLOWED", "SKIPPED_NON_MY", "SKIPPED_INACTIVE"}
+        for seed in seed_dids[:max_seeds]:
+            try:
+                resp = requests.get(
+                    f"{self.user_pds}/xrpc/app.bsky.graph.getFollowers",
+                    headers=self._headers(),
+                    params={"actor": seed, "limit": 40},
+                    timeout=20,
+                )
+                if resp.status_code != 200:
+                    continue
+                for fol in resp.json().get("followers") or []:
+                    fdid = str(fol.get("did") or "")
+                    fhandle = str(fol.get("handle") or "")
+                    disp = str(fol.get("displayName") or "")
+                    desc = str(fol.get("description") or "")
+                    if not fdid or fdid == self.did or known_dids.get(fdid) in skip_statuses:
+                        continue
+                    blob = f"{fhandle} {disp} {desc}"
+                    if has_foreign_script_or_language(blob) or is_non_malaysian_regional_account(blob):
+                        continue
+                    if fdid not in candidate_map:
+                        candidate_map[fdid] = {
+                            "did": fdid,
+                            "handle": fhandle,
+                            "category": "CERITA_KISAH_VIRAL_MY",
+                            "matched_keywords": ["rangkaian_komuniti_my"],
+                            "is_ms_lang": False,
+                            "has_verified_malay_post": False,
+                            "latest_post_iso": "",
+                            "latest_post_uri": "",
+                            "latest_post_cid": "",
+                            "sample_post": desc[:180],
+                        }
+                        added += 1
+            except Exception:
+                pass
+            time.sleep(0.2)
+        return added
 
     def verify_account_recent_activity(
         self,
@@ -1216,7 +1324,7 @@ class BlueskyMalaysiaEngine:
                 sample_post = str(c_info.get("sample_post") or "")
                 blob = f"{handle} {disp_name} {bio} {sample_post}".strip()
 
-                if has_foreign_script_or_language(blob):
+                if has_foreign_script_or_language(blob) or is_non_malaysian_regional_account(blob):
                     continue
 
                 malay_word_hits = len({m.group(0).lower() for m in _RE_MALAY_CORE.finditer(blob)})
@@ -1250,11 +1358,24 @@ class BlueskyMalaysiaEngine:
                 if follows_cnt >= 10:
                     score += 8
 
+                if handle.lower().endswith(".my"):
+                    score += 35
+
                 last_iso = str(c_info.get("latest_post_iso") or "")
                 if last_iso:
                     age_d = _parse_iso_age_days(last_iso, now_utc)
-                    if age_d is not None and age_d > MAX_INACTIVE_DAYS:
-                        continue
+                    if age_d is not None:
+                        if age_d > MAX_INACTIVE_DAYS:
+                            continue
+                        if age_d <= 7:
+                            score += 45
+                        elif age_d <= 30:
+                            score += 28
+                        else:
+                            score += 15
+                else:
+                    # Akaun dari carian profil tanpa bukti pos terkini diletak di bawah akaun aktif
+                    score -= 25
 
                 evaluated.append(
                     {
@@ -1483,23 +1604,25 @@ def main() -> None:
         )
         candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, known_dids=known_dids)
 
-    # Pusingan #2 (Auto Top-Up 40% AI : 60% Templat) jika calon atau pos Melayu belum cukup
-    if (do_follow and len(candidates) < max(85, target_follows * 3)) or (do_like and len(interesting_posts) < max(50, target_likes * 2)):
+    # Pusingan #2 & #3 (Auto Top-Up + Rangkaian Komuniti Malaysia) supaya calon layak mencukupi
+    for topup_round in (2, 3):
+        if len(candidates) >= max(130, target_follows * 5) and len(interesting_posts) >= max(60, target_likes * 2):
+            break
         extra_plan = _build_balanced_keyword_plan(
             store=store,
             recent_kws=recent_kws,
             category_filter=args.category,
             total_budget=ROUND2_KEYWORD_BUDGET,
-            use_ai=not args.no_ai,
+            use_ai=(not args.no_ai and topup_round == 2),
             exclude_keywords=used_kw_set,
-            curated_tag="CURATED_TOPUP",
+            curated_tag=f"CURATED_R{topup_round}",
         )
         if extra_plan:
             for k, _, _ in extra_plan:
                 used_kw_set.add(k)
             console.print(
-                f"[cyan]🔄 Menambah {len(extra_plan)} kata kunci pusingan #2 (40% AI : 60% Templat) "
-                f"supaya cukup sasaran follow & like Bahasa Melayu...[/cyan]"
+                f"[cyan]🔄 Menambah {len(extra_plan)} kata kunci pusingan #{topup_round} "
+                f"untuk meluaskan kolam calon aktif Malaysia...[/cyan]"
             )
             extra_cands, extra_posts = engine.search_malaysian_posts_and_actors(
                 keyword_plan=extra_plan,
@@ -1514,6 +1637,19 @@ def main() -> None:
                 if ep["uri"] not in seen_u:
                     interesting_posts.append(ep)
                     seen_u.add(ep["uri"])
+            candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, known_dids=known_dids)
+
+    # Kumpul pengikut aktif daripada calon berprofil Malaysia paling kukuh jika kolam masih < 140
+    if len(candidates) < 140 and candidates:
+        seed_dids = [c["did"] for c in candidates[:6]]
+        added_net = engine.harvest_malaysian_network_neighbors(
+            seed_dids=seed_dids,
+            candidate_map=cand_map,
+            known_dids=known_dids,
+            max_seeds=5,
+        )
+        if added_net > 0:
+            console.print(f"[cyan]🕸️ Rangkaian Komuniti Malaysia: +{added_net} calon baharu ditemui daripada pengikut akaun tempatan.[/cyan]")
             candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, known_dids=known_dids)
 
     for c in candidates:
