@@ -1,0 +1,98 @@
+name: B21 - Promosi Mingguan Starter Pack Komuniti Retro Bluesky (Setiap Ahad MYT)
+
+on:
+  schedule:
+    # Setiap Ahad jam 20:30 MYT (12:30 UTC) — Waktu santai hujung minggu Malaysia
+    - cron: "30 12 * * 0"
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Mod Ujian Tanpa Terbit Sebenar ke Bluesky (true/false)"
+        required: false
+        default: "false"
+        type: boolean
+      no_pin:
+        description: "Jangan sematkan (pin) pos di atas profil (true/false)"
+        required: false
+        default: "false"
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  bsky-starterpack-weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      TZ: Asia/Kuala_Lumpur
+
+    steps:
+      - name: 1. Nyahsekat DNS Runner (Cloudflare 1.1.1.1 & Google 8.8.8.8)
+        run: |
+          sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
+
+      - name: 2. Checkout Repositori
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 3. Sediakan Python 3.12 & Pasang Requests + Rich
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 4. Pasang Pustaka Ringan
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests rich
+
+      - name: 5. Terbitkan Kad Starter Pack Komuniti Retro ke Bluesky (B21)
+        env:
+          PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
+          PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          if [ "${{ github.event.inputs.no_pin }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --no-pin"
+          fi
+          python3 live-engine-bsky/B21_bsky_starterpack_promoter.py $EXTRA_ARGS
+
+      - name: 6. Auto-Commit & Auto-Rebase Pangkalan Data Starter Pack (.db)
+        if: always() && github.event.inputs.dry_run != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 -c '
+          import glob, os, sqlite3
+          for db_file in glob.glob("data/*.db"):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+          git add data/ps2_bsky_starterpack_history.db
+          if ! git diff --cached --quiet; then
+            git commit -m "cron(b21): update weekly bluesky starterpack history [skip ci]"
+            for i in 1 2 3; do
+              git fetch origin main
+              if git rebase origin/main && git push origin main; then
+                exit 0
+              fi
+              git rebase --abort 2>/dev/null || true
+              sleep 2
+            done
+          else
+            echo "Tiada perubahan rekod baharu pada ps2_bsky_starterpack_history.db."
+          fi
