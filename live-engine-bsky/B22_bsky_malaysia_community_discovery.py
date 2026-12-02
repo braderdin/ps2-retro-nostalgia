@@ -77,8 +77,9 @@ MIN_POSTS_REQUIRED = 3  # Tolak akaun kosong / kurang 3 pos
 
 # Nisbah rasmi kata kunci setiap sesi: 40% AI : 60% Templat Kurasi Malaysia
 AI_KEYWORD_RATIO = 0.40
-ROUND1_KEYWORD_BUDGET = 15   # 6 AI (40%) + 9 Templat (60%)
-ROUND2_KEYWORD_BUDGET = 10   # 4 AI (40%) + 6 Templat (60%)
+ROUND1_KEYWORD_BUDGET = 35   # 14 AI (40%) + 21 Templat (60%)
+ROUND2_KEYWORD_BUDGET = 15   # 6 AI (40%) + 9 Templat (60%)
+MAX_QUALIFIED_CANDIDATES = 200  # Had kolam calon layak sehingga 200 (Paparan Top 35)
 
 # ==============================================================================
 # 1. BANK 224+ KATA KUNCI KURASI BAHASA MELAYU MALAYSIA (8 SEGMEN KOMUNITI)
@@ -755,16 +756,6 @@ def generate_ai_malaysian_keywords(
 
     local_path, hf_repo, hf_file = _resolve_gguf_model()
 
-    if category_filter != "auto" and category_filter in MALAYSIA_CURATED_CATEGORIES:
-        chosen_cats = [category_filter]
-    else:
-        chosen_cats = random.sample(list(MALAYSIA_CURATED_CATEGORIES.keys()), k=min(4, len(MALAYSIA_CURATED_CATEGORIES)))
-
-    cat_descriptions = "\n".join(
-        f"- {c}: {MALAYSIA_CURATED_CATEGORIES[c]['ai_topic']}" for c in chosen_cats
-    )
-    avoid_str = ", ".join(recent_keywords[:35]) if recent_keywords else "tiada"
-
     sys_prompt = (
         "Anda ialah pakar carian media sosial rakyat Malaysia. Tugas anda ialah menjana frasa carian "
         "pendek (2 hingga 3 patah perkataan sahaja) dalam Bahasa Melayu Malaysia yang tulen dan hanya ditaip "
@@ -788,48 +779,69 @@ def generate_ai_malaysian_keywords(
         "3. DILARANG KERAS menjana perkataan Inggeris tunggal atau umum seperti 'gaming', 'shopee', 'promo', 'sabah'.\n"
         "4. Jangan guna sebarang frasa yang ada dalam senarai ELAKKAN."
     )
-    usr_prompt = (
-        f"KATEGORI SASARAN:\n{cat_descriptions}\n\n"
-        f"SENARAI FRASA PERLU DIELAKKAN (SUDAH DIGUNA):\n{avoid_str}\n\n"
-        f"Jana {target_count + 3} frasa carian Bahasa Melayu Malaysia baharu yang semula jadi:"
-    )
 
     try:
         if local_path is not None:
-            console.print(f"[cyan]🧠 Menjana kata kunci segar Malaysia (40% AI) menggunakan {local_path.name}...[/cyan]")
+            console.print(f"[cyan]🧠 Menjana {target_count} kata kunci segar Malaysia (40% AI) menggunakan {local_path.name}...[/cyan]")
             llm = Llama(model_path=str(local_path), n_ctx=2048, n_threads=4, n_gpu_layers=0, verbose=False)
         else:
-            console.print(f"[cyan]🧠 Memuatkan model AI ({hf_file}) untuk menjana kata kunci segar Malaysia...[/cyan]")
+            console.print(f"[cyan]🧠 Memuatkan model AI ({hf_file}) untuk menjana {target_count} kata kunci segar Malaysia...[/cyan]")
             llm = Llama.from_pretrained(repo_id=hf_repo, filename=hf_file, n_ctx=2048, n_threads=4, verbose=False)
 
-        llm.reset()
-        resp: Any = llm.create_chat_completion(
-            messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": usr_prompt}],
-            temperature=0.45,
-            top_p=0.85,
-            top_k=32,
-            repeat_penalty=1.16,
-            max_tokens=360,
-        )
-        raw = str(resp["choices"][0]["message"]["content"] or "")
-        raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL | re.IGNORECASE).strip()
-
-        m = re.search(r"\[.*\]", raw, flags=re.DOTALL)
-        if not m:
-            return []
-        parsed = json.loads(m.group(0))
+        all_cats = list(MALAYSIA_CURATED_CATEGORIES.keys())
+        random.shuffle(all_cats)
         avoid_set = {k.lower().strip() for k in recent_keywords}
         results: List[Tuple[str, str]] = []
-        for item in parsed:
-            if not isinstance(item, dict):
-                continue
-            kw = re.sub(r"\s+", " ", str(item.get("keyword") or "")).strip().lower()
-            cat = str(item.get("category") or chosen_cats[0]).strip()
-            if cat not in MALAYSIA_CURATED_CATEGORIES:
-                cat = chosen_cats[0]
-            if kw not in avoid_set and _is_valid_ai_malaysian_keyword(kw, cat):
-                avoid_set.add(kw)
-                results.append((kw, cat))
+        batch_idx = 0
+
+        while len(results) < target_count and batch_idx < 3:
+            need_now = min(7, target_count - len(results))
+            if category_filter != "auto" and category_filter in MALAYSIA_CURATED_CATEGORIES:
+                chosen_cats = [category_filter]
+            else:
+                start_i = (batch_idx * 4) % len(all_cats)
+                chosen_cats = (all_cats[start_i:] + all_cats[:start_i])[:4]
+
+            cat_descriptions = "\n".join(
+                f"- {c}: {MALAYSIA_CURATED_CATEGORIES[c]['ai_topic']}" for c in chosen_cats
+            )
+            avoid_str = ", ".join(list(avoid_set)[:45]) if avoid_set else "tiada"
+            usr_prompt = (
+                f"KATEGORI SASARAN:\n{cat_descriptions}\n\n"
+                f"SENARAI FRASA PERLU DIELAKKAN (SUDAH DIGUNA):\n{avoid_str}\n\n"
+                f"Jana {need_now + 2} frasa carian Bahasa Melayu Malaysia baharu yang semula jadi:"
+            )
+
+            llm.reset()
+            resp: Any = llm.create_chat_completion(
+                messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": usr_prompt}],
+                temperature=0.45,
+                top_p=0.85,
+                top_k=32,
+                repeat_penalty=1.16,
+                max_tokens=650,
+            )
+            raw = str(resp["choices"][0]["message"]["content"] or "")
+            raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL | re.IGNORECASE).strip()
+
+            m = re.search(r"\[.*\]", raw, flags=re.DOTALL)
+            if m:
+                try:
+                    parsed = json.loads(m.group(0))
+                    for item in parsed:
+                        if not isinstance(item, dict):
+                            continue
+                        kw = re.sub(r"\s+", " ", str(item.get("keyword") or "")).strip().lower()
+                        cat = str(item.get("category") or chosen_cats[0]).strip()
+                        if cat not in MALAYSIA_CURATED_CATEGORIES:
+                            cat = chosen_cats[0]
+                        if kw not in avoid_set and _is_valid_ai_malaysian_keyword(kw, cat):
+                            avoid_set.add(kw)
+                            results.append((kw, cat))
+                except Exception:
+                    pass
+            batch_idx += 1
+
         return results[:target_count]
     except Exception as exc:
         console.print(f"[yellow]⚠️ Penjanaan AI dilangkau ({exc}), menggunakan bank kata kunci kurasi Malaysia.[/yellow]")
@@ -1265,7 +1277,7 @@ class BlueskyMalaysiaEngine:
                 )
 
         evaluated.sort(key=lambda x: (x["score"], x["posts"]), reverse=True)
-        return evaluated
+        return evaluated[:MAX_QUALIFIED_CANDIDATES]
 
     def follow_user(self, target_did: str) -> str:
         """Hanya mencipta rekod follow baharu (tiada fungsi unfollow)."""
@@ -1410,7 +1422,7 @@ def main() -> None:
     now_myt = datetime.now(tz=MYT)
     now_epoch = int(now_myt.timestamp())
     store = MalaysiaDiscoveryStore(DISCOVERY_DB_PATH)
-    recent_kws = store.get_recent_keywords(limit=50)
+    recent_kws = store.get_recent_keywords(limit=80)
     liked_uris = store.get_liked_uris()
     reposted_uris = store.get_reposted_uris()
 
@@ -1428,7 +1440,7 @@ def main() -> None:
 
     # Segerakkan senarai akaun yang sudah diikuti di Bluesky supaya 0% risiko re-follow
     with console.status("[cyan]Menyegerakkan senarai following semasa untuk elak ulangan...[/cyan]"):
-        live_follows = engine.fetch_current_following_dids(max_pages=12)
+        live_follows = engine.fetch_current_following_dids(max_pages=20)
         store.sync_live_follows_into_db(live_follows, now_myt.isoformat())
     known_dids = store.get_known_dids()
     already_followed_set = {d for d, st in known_dids.items() if st == "FOLLOWED"}
@@ -1472,7 +1484,7 @@ def main() -> None:
         candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, known_dids=known_dids)
 
     # Pusingan #2 (Auto Top-Up 40% AI : 60% Templat) jika calon atau pos Melayu belum cukup
-    if (do_follow and len(candidates) < target_follows + 10) or (do_like and len(interesting_posts) < target_likes + 10):
+    if (do_follow and len(candidates) < max(85, target_follows * 3)) or (do_like and len(interesting_posts) < max(50, target_likes * 2)):
         extra_plan = _build_balanced_keyword_plan(
             store=store,
             recent_kws=recent_kws,
@@ -1509,7 +1521,7 @@ def main() -> None:
 
     top_view = candidates[:35]
     tbl = Table(
-        title=f"Calon Baharu Komuniti & Penulis Bahasa Melayu Malaysia ({len(candidates)} layak | Paparan Top {len(top_view)})",
+        title=f"Calon Baharu Komuniti & Penulis Bahasa Melayu Malaysia ({len(candidates)}/{MAX_QUALIFIED_CANDIDATES} layak | Paparan Top {len(top_view)})",
         box=box.ROUNDED,
         header_style="bold green",
     )
