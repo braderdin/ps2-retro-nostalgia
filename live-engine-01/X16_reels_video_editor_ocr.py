@@ -65,9 +65,9 @@ except Exception:
 MYT = timezone(timedelta(hours=8))
 TEMP_DIR: Path = Path(getattr(cfg, "TEMP_DIR", PROJECT_ROOT / "temp"))
 
-SNAPSHOTS_PER_CLIP: int = 3          # 3 snapshot per video
-OCR_BATCH_SIZE: int = 3              # 3 gambar mampatan per panggilan OCR baharu
-OCR_MAX_TOKENS: int = 1536           # Ruang token mencukupi untuk 3 bingkai penuh
+SNAPSHOTS_PER_CLIP: int = 2          # 2 snapshot sahaja per video (28% & 72%)
+OCR_BATCH_SIZE: int = 1              # 1 gambar mampatan per panggilan OCR baharu (stateless)
+OCR_MAX_TOKENS: int = 480            # Ruang token optimum untuk 1 bingkai penuh
 REELS_VISION_MAX_DIM: int = int(os.getenv("PS2N_REELS_VISION_MAX_DIM", "384"))
 REELS_VISION_TARGET_BYTES: int = int(os.getenv("PS2N_REELS_VISION_TARGET_BYTES", str(20 * 1024)))
 FACE_FLAG_MIN_HITS: int = 1          # Singkirkan klip jika >= 1 bingkai ada wajah hadapan / crowd
@@ -279,7 +279,7 @@ def extract_and_analyze_clips_ocr(
     readable_clips: List[Dict[str, Any]] = []
     face_hits_by_clip: Dict[str, int] = {}
     global_frame_no = int(start_frame_no)
-    sample_ratios = (0.18, 0.50, 0.82)
+    sample_ratios = (0.28, 0.72)
 
     for rel_idx, c_obj in enumerate(clips, 1):
         clip_order = int(clip_order_offset) + rel_idx
@@ -369,7 +369,12 @@ def extract_and_analyze_clips_ocr(
                 f"(Bingkai #{batch_slice[0]['frame_no']}..#{batch_slice[-1]['frame_no']})..."
             )
 
-            # Setiap panggilan menghantar maksimum 3 gambar mampatan (< 20 KB) secara berasingan
+            # Set semula konteks VLM sebelum setiap 1 gambar (1 tugasan = 1 panggilan stateless)
+            raw_vlm = getattr(vision_analyzer, "_llm", None)
+            if raw_vlm is not None and hasattr(raw_vlm, "reset"):
+                raw_vlm.reset()
+
+            # Setiap panggilan menghantar 1 gambar mampatan @ 384px (< 20 KB) secara berasingan
             ok_v, v_items, v_meta = vision_analyzer.analyze_images(
                 image_sources=batch_paths[:OCR_BATCH_SIZE],
                 save_compressed_dir=work_dir / f"ocr_batch_{current_batch_no:02d}",

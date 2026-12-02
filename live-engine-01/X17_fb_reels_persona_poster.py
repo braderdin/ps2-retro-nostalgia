@@ -103,6 +103,7 @@ LAST_OUTPUT_JSON: Path = TEMP_DIR / "x17_last_reels_post.json"
 REELS_QUOTA_KEY: str = "fb_reels_48h"
 REELS_MAX_PER_48H: int = 2
 REELS_WINDOW_SECONDS: int = 48 * 3600
+B2_TEMP_RETENTION_HOURS: int = 3  # Simpan sementara di B2 selama 3 jam (julat 1-6 jam) sebelum auto-padam
 
 # Kawalan Klip & Penggantian Pintar Wajah
 MIN_CLEAN_CLIPS_TARGET: int = 3
@@ -652,26 +653,91 @@ class ReelsHistoryCoordinator:
             "comment_text": comment_body,
         }
 
+    def cleanup_expired_b2_temp_files(self) -> int:
+        """Memadam fail sementara `reels_temp/` di Backblaze B2 yang melebihi B2_TEMP_RETENTION_HOURS (3 jam)."""
+        raw_list = reels_redis.get_json("b2_temp_media_registry")
+        if not isinstance(raw_list, list) or not raw_list:
+            return 0
+
+        now_ep = int(time.time())
+        remaining: List[Dict[str, Any]] = []
+        deleted_count = 0
+
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            exp_ep = int(item.get("expires_epoch") or 0)
+            b_name = str(item.get("bucket_name") or "").strip()
+            r_path = str(item.get("remote_path") or "").strip()
+            b_idx = item.get("bucket_index")
+
+            if not b_name or not r_path:
+                continue
+
+            if now_ep >= exp_ep:
+                try:
+                    ok_del, del_msg = b2_proxy.delete_file(
+                        bucket_name=b_name,
+                        remote_path=r_path,
+                        acc_index=int(b_idx) if b_idx is not None else None,
+                    )
+                    if ok_del or "404" in del_msg or "not found" in del_msg.lower():
+                        deleted_count += 1
+                        console.print(f"[cyan]🧹 Auto-padam media sementara B2 (>{B2_TEMP_RETENTION_HOURS}j):[/cyan] {b_name}/{r_path}")
+                    else:
+                        remaining.append(item)
+                except Exception:
+                    remaining.append(item)
+            else:
+                remaining.append(item)
+
+        reels_redis.set_json("b2_temp_media_registry", remaining, ttl_seconds=7 * 86400)
+        return deleted_count
+
     def archive_video_to_b2(self, video_path: Path, post_uid: str) -> List[Dict[str, Any]]:
+        """Menyimpan video sementara di B2 (`reels_temp/`) selama 3 jam sahaja dan menjadualkan auto-padam."""
+        self.cleanup_expired_b2_temp_files()
+
         proxy_url = (getattr(cfg, "CF_WORKER_B2_PROXY_STORAGE", "") or os.getenv("CF_WORKER_B2_PROXY_STORAGE", "")).strip()
         proxy_secret = (getattr(cfg, "PS2N_PROXY_SECRET", "") or os.getenv("PS2N_PROXY_SECRET", "")).strip()
         if not proxy_url or not proxy_secret or not video_path.exists():
             return []
 
-        month_tag = datetime.now(tz=MYT).strftime("%Y%m")
-        remote_key = f"reels_videos/{month_tag}/{post_uid}.mp4"
-        sig = inspect.signature(b2_proxy.upload_file)
-        params = list(sig.parameters.keys())
+        remote_key = f"reels_temp/{post_uid}.mp4"
         try:
-            if "local_path" in params and "remote_path" in params:
-                res = b2_proxy.upload_file(local_path=video_path, remote_path=remote_key)
-            elif "file_path" in params and "remote_path" in params:
-                res = b2_proxy.upload_file(file_path=video_path, remote_path=remote_key)
-            else:
-                res = b2_proxy.upload_file(video_path, remote_key)
-            return [{"file": video_path.name, "remote_key": remote_key, "result": res}]
+            res = b2_proxy.upload_file(
+                local_file=video_path,
+                remote_path=remote_key,
+                register_in_ledger=False,
+            )
+            ok_up = bool(res[0]) if isinstance(res, tuple) and len(res) >= 2 else False
+            info = res[1] if (ok_up and isinstance(res[1], dict)) else {}
+
+            if ok_up and info.get("bucket_name"):
+                now_ep = int(time.time())
+                exp_ep = now_ep + (B2_TEMP_RETENTION_HOURS * 3600)
+                reg_list = reels_redis.get_json("b2_temp_media_registry")
+                if not isinstance(reg_list, list):
+                    reg_list = []
+                reg_list.append(
+                    {
+                        "post_uid": post_uid,
+                        "bucket_name": str(info["bucket_name"]),
+                        "bucket_index": int(info.get("bucket_index") or 1),
+                        "remote_path": str(info.get("file_path") or remote_key),
+                        "uploaded_epoch": now_ep,
+                        "expires_epoch": exp_ep,
+                    }
+                )
+                reels_redis.set_json("b2_temp_media_registry", reg_list, ttl_seconds=7 * 86400)
+                console.print(
+                    f"[dim]⏳ Video dimuat naik sementara ke B2 ({info['bucket_name']}/{remote_key}) "
+                    f"— akan dipadam automatik selepas {B2_TEMP_RETENTION_HOURS} jam.[/dim]"
+                )
+
+            return [{"file": video_path.name, "remote_key": remote_key, "ttl_hours": B2_TEMP_RETENTION_HOURS, "result": res}]
         except Exception as exc:
-            console.print(f"[yellow]⚠️ Amaran muat naik video Reels ke B2: {exc}[/yellow]")
+            console.print(f"[yellow]⚠️ Amaran muat naik sementara video Reels ke B2: {exc}[/yellow]")
             return []
 
     def save_all_records(
@@ -1088,6 +1154,10 @@ def generate_dynamic_reels_story(
             f"Tulis kapsyen Reels santai daripada watak '{self_ref}' (350 - 520 aksara, tanpa emoji):"
         )
 
+        raw_llm = getattr(llm_engine, "_llm", None)
+        if raw_llm is not None and hasattr(raw_llm, "reset"):
+            raw_llm.reset()
+
         inf = llm_engine.generate_chat(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
@@ -1394,6 +1464,12 @@ def main() -> None:
     run_env = "GITHUB_ACTIONS" if is_ci else "LOCAL_WSL"
     cal_ctx = get_dynamic_myt_context()
 
+    if not args.dry_run:
+        try:
+            ReelsHistoryCoordinator().cleanup_expired_b2_temp_files()
+        except Exception:
+            pass
+
     should_run, gate_msg = should_execute_reels_slot(force_run=(args.force or args.dry_run))
     if not should_run:
         console.print(Panel(f"[bold yellow]⏭️ LANGKAU SESI REELS:[/bold yellow] {gate_msg}", border_style="yellow"))
@@ -1449,7 +1525,7 @@ def main() -> None:
 
         # 3. Ekstrak 3 Snapshot/Video + OCR 3 Gambar/Panggilan + Penggantian Pintar Klip Berwajah (X16 & X17)
         console.print(
-            f"[bold cyan]3. Mengekstrak snapshot & memproses OCR berperingkat 384px + Penapis Wajah Pintar...[/bold cyan]"
+            f"[bold cyan]3. Mengekstrak 2 snapshot/video @ 384px (1 Gambar = 1 Panggilan OCR Stateless) + Penapis Wajah Pintar...[/bold cyan]"
         )
         ocr_pkg = run_ocr_with_smart_face_replacement(
             pex_pkg=pex_res,
