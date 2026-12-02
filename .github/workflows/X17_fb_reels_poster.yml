@@ -174,6 +174,30 @@ jobs:
             echo "ℹ️ Slot jam ini dilangkau ($POST_STATUS). Laporan Telegram tidak perlu dihantar."
           fi
 
+      - name: 10B. Terbitkan Video Reels Menegak ke Bluesky (B17 - Tanpa Laporan Telegram)
+        if: always()
+        env:
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          PS2N_PEXELS_API_KEY: ${{ secrets.PS2N_PEXELS_API_KEY }}
+          PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
+          PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.force_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force"
+          fi
+          if [ -n "${{ inputs.query }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --query \"${{ inputs.query }}\""
+          fi
+          if [ -n "${{ inputs.promo_mode }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --promo-mode ${{ inputs.promo_mode }}"
+          fi
+          eval "python3 live-engine-bsky/B17_bsky_reels_persona_poster.py $EXTRA_ARGS"
+
       - name: 11. Auto-Commit & Sync Pangkalan Data SQLite (.db) ke GitHub (Auto-Rebase Safe)
         if: always() && inputs.dry_run != true
         run: |
