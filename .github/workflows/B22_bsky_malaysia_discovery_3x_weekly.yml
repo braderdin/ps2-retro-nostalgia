@@ -2,9 +2,9 @@ name: B22 - Penemuan Organik Komuniti Malaysia Bluesky (3x Seminggu 4:10 Pagi MY
 
 on:
   schedule:
-    # 3 kali seminggu pada jam 04:10 pagi MYT (Isnin, Rabu, Jumaat)
-    # 04:10 MYT (UTC+8) = 20:10 UTC hari sebelumnya (Ahad=0, Selasa=2, Khamis=4)
-    - cron: "10 20 * * 0,2,4"
+# Setiap hari (1 kali sehari) pada jam 04:10 pagi MYT
+    # 04:10 MYT (UTC+8) = 20:10 UTC hari sebelumnya
+    - cron: "10 20 * * *"
 
   workflow_dispatch:
     inputs:
@@ -34,9 +34,9 @@ on:
         default: "15"
         type: string
       like_limit:
-        description: "Bilangan tepat pos di-like setiap run (lalai: 35)"
+        description: "Bilangan tepat pos di-like setiap run (lalai: 45)"
         required: false
-        default: "35"
+        default: "45"
         type: string
 
 permissions:
@@ -70,7 +70,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests rich huggingface-hub llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 
-      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (15 Follow Baharu + 35 Like)
+      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (15 Follow Baharu + 45 Like)
         env:
           PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
           PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
@@ -79,7 +79,7 @@ jobs:
           L_LIM="${{ github.event.inputs.like_limit }}"
           CAT_IN="${{ github.event.inputs.category }}"
           [ -z "$F_LIM" ] && F_LIM="15"
-          [ -z "$L_LIM" ] && L_LIM="35"
+          [ -z "$L_LIM" ] && L_LIM="45"
           [ -z "$CAT_IN" ] && CAT_IN="auto"
 
           EXTRA_ARGS="--engage --follow-limit $F_LIM --like-limit $L_LIM --category $CAT_IN"
