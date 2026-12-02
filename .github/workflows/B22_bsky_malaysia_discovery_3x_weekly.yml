@@ -45,7 +45,7 @@ permissions:
 jobs:
   bsky-malaysia-organic-discovery:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
 
     env:
       TZ: Asia/Kuala_Lumpur
@@ -78,8 +78,8 @@ jobs:
           F_LIM="${{ github.event.inputs.follow_limit }}"
           L_LIM="${{ github.event.inputs.like_limit }}"
           CAT_IN="${{ github.event.inputs.category }}"
-          [ -z "$F_LIM" ] && F_LIM="25"
-          [ -z "$L_LIM" ] && L_LIM="25"
+          [ -z "$F_LIM" ] && F_LIM="40"
+          [ -z "$L_LIM" ] && L_LIM="40"
           [ -z "$CAT_IN" ] && CAT_IN="auto"
 
           EXTRA_ARGS="--engage --follow-limit $F_LIM --like-limit $L_LIM --category $CAT_IN"
