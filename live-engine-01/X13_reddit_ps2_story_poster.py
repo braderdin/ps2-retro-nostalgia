@@ -96,7 +96,7 @@ STORY_MAX_CHARS: int = int(os.getenv("PS2N_X13_MAX_CHARS", "750"))
 STORY_SOFT_TRIM: int = int(os.getenv("PS2N_X13_TRIM_CHARS", "740"))
 STORY_MAX_TOKENS: int = int(os.getenv("PS2N_X13_MAX_TOKENS", "460"))
 OCR_MAX_DIM: int = int(os.getenv("PS2N_X13_OCR_MAX_DIM", "384"))
-OCR_MAX_IMAGES: int = int(os.getenv("PS2N_X13_OCR_MAX_IMAGES", "1"))
+OCR_MAX_IMAGES: int = int(os.getenv("PS2N_X13_OCR_MAX_IMAGES", "4"))
 
 # Tempoh Sekatan Ulangan (60 Hari untuk 100% Sama | 5 Hari untuk Hampir Sama)
 EXACT_MATCH_THRESHOLD: float = 0.95
@@ -124,7 +124,23 @@ LAST_OUTPUT_JSON: Path = TEMP_DIR / "x13_last_reddit_post.json"
 
 MYT = timezone(timedelta(hours=8))
 
-CORE_PS2_SUBS: List[str] = ["ps2", "ps2homebrew", "PlayStation2"]
+CORE_PS2_SUBS: List[str] = [
+    "ps2",
+    "ps2homebrew",
+    "PlayStation2",
+    "ps1",
+    "psx",
+    "anbernic",
+    "RG35XX",
+    "MiyooMini",
+    "SBCGaming",
+    "retroid",
+    "Handhelds",
+    "retrogaming",
+    "RetroConsole",
+    "crtgaming",
+    "consolemodding",
+]
 
 LOW_STORY_TITLE_PATTERNS = (
     r"\bhow much is this worth\b",
@@ -192,13 +208,13 @@ REDDIT_PERSONA_MOODS: List[Dict[str, Any]] = [
     {
         "mood_id": "M1_FAKTA_TEKNIKAL",
         "label": "Mood 1 :: Fakta & Perkakasan Ketat (Anti-Halusinasi)",
-        "temperature": 0.35,
-        "top_p": 0.82,
-        "top_k": 30,
+        "temperature": 0.30,
+        "top_p": 0.80,
+        "top_k": 25,
         "repeat_penalty": 1.15,
         "instruction": (
-            "Fokus pada fakta sebenar yang kelihatan dalam gambar, teks OCR, serta topik perkakasan atau "
-            "permainan PS2 yang dibincangkan. Terangkan dengan jelas bagaimana pemilik PS2 hari ini "
+            "Fokus pada fakta sebenar daripada tajuk/huraian sumber, teks OCR (jika ada gambar), serta topik perkakasan atau "
+            "permainan PS2/retro yang dibincangkan. Terangkan dengan jelas bagaimana pemilik konsol hari ini "
             "menghidupkan semula konsol lama menggunakan storan USB/OPL atau kad memori mod tanpa menambah "
             "cerita rekaan."
         ),
@@ -206,25 +222,25 @@ REDDIT_PERSONA_MOODS: List[Dict[str, Any]] = [
     {
         "mood_id": "M2_ULASAN_KOLEKTOR",
         "label": "Mood 2 :: Ulasan Kolektor Retro Seimbang",
-        "temperature": 0.45,
-        "top_p": 0.85,
-        "top_k": 35,
+        "temperature": 0.38,
+        "top_p": 0.84,
+        "top_k": 30,
         "repeat_penalty": 1.16,
         "instruction": (
-            "Ulas butiran menarik yang kelihatan pada kover game, konsol, kabel, atau setup retro dalam gambar "
-            "dengan nada pengumpul koleksi PS2 di Malaysia yang menghargai khazanah era 2000-an, sambil "
-            "menyelitkan kemudahan main semula koleksi tersebut terus dari pendrive atau hardisk."
+            "Ulas butiran menarik yang dikongsikan dalam sumber sama ada tentang kover game, konsol, handheld retro, "
+            "atau setup klasik dengan nada pengumpul koleksi di Malaysia yang menghargai khazanah era 2000-an, sambil "
+            "menyelitkan kemudahan main semula koleksi PS2 terus dari pendrive atau hardisk."
         ),
     },
     {
         "mood_id": "M3_SEMBANG_KOMUNITI",
-        "label": "Mood 3 :: Sembang & Soalan Komuniti PS2",
-        "temperature": 0.65,
-        "top_p": 0.90,
-        "top_k": 45,
+        "label": "Mood 3 :: Sembang & Soalan Komuniti Retro",
+        "temperature": 0.45,
+        "top_p": 0.86,
+        "top_k": 35,
         "repeat_penalty": 1.15,
         "instruction": (
-            "Angkat topik atau pengalaman yang sedang dibualkan peminat PS2 dalam perbincangan tersebut "
+            "Angkat topik atau pengalaman yang sedang dibualkan peminat konsol retro dalam perbincangan tersebut "
             "dengan gaya sembang santai Malaysia, dan akhiri dengan soalan mesra supaya pembaca teruja "
             "berkongsi pengalaman mereka di ruangan komen."
         ),
@@ -232,14 +248,14 @@ REDDIT_PERSONA_MOODS: List[Dict[str, Any]] = [
     {
         "mood_id": "M4_NOSTALGIA_EKSPRESIF",
         "label": "Mood 4 :: Nostalgia Era 2000-an Ekspresif",
-        "temperature": 0.72,
-        "top_p": 0.92,
-        "top_k": 50,
-        "repeat_penalty": 1.18,
+        "temperature": 0.52,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.16,
         "instruction": (
-            "Kaitkan suasana dalam gambar dan diskusi komuniti dengan kenangan sebenar pemain PS2 di Malaysia "
+            "Kaitkan suasana diskusi komuniti dengan kenangan sebenar pemain konsol era 2000-an di Malaysia "
             "seperti menjaga save data Memory Card 8MB atau melayan game klasik bersama kawan dan adik-beradik, "
-            "sambil kekal berpandukan fakta visual dan teks yang diberikan."
+            "sambil kekal berpandukan fakta sumber yang diberikan."
         ),
     },
 ]
@@ -1141,9 +1157,10 @@ def score_ps2_candidate(cand: Dict[str, Any]) -> float:
     eng_pts = min(score, 2500) * 0.6 + (comments * 4.5)
     img_pts = (220.0 + (img_cnt * 45.0)) if img_cnt > 0 else 0.0
     hooks = (
-        "ps2", "playstation 2", "opl", "fmcb", "opentuna", "memory card",
+        "ps2", "playstation 2", "ps1", "psx", "opl", "fmcb", "opentuna", "memory card",
         "dualshock", "crt", "matrix", "modchip", "hdd", "usb", "collection",
-        "childhood", "nostalgia", "restored", "setup", "favorite", "best",
+        "anbernic", "rg35xx", "miyoo", "handheld", "retro", "retroid", "sbcgaming",
+        "garlic", "onionos", "portmaster", "childhood", "nostalgia", "restored", "setup",
     )
     hook_pts = sum(55.0 for kw in hooks if kw in title)
     body_pts = 90.0 if len(body) >= 120 else 0.0
@@ -1199,7 +1216,7 @@ def harvest_reddit_ps2_candidates() -> Tuple[List[Dict[str, Any]], List[Dict[str
     e1_posts: List[Dict[str, Any]] = []
     e1_code = 0
     for sub in CORE_PS2_SUBS:
-        url = f"https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={sub}&limit=25&sort=desc"
+        url = f"https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={sub}&limit=15&sort=desc"
         code, body, _ = _fetch_url_text(url, REDDIT_APP_HEADERS, timeout=16.0)
         e1_code = code
         if code == 200 and body:
@@ -1224,8 +1241,8 @@ def harvest_reddit_ps2_candidates() -> Tuple[List[Dict[str, Any]], List[Dict[str
     t1 = time.perf_counter()
     e2_posts: List[Dict[str, Any]] = []
     e2_code = 0
-    for sub in ("ps2", "ps2homebrew"):
-        url = f"https://api.pullpush.io/reddit/search/submission/?subreddit={sub}&size=25&sort=desc&sort_type=created_utc"
+    for sub in ("ps2", "psx", "SBCGaming", "MiyooMini", "anbernic"):
+        url = f"https://api.pullpush.io/reddit/search/submission/?subreddit={sub}&size=15&sort=desc&sort_type=created_utc"
         code, body, _ = _fetch_url_text(url, REDDIT_APP_HEADERS, timeout=16.0)
         e2_code = code
         if code == 200 and body:
@@ -1499,28 +1516,54 @@ def _prepare_fast_384px_ocr_images(image_paths: List[Path], max_dim: int = OCR_M
     return ocr_files
 
 
+def _reset_ai_contexts() -> None:
+    """Menetapkan semula memori konteks LLM/VLM (reset) sebelum setiap panggilan stateless."""
+    for holder in (vision_analyzer, llm_engine):
+        for attr in ("llm", "model", "vlm"):
+            inst = getattr(holder, attr, None)
+            if inst is not None and hasattr(inst, "reset"):
+                try:
+                    inst.reset()
+                except Exception:
+                    pass
+
+
 def _run_fast_vision_ocr_384(image_paths: List[Path], context_hint: str) -> Tuple[bool, List[Dict[str, Any]], Dict[str, Any]]:
-    """Menjalankan Vision + OCR X07 pada gambar 384px dan memadam fail sementara selepas selesai."""
+    """
+    Pemprosesan Berasingan 1 Gambar = 1 Panggilan VLM (384px):
+    Jika ada 4 gambar, VLM dipanggil 4 kali secara berasingan dengan reset() sebelum setiap gambar.
+    """
     ocr_temp_paths = _prepare_fast_384px_ocr_images(image_paths, max_dim=OCR_MAX_DIM, max_images=OCR_MAX_IMAGES)
     if not ocr_temp_paths:
         return False, [], {"error": "Tiada gambar 384px berjaya disediakan untuk OCR"}
 
+    collected_items: List[Dict[str, Any]] = []
     try:
         sig = inspect.signature(vision_analyzer.analyze_images)
-        kwargs: Dict[str, Any] = {
+        base_kwargs: Dict[str, Any] = {
             "context_hint": context_hint,
             "auto_unload": False,
             "skip_failed": True,
         }
         for dim_param in ("max_dim", "image_max_dim", "max_size", "resize_max"):
             if dim_param in sig.parameters:
-                kwargs[dim_param] = OCR_MAX_DIM
+                base_kwargs[dim_param] = OCR_MAX_DIM
                 break
-        return vision_analyzer.analyze_images(ocr_temp_paths, **kwargs)
+
+        for single_ocr_path in ocr_temp_paths:
+            _reset_ai_contexts()
+            ok_one, items_one, _ = vision_analyzer.analyze_images([single_ocr_path], **base_kwargs)
+            if ok_one and items_one:
+                collected_items.extend(items_one)
+
+        return (
+            len(collected_items) > 0,
+            collected_items,
+            {"images_processed": len(collected_items), "max_dim": OCR_MAX_DIM, "mode": "1_image_per_call"},
+        )
     finally:
         for tmp_p in ocr_temp_paths:
             tmp_p.unlink(missing_ok=True)
-
 
 # ==============================================================================
 # 5. PENAPIS SEMANTIK VECTOR & ENJIN AI STATELESS (1 TUGASAN = 1 PANGGILAN)
@@ -1710,11 +1753,15 @@ def generate_reddit_persona_post(
 
     ocr_notes: List[str] = []
     for idx, v in enumerate(vision_items, 1):
-        objs = ", ".join(v.get("detected_objects", [])) or "perkakasan PS2"
+        objs = ", ".join(v.get("detected_objects", [])) or "perkakasan retro"
         ocr_t = str(v.get("ocr_text", "None")).strip()
         angle = str(v.get("retro_nostalgia_angle", "")).strip()
         ocr_notes.append(f"- Visual {idx}: {angle} (Objek: {objs} | OCR: {ocr_t})")
-    vision_summary = "\n".join(ocr_notes) if ocr_notes else "- Visual perkakasan klasik PlayStation 2."
+    vision_summary = (
+        "\n".join(ocr_notes)
+        if (ocr_notes and image_source_type != "TEXT_ONLY_NO_IMAGE")
+        else "- Hantaran teks perbincangan komuniti tanpa lampiran gambar (fokus pada tajuk, huraian asal, dan komen komuniti; jangan sebut gambar)."
+    )
 
     comments_block = (
         "\n".join(f"- {c}" for c in top_comments[:4])
@@ -1757,8 +1804,9 @@ def generate_reddit_persona_post(
     )
 
     last_meta: Dict[str, Any] = {}
-    # 1 Tugasan = 1 Panggilan Stateless (maksimum 2 cubaan dengan parameter mood kekal tanpa naikkan suhu)
-    for attempt in range(1, 3):
+    # 1 Tugasan = 1 Panggilan Stateless (maksimum 5 cubaan dengan llm.reset() setiap kali)
+    for attempt in range(1, 6):
+        _reset_ai_contexts()
         inf = _invoke_stateless_single_call(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
@@ -1869,7 +1917,17 @@ class FacebookRedditPhotoPublisher:
         post_caption: str,
         comment_text: str,
     ) -> Dict[str, str]:
-        if len(image_paths) == 1:
+        post_id: str = ""
+        if not image_paths:
+            feed_url = f"{self.base_url}/{self.page_id}/feed"
+            feed_payload: Dict[str, Any] = self._auth_params()
+            feed_payload["message"] = post_caption
+            feed_resp = requests.post(feed_url, data=feed_payload, timeout=45)
+            feed_data = feed_resp.json()
+            if feed_resp.status_code != 200 or "error" in feed_data:
+                raise RuntimeError(f"Gagal terbit hantaran teks feed: {json.dumps(feed_data)}")
+            post_id = str(feed_data.get("id", ""))
+        elif len(image_paths) == 1:
             res = self._upload_single_photo(image_paths[0], published=True, caption=post_caption)
             post_id = str(res.get("post_id") or res.get("id") or "")
         else:
@@ -1981,32 +2039,34 @@ def main() -> None:
             reverse=True,
         )
 
-        # 3. Pilih Calon + Muat Turun Gambar + Semak 100% Anti-Duplikasi Gambar SHA-256 (60 Hari)
+        # 3. Pilih Calon (70% Utamakan Pos Bergambar | 30% Pos Teks Sahaja Tanpa Gambar, Tiada Unsplash)
         chosen_post: Optional[Dict[str, Any]] = None
         local_images: List[Path] = []
         image_sha256_list: List[str] = []
         image_source_type = "REDDIT_ORIGINAL"
-
-        candidate_pool = working_cands[: min(10, len(working_cands))]
-        random.shuffle(candidate_pool[: min(4, len(candidate_pool))])
-
         v_items: List[Dict[str, Any]] = []
-        try:
-            for cand in candidate_pool:
-                cand_imgs: List[Path] = []
-                cand_src_type = "REDDIT_ORIGINAL"
 
-                if not args.force_unsplash and cand["image_slots"]:
-                    cand_imgs = download_reddit_images(
-                        cand["image_slots"],
-                        post_id=cand["post_id"],
-                        max_images=4,
-                    )
+        image_cands = [c for c in working_cands if c.get("image_count", 0) > 0 and c.get("image_slots")]
+        text_only_cands = [c for c in working_cands if not (c.get("image_count", 0) > 0 and c.get("image_slots"))]
+        image_cands.sort(key=lambda x: (x["curation_score"], x["num_comments"]), reverse=True)
+        text_only_cands.sort(key=lambda x: (x["curation_score"], x["num_comments"]), reverse=True)
 
-                if not cand_imgs:
-                    cand_src_type = "UNSPLASH_FALLBACK"
-                    cand_imgs = fetch_unsplash_fallback_images(cand["title"], count=2)
+        prefer_image = random.random() < 0.70
 
+        def _try_pick_image_post(pool: List[Dict[str, Any]]) -> bool:
+            nonlocal chosen_post, local_images, image_sha256_list, image_source_type, v_items
+            sub_pool = pool[: min(12, len(pool))]
+            if len(sub_pool) > 1:
+                head = sub_pool[: min(4, len(sub_pool))]
+                random.shuffle(head)
+                sub_pool = head + sub_pool[min(4, len(sub_pool)) :]
+
+            for cand in sub_pool:
+                cand_imgs = download_reddit_images(
+                    cand["image_slots"],
+                    post_id=cand["post_id"],
+                    max_images=OCR_MAX_IMAGES,
+                )
                 if not cand_imgs:
                     continue
 
@@ -2021,7 +2081,10 @@ def main() -> None:
                     continue
 
                 ocr_sample_cnt = min(len(cand_imgs), OCR_MAX_IMAGES)
-                with console.status(f"[bold cyan]Menganalisis {ocr_sample_cnt}/{len(cand_imgs)} gambar r/{cand['subreddit']} (Vision + OCR Pantas {OCR_MAX_DIM}px < 24KB)...[/bold cyan]"):
+                with console.status(
+                    f"[bold cyan]Menganalisis {ocr_sample_cnt} gambar r/{cand['subreddit']} "
+                    f"(1 Gambar = 1 Panggilan VLM {OCR_MAX_DIM}px + reset)...[/bold cyan]"
+                ):
                     ok_v, items_v, _ = _run_fast_vision_ocr_384(
                         cand_imgs,
                         context_hint=cand["title"],
@@ -2036,32 +2099,42 @@ def main() -> None:
                 chosen_post = cand
                 local_images = cand_imgs
                 image_sha256_list = img_hashes
-                image_source_type = cand_src_type
+                image_source_type = "REDDIT_ORIGINAL"
                 v_items = items_v
-                break
+                return True
+            return False
+
+        def _try_pick_text_only_post(pool: List[Dict[str, Any]]) -> bool:
+            nonlocal chosen_post, local_images, image_sha256_list, image_source_type, v_items
+            if not pool:
+                return False
+            sub_pool = pool[: min(8, len(pool))]
+            if len(sub_pool) > 1:
+                head = sub_pool[: min(4, len(sub_pool))]
+                random.shuffle(head)
+                sub_pool = head + sub_pool[min(4, len(sub_pool)) :]
+            chosen_post = sub_pool[0]
+            local_images = []
+            image_sha256_list = []
+            image_source_type = "TEXT_ONLY_NO_IMAGE"
+            v_items = []
+            return True
+
+        try:
+            if prefer_image:
+                if not _try_pick_image_post(image_cands):
+                    _try_pick_text_only_post(text_only_cands)
+            else:
+                if not _try_pick_text_only_post(text_only_cands):
+                    _try_pick_image_post(image_cands)
         finally:
             vision_analyzer.unload()
 
-        if chosen_post is None or not local_images or not v_items:
-            raise RuntimeError("Tiada calon pos dengan gambar unik & analisis Vision/OCR sah ditemui pada sesi ini.")
+        if chosen_post is None:
+            raise RuntimeError("Tiada calon pos Reddit sah ditemui pada sesi ini (sama ada bergambar atau teks sahaja).")
 
         top_comments = fetch_top_reddit_comments(chosen_post["subreddit"], chosen_post["post_id"], max_comments=5)
 
-        if image_source_type == "UNSPLASH_FALLBACK":
-            valid_imgs: List[Path] = []
-            valid_hashes: List[str] = []
-            valid_v: List[Dict[str, Any]] = []
-            for idx, v_obj in enumerate(v_items):
-                if v_obj.get("is_ps2_relevant", True) and not v_obj.get("has_human_face", False):
-                    if idx < len(local_images):
-                        valid_imgs.append(local_images[idx])
-                        if idx < len(image_sha256_list):
-                            valid_hashes.append(image_sha256_list[idx])
-                        valid_v.append(v_obj)
-            if valid_imgs:
-                local_images = valid_imgs
-                image_sha256_list = valid_hashes
-                v_items = valid_v
 
         # 4. Baca Otak Memori (.db) + Padankan Produk Shopee + Olah Cerita Stateless (500-750 Aksara)
         combined_topic = f"{chosen_post['title']} {chosen_post['cleaned_text']} {' '.join(top_comments)}"
