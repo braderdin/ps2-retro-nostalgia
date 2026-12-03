@@ -62,12 +62,21 @@ def _load_engine01_module(mod_name: str) -> Any:
 
 
 cfg = _load_engine01_module("X01_config")
-_x04_mod = _load_engine01_module("X04_redis_sharded")
-_x05_mod = _load_engine01_module("X05_vector_sharded")
+try:
+    _x04_mod = _load_engine01_module("X04_redis_sharded")
+    PS2RedisShardedManager = _x04_mod.PS2RedisShardedManager
+except Exception:
+    PS2RedisShardedManager = None  # type: ignore[assignment,misc]
 
-PS2RedisShardedManager = _x04_mod.PS2RedisShardedManager
-PS2VectorShardedManager = _x05_mod.PS2VectorShardedManager
-compute_local_cosine_similarity = _x05_mod.compute_local_cosine_similarity
+try:
+    _x05_mod = _load_engine01_module("X05_vector_sharded")
+    PS2VectorShardedManager = _x05_mod.PS2VectorShardedManager
+    compute_local_cosine_similarity = _x05_mod.compute_local_cosine_similarity
+except Exception:
+    PS2VectorShardedManager = None  # type: ignore[assignment,misc]
+
+    def compute_local_cosine_similarity(text_a: str, text_b: str, dimension: int = 512) -> float:
+        return 0.0
 
 # Fail Pangkalan Data Eksklusif B22 & Fail Rujukan Sementara
 DISCOVERY_DB_PATH = DATA_DIR / "ps2_bsky_malaysia_discovery.db"
@@ -913,7 +922,7 @@ class B22KeywordNoveltyGuard:
         self.redis_mgr: Optional[PS2RedisShardedManager] = None
         self.vector_mgr: Optional[PS2VectorShardedManager] = None
 
-        if cfg.REDIS_ACCOUNTS:
+        if cfg.REDIS_ACCOUNTS and PS2RedisShardedManager is not None:
             try:
                 self.redis_mgr = PS2RedisShardedManager(
                     accounts=cfg.REDIS_ACCOUNTS,
@@ -923,7 +932,7 @@ class B22KeywordNoveltyGuard:
             except Exception:
                 self.redis_mgr = None
 
-        if cfg.VECTOR_ACCOUNTS:
+        if cfg.VECTOR_ACCOUNTS and PS2VectorShardedManager is not None:
             try:
                 self.vector_mgr = PS2VectorShardedManager(
                     accounts=cfg.VECTOR_ACCOUNTS,
