@@ -29,14 +29,14 @@ on:
           - HIBURAN_MUZIK_FILEM_MY
           - TECH_AUTOMOTIF_MY
       follow_limit:
-        description: "Bilangan tepat akaun baharu di-follow setiap run (lalai: 15)"
+        description: "Bilangan tepat akaun baharu di-follow setiap run (lalai: 25)"
         required: false
-        default: "15"
+        default: "25"
         type: string
       like_limit:
-        description: "Bilangan tepat pos di-like setiap run (lalai: 45)"
+        description: "Bilangan tepat pos di-like setiap run (lalai: 55)"
         required: false
-        default: "45"
+        default: "55"
         type: string
 
 permissions:
@@ -45,7 +45,7 @@ permissions:
 jobs:
   bsky-malaysia-organic-discovery:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 360
 
     env:
       TZ: Asia/Kuala_Lumpur
@@ -70,7 +70,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests rich huggingface-hub llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 
-      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (15 Follow Baharu + 45 Like)
+      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (25 Follow Baharu + 55 Like)
         env:
           PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
           PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
@@ -78,8 +78,8 @@ jobs:
           F_LIM="${{ github.event.inputs.follow_limit }}"
           L_LIM="${{ github.event.inputs.like_limit }}"
           CAT_IN="${{ github.event.inputs.category }}"
-          [ -z "$F_LIM" ] && F_LIM="15"
-          [ -z "$L_LIM" ] && L_LIM="45"
+          [ -z "$F_LIM" ] && F_LIM="25"
+          [ -z "$L_LIM" ] && L_LIM="55"
           [ -z "$CAT_IN" ] && CAT_IN="auto"
 
           EXTRA_ARGS="--engage --follow-limit $F_LIM --like-limit $L_LIM --category $CAT_IN"

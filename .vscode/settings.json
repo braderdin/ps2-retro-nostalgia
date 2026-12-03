@@ -1,0 +1,7 @@
+{
+  "python.analysis.extraPaths": [
+    "live-engine-01",
+    "live-engine-02-F",
+    "live-engine-bsky"
+  ]
+}
