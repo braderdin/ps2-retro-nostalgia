@@ -49,8 +49,14 @@ LIVE_ENGINE_01_DIR = PROJECT_ROOT / "live-engine-01"
 DATA_DIR = PROJECT_ROOT / "data"
 TEMP_DIR = PROJECT_ROOT / "temp"
 
+for _sys_p in (CURRENT_DIR, PROJECT_ROOT, LIVE_ENGINE_01_DIR):
+    if _sys_p.exists() and str(_sys_p) not in sys.path:
+        sys.path.insert(0, str(_sys_p))
+
 
 def _load_engine01_module(mod_name: str) -> Any:
+    if mod_name in sys.modules:
+        return sys.modules[mod_name]
     mod_path = LIVE_ENGINE_01_DIR / f"{mod_name}.py"
     spec = importlib.util.spec_from_file_location(mod_name, str(mod_path))
     if spec is None or spec.loader is None:
@@ -61,19 +67,22 @@ def _load_engine01_module(mod_name: str) -> Any:
     return module
 
 
-cfg = _load_engine01_module("X01_config")
-try:
-    _x04_mod = _load_engine01_module("X04_redis_sharded")
-    PS2RedisShardedManager = _x04_mod.PS2RedisShardedManager
-except Exception:
-    PS2RedisShardedManager = None  # type: ignore[assignment,misc]
+cfg: Any = _load_engine01_module("X01_config")
+PS2RedisShardedManager: Any = None
+PS2VectorShardedManager: Any = None
 
 try:
-    _x05_mod = _load_engine01_module("X05_vector_sharded")
-    PS2VectorShardedManager = _x05_mod.PS2VectorShardedManager
-    compute_local_cosine_similarity = _x05_mod.compute_local_cosine_similarity
-except Exception:
-    PS2VectorShardedManager = None  # type: ignore[assignment,misc]
+    _x04_mod: Any = _load_engine01_module("X04_redis_sharded")
+    PS2RedisShardedManager = getattr(_x04_mod, "PS2RedisShardedManager", None)
+except Exception as _exc_x04:
+    console.print(f"[yellow]⚠️ Amaran import X04_redis_sharded: {_exc_x04}[/yellow]")
+
+try:
+    _x05_mod: Any = _load_engine01_module("X05_vector_sharded")
+    PS2VectorShardedManager = getattr(_x05_mod, "PS2VectorShardedManager", None)
+    compute_local_cosine_similarity = getattr(_x05_mod, "compute_local_cosine_similarity")
+except Exception as _exc_x05:
+    console.print(f"[yellow]⚠️ Amaran import X05_vector_sharded: {_exc_x05}[/yellow]")
 
     def compute_local_cosine_similarity(text_a: str, text_b: str, dimension: int = 512) -> float:
         return 0.0
@@ -919,8 +928,8 @@ class B22KeywordNoveltyGuard:
     def __init__(self, store: MalaysiaDiscoveryStore, session_id: str) -> None:
         self.store = store
         self.session_id = session_id
-        self.redis_mgr: Optional[PS2RedisShardedManager] = None
-        self.vector_mgr: Optional[PS2VectorShardedManager] = None
+        self.redis_mgr: Any = None
+        self.vector_mgr: Any = None
 
         if cfg.REDIS_ACCOUNTS and PS2RedisShardedManager is not None:
             try:
