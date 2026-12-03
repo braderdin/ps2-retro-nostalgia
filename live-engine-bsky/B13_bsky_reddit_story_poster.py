@@ -4,26 +4,21 @@
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-bsky/B13_bsky_reddit_story_poster.py
 #
 # FUNGSI UTAMA:
-# 1. Pasangan Bluesky bagi X13: menarik idea & gambar komuniti Reddit retro
-#    (r/ps2, r/ps2homebrew, r/PlayStation2, r/ps1, r/psx, r/anbernic, r/RG35XX,
-#    r/MiyooMini, r/SBCGaming, r/retroid, r/Handhelds, r/retrogaming, dll.).
-# 2. Kredensial Hibrid Bersih:
-#    - Local WSL: baca daripada /home/braderdin/ps2-retro-nostalgia/.env.local
-#    - GitHub Actions: baca eksklusif daripada Secrets (PS2N_BLUESKY_HANDLE &
-#      PS2N_BLUESKY_APP_PASSWORD).
+# 1. 100% Gambar Asli Reddit + Vision OCR (384px, 1 Gambar = 1 Panggilan VLM):
+#    - Boleh menggunakan gambar & sumber Reddit yang sama daripada X13 (melalui
+#      `temp/x13_last_reddit_post.json`), atau menarik pos bergambar asli
+#      daripada subreddit retro jika sumber X13 sudah pernah disiarkan di B13.
+#    - Tiada pos teks tanpa gambar — sentiasa ada gambar & OCR sebagai rujukan.
+# 2. Ayat Lengkap & Semula Jadi (250 - 290 Grapheme) + Emoji Templat Kod:
+#    - Model 4B menjana 2 ayat lengkap Bahasa Melayu Malaysia tanpa emoji
+#      (stateless 1-task 1-call dengan llm.reset(), maksimum 5 percubaan).
+#    - Kod Python menambah emoji pembuka & penutup daripada templat kod secara
+#      deterministik dan memastikan tiada ayat terpotong di tengah jalan.
 # 3. Pengasingan Pangkalan Data SQLite3 (< 30 MB Auto-Split):
 #    - Baca & Tulis EKSKLUSIF ke `data/ps2_bsky_reddit_posts_history.db`.
-#    - Semua fail `.db` lain (`ps2_reddit_posts_history.db`,
-#      `ps2_shopee_products.db`, `ps2_skraper_catalog.db`, dll.) dibuka secara
-#      READ-ONLY (`?mode=ro`) sahaja untuk mengelakkan konflik Git.
-# 4. Penapis Anti-Ulangan & Anti-Pertindihan X13 (60 Hari):
-#    - Menyemak `temp/x13_last_reddit_post.json` & `ps2_reddit_posts_history.db`
-#      supaya B13 sentiasa memilih gambar (SHA-256) & pos Reddit yang BERBEZA
-#      daripada X13 dalam larian yang sama.
-# 5. Had 250 - 290 Grapheme + Vision OCR 384px (1 Gambar = 1 Panggilan VLM) +
-#    4 Mood Stabil + Stateless 1-Task 1-Call (5 Percubaan).
-# 6. Balasan Pertama (Connected Thread Reply #1):
-#    - 70% komen promosi produk Shopee berkaitan (jika relevan) + Link Card.
+#    - Semua fail `.db` lain dibuka secara READ-ONLY (`?mode=ro`) sahaja.
+# 4. Balasan Pertama (Reply #1):
+#    - 70% komen promosi produk Shopee berkaitan + External Link Card.
 #    - 30% komen interaksi pembaca Bahasa Melayu Malaysia tanpa sebarang pautan.
 # ==============================================================================
 
@@ -95,7 +90,6 @@ def _bootstrap_local_env_if_needed() -> None:
 _bootstrap_local_env_if_needed()
 
 cfg: Any = importlib.import_module("X01_config")
-_b2_mod: Any = importlib.import_module("X03_b2_proxy_client")
 _redis_mod: Any = importlib.import_module("X04_redis_sharded")
 _vector_mod: Any = importlib.import_module("X05_vector_sharded")
 _llm_mod: Any = importlib.import_module("X06_local_llm_engine")
@@ -104,8 +98,6 @@ os.environ.setdefault("PS2N_VISION_REPEAT_PENALTY", "1.05")
 os.environ.setdefault("PS2N_VISION_MAX_TOKENS", "512")
 _vision_mod: Any = importlib.import_module("X07_vision_ocr_analyzer")
 
-b2_proxy: Any = getattr(_b2_mod, "b2_proxy")
-compute_file_sha256: Any = getattr(_b2_mod, "compute_file_sha256")
 PS2RedisShardedManager: Any = getattr(_redis_mod, "PS2RedisShardedManager")
 PS2VectorShardedManager: Any = getattr(_vector_mod, "PS2VectorShardedManager")
 llm_engine: Any = getattr(_llm_mod, "llm_engine")
@@ -118,11 +110,11 @@ bsky_reddit_vector = PS2VectorShardedManager(namespace="ps2n_bsky_reddit")
 
 
 # ==============================================================================
-# [BAHAGIAN TUNING MANUAL B13 - 250-290 GRAPHEME, 4 MOOD & DB EKSKLUSIF]
+# [BAHAGIAN TUNING MANUAL B13 - 250-290 GRAPHEME, 100% GAMBAR & EMOJI TEMPLAT]
 # ==============================================================================
 POST_MIN_GRAPHEMES: int = int(os.getenv("PS2N_B13_MIN_GRAPHEMES", "250"))
 POST_MAX_GRAPHEMES: int = int(os.getenv("PS2N_B13_MAX_GRAPHEMES", "290"))
-STORY_MAX_TOKENS: int = int(os.getenv("PS2N_B13_MAX_TOKENS", "240"))
+STORY_MAX_TOKENS: int = int(os.getenv("PS2N_B13_MAX_TOKENS", "220"))
 OCR_MAX_DIM: int = int(os.getenv("PS2N_B13_OCR_MAX_DIM", "384"))
 OCR_MAX_IMAGES: int = int(os.getenv("PS2N_B13_OCR_MAX_IMAGES", "4"))
 BSKY_MAX_BLOB_BYTES: int = 920 * 1024  # Selamat bawah had 976.56 KB Bluesky
@@ -130,7 +122,7 @@ BSKY_MAX_BLOB_BYTES: int = 920 * 1024  # Selamat bawah had 976.56 KB Bluesky
 # Nisbah Balasan Pertama: 70% Link Produk (jika berkaitan) / 30% Interaksi Tanpa Link
 PROMO_REPLY_RATIO: float = 0.70
 
-# Tempoh Sekatan Ulangan (60 Hari untuk 100% Sama | 5 Hari untuk Hampir Sama)
+# Tempoh Sekatan Ulangan B13 Sendiri (60 Hari)
 EXACT_MATCH_THRESHOLD: float = 0.95
 EXACT_COOLDOWN_DAYS: int = 60
 SIMILAR_MATCH_THRESHOLD: float = 0.85
@@ -151,11 +143,9 @@ WORK_MEDIA_DIR: Path = TEMP_DIR / "b13_bsky_reddit_media"
 BSKY_REDDIT_HISTORY_DB_PATH: Path = DATA_DIR / "ps2_bsky_reddit_posts_history.db"
 
 # Fail .db READ-ONLY (?mode=ro) — DILARANG KERAS TULIS/UBAH
-X13_REDDIT_HISTORY_DB_PATH: Path = DATA_DIR / "ps2_reddit_posts_history.db"
 SHOPEE_DB_PATH: Path = DATA_DIR / "ps2_shopee_products.db"
 SKRAPER_DB_PATH: Path = DATA_DIR / "ps2_skraper_catalog.db"
 GAMES_DB_PATH: Path = DATA_DIR / "ps2_games_catalog.db"
-BSKY_POSTS_DB_PATH: Path = DATA_DIR / "ps2_bsky_posts_history.db"
 
 X13_LAST_OUTPUT_JSON: Path = TEMP_DIR / "x13_last_reddit_post.json"
 B13_LAST_OUTPUT_JSON: Path = TEMP_DIR / "b13_last_reddit_post.json"
@@ -192,7 +182,7 @@ LOW_STORY_TITLE_PATTERNS = (
 )
 
 REDDIT_APP_HEADERS: Dict[str, str] = {
-    "User-Agent": "linux:ps2-retro-nostalgia-bsky-curator:v1.0.0 (by /u/ps2retronostalgia)",
+    "User-Agent": "linux:ps2-retro-nostalgia-bsky-curator:v1.1.0 (by /u/ps2retronostalgia)",
     "Accept": "application/json, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 }
@@ -205,6 +195,20 @@ IMAGE_FETCH_HEADERS: Dict[str, str] = {
     "Accept": "image/avif,image/webp,image/apng,image/jpeg,image/png,image/*,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 }
+
+# Emoji Templat Deterministik dalam Kod (Bukan dijana oleh AI)
+BSKY_POST_EMOJI_WRAPPERS: List[Tuple[str, str]] = [
+    ("🎮 ", "🕹️"),
+    ("🕹️ ", "✨"),
+    ("💾 ", "🎮"),
+    ("📺 ", "🔥"),
+    ("✨ ", "🕹️"),
+    ("👾 ", "🎮"),
+    ("📀 ", "✨"),
+    ("🔥 ", "🎯"),
+    ("🎯 ", "🎮"),
+    ("💎 ", "🕹️"),
+]
 
 THREE_PERSONA_CYCLES: List[Dict[str, str]] = [
     {
@@ -233,7 +237,7 @@ BSKY_REDDIT_MOODS: List[Dict[str, Any]] = [
         "top_p": 0.80,
         "top_k": 25,
         "repeat_penalty": 1.15,
-        "instruction": "Fokus pada fakta sebenar daripada tajuk/huraian sumber serta teks OCR gambar tanpa menambah rekaan.",
+        "instruction": "Fokus pada fakta sebenar yang kelihatan dalam gambar, teks OCR, dan tajuk sumber tanpa menambah rekaan.",
     },
     {
         "mood_id": "M2_ULASAN_KOLEKTOR",
@@ -242,7 +246,7 @@ BSKY_REDDIT_MOODS: List[Dict[str, Any]] = [
         "top_p": 0.84,
         "top_k": 30,
         "repeat_penalty": 1.16,
-        "instruction": "Ulas butiran menarik tentang konsol, kover game, atau handheld retro dengan nada pengumpul koleksi di Malaysia.",
+        "instruction": "Ulas butiran menarik dalam gambar konsol, kover game, atau handheld retro dengan nada kolektor Malaysia.",
     },
     {
         "mood_id": "M3_SEMBANG_KOMUNITI",
@@ -251,7 +255,7 @@ BSKY_REDDIT_MOODS: List[Dict[str, Any]] = [
         "top_p": 0.86,
         "top_k": 35,
         "repeat_penalty": 1.15,
-        "instruction": "Angkat topik komuniti retro tersebut dengan gaya borak santai Malaysia dan akhiri dengan soalan pancing balasan.",
+        "instruction": "Angkat topik komuniti retro daripada gambar tersebut dengan gaya borak santai Malaysia dan akhiri dengan soalan ringkas.",
     },
     {
         "mood_id": "M4_NOSTALGIA_EKSPRESIF",
@@ -260,7 +264,7 @@ BSKY_REDDIT_MOODS: List[Dict[str, Any]] = [
         "top_p": 0.88,
         "top_k": 40,
         "repeat_penalty": 1.16,
-        "instruction": "Kaitkan perkongsian tersebut dengan memori sebenar pemain konsol klasik di Malaysia secara padat dan bersahaja.",
+        "instruction": "Kaitkan visual gambar tersebut dengan memori sebenar pemain konsol klasik di Malaysia secara padat dan lengkap.",
     },
 ]
 
@@ -414,7 +418,6 @@ def count_graphemes(text: str) -> int:
         cp = ord(ch)
         clusters += 1
         idx += 1
-        # Gabungkan tanda diakritik, variation selectors & ZWJ sequences
         while idx < n:
             nxt = norm[idx]
             ncp = ord(nxt)
@@ -484,19 +487,9 @@ def _open_readonly_sqlite(db_path: Path) -> Optional[sqlite3.Connection]:
 
 
 # ==============================================================================
-# 2. KOORDINATOR PANGKALAN DATA EKSKLUSIF B13 (< 30MB) & SEMAKAN READ-ONLY X13
+# 2. KOORDINATOR PANGKALAN DATA EKSKLUSIF B13 (< 30MB) & SEMAKAN READ-ONLY
 # ==============================================================================
 class BlueskyRedditCoordinator:
-    """
-    Menguruskan:
-    1. Pangkalan data SQLite3 READ/WRITE eksklusif `data/ps2_bsky_reddit_posts_history.db`
-       dengan kawalan saiz < 30 MB (mula auto-split pada 26 MB).
-    2. Semakan anti-pertindihan dengan X13 melalui bacaan `temp/x13_last_reddit_post.json`
-       dan `data/ps2_reddit_posts_history.db?mode=ro` supaya B13 sentiasa memilih gambar
-       dan pos Reddit yang berbeza daripada X13.
-    3. Pemilihan produk Shopee secara READ-ONLY daripada `data/ps2_shopee_products.db?mode=ro`.
-    """
-
     def __init__(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         TEMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -625,80 +618,15 @@ class BlueskyRedditCoordinator:
 
         return {"status": "SPLIT_COMPLETED", "created_shard": shard_path.name}
 
-    def load_x13_exclusion_set(self, now_epoch: int) -> Dict[str, Any]:
-        """
-        Mengumpul ID pos Reddit & cincangan SHA-256 gambar yang digunakan oleh X13
-        (daripada temp/x13_last_reddit_post.json & ps2_reddit_posts_history.db?mode=ro)
-        supaya B13 sentiasa memilih kandungan & gambar yang berbeza daripada X13.
-        """
-        excluded_post_ids: set[str] = set()
-        excluded_title_hashes: set[str] = set()
-        excluded_img_hashes: set[str] = set()
-
-        if X13_LAST_OUTPUT_JSON.exists():
-            try:
-                x13_data = json.loads(X13_LAST_OUTPUT_JSON.read_text(encoding="utf-8"))
-                x13_ep = int(x13_data.get("posted_epoch") or 0)
-                if x13_ep == 0 or (now_epoch - x13_ep) <= 6 * 3600:
-                    rid = str(x13_data.get("reddit_post_id") or "").strip()
-                    if rid:
-                        excluded_post_ids.add(rid)
-                    rtitle = re.sub(r"\s+", " ", str(x13_data.get("reddit_title") or "").strip().lower())
-                    if rtitle:
-                        excluded_title_hashes.add(hashlib.sha256(rtitle.encode("utf-8")).hexdigest())
-                    for h in x13_data.get("image_sha256_list") or []:
-                        if h:
-                            excluded_img_hashes.add(str(h))
-            except Exception:
-                pass
-
-        cutoff_epoch = now_epoch - (REDDIT_POST_COOLDOWN_DAYS * 86400)
-        ro_x13_conn = _open_readonly_sqlite(X13_REDDIT_HISTORY_DB_PATH)
-        if ro_x13_conn is not None:
-            try:
-                rows = ro_x13_conn.execute(
-                    """
-                    SELECT reddit_post_id, title_sha256, image_sha256_list
-                    FROM reddit_post_history
-                    WHERE posted_epoch > ?
-                    """,
-                    (cutoff_epoch,),
-                ).fetchall()
-                for rid, t_hash, img_json in rows:
-                    if rid:
-                        excluded_post_ids.add(str(rid))
-                    if t_hash:
-                        excluded_title_hashes.add(str(t_hash))
-                    try:
-                        for h in json.loads(img_json or "[]"):
-                            if h:
-                                excluded_img_hashes.add(str(h))
-                    except Exception:
-                        pass
-            except Exception:
-                pass
-            finally:
-                ro_x13_conn.close()
-
-        return {
-            "post_ids": excluded_post_ids,
-            "title_hashes": excluded_title_hashes,
-            "img_hashes": excluded_img_hashes,
-        }
-
-    def is_reddit_post_excluded_or_used(
+    def is_reddit_post_used_in_b13(
         self,
         reddit_post_id: str,
         reddit_title: str,
         now_epoch: int,
-        x13_excl: Dict[str, Any],
     ) -> Tuple[bool, str]:
         cutoff_epoch = now_epoch - (REDDIT_POST_COOLDOWN_DAYS * 86400)
         norm_title = re.sub(r"\s+", " ", (reddit_title or "").strip().lower())
         title_hash = hashlib.sha256(norm_title.encode("utf-8")).hexdigest() if norm_title else ""
-
-        if reddit_post_id in x13_excl["post_ids"] or (title_hash and title_hash in x13_excl["title_hashes"]):
-            return True, f"Sudah dipilih/disiarkan oleh X13 ({reddit_post_id}) — B13 wajib guna sumber berbeza."
 
         if reddit_post_id:
             dup_id, _ = bsky_reddit_redis.is_duplicate_fingerprint(f"b13_reddit_id:{reddit_post_id}")
@@ -729,11 +657,10 @@ class BlueskyRedditCoordinator:
 
         return False, "OK"
 
-    def are_images_used_or_shared_with_x13(
+    def are_images_used_in_b13(
         self,
         image_paths: List[Path],
         now_epoch: int,
-        x13_excl: Dict[str, Any],
     ) -> Tuple[bool, List[str], str]:
         cutoff_epoch = now_epoch - (IMAGE_SHA256_COOLDOWN_DAYS * 86400)
         hashes: List[str] = []
@@ -741,11 +668,8 @@ class BlueskyRedditCoordinator:
         for p in image_paths:
             if not p.exists():
                 continue
-            sha = compute_file_sha256(p)
+            sha = hashlib.sha256(p.read_bytes()).hexdigest()
             hashes.append(sha)
-
-            if sha in x13_excl["img_hashes"]:
-                return True, hashes, f"Gambar {p.name} (SHA256:{sha[:12]}...) bertindih dengan pilihan X13."
 
             is_dup_r, _ = bsky_reddit_redis.is_duplicate_fingerprint(f"b13_img_sha256:{sha}")
             if is_dup_r:
@@ -778,10 +702,9 @@ class BlueskyRedditCoordinator:
             finally:
                 conn.close()
 
-        return False, hashes, "Lulus (Semua gambar unik & berbeza daripada X13)"
+        return False, hashes, "Lulus (Gambar unik dalam rekod 60-hari B13)"
 
     def fetch_readonly_game_fact(self, topic_text: str) -> str:
-        """Membaca fakta katalog game secara READ-ONLY (?mode=ro) tanpa mengubah sebarang fail."""
         low_topic = topic_text.lower()
         for db_p, table_name in ((SKRAPER_DB_PATH, "skraper_catalog"), (GAMES_DB_PATH, "ps2_games")):
             ro_conn = _open_readonly_sqlite(db_p)
@@ -847,7 +770,6 @@ class BlueskyRedditCoordinator:
         return records[:limit]
 
     def is_topic_relevant_to_products(self, subreddit: str, topic_text: str) -> bool:
-        """Menyemak sama ada topik Reddit berkaitan dengan PlayStation / konsol retro / aksesori game."""
         low = f"{subreddit} {topic_text}".lower()
         relevant_keywords = (
             "ps2", "playstation", "ps1", "psx", "opl", "fmcb", "opentuna", "fortuna",
@@ -862,7 +784,6 @@ class BlueskyRedditCoordinator:
         topic_text: str,
         recent_posts: List[Dict[str, Any]],
     ) -> Optional[Dict[str, Any]]:
-        """Membaca 10 produk Shopee secara READ-ONLY (?mode=ro) tanpa mengubah fail .db tersebut."""
         ro_conn = _open_readonly_sqlite(SHOPEE_DB_PATH)
         if ro_conn is None:
             return None
@@ -915,11 +836,6 @@ class BlueskyRedditCoordinator:
         recent_posts: List[Dict[str, Any]],
         forced_mode: str = "auto",
     ) -> Dict[str, Any]:
-        """
-        Membina balasan pertama (Reply #1 <= 285 grapheme):
-        - 70% komen dengan pautan produk Shopee + Link Card (jika topik berkaitan)
-        - 30% komen interaksi pembaca Bahasa Melayu Malaysia tanpa sebarang pautan
-        """
         is_relevant = self.is_topic_relevant_to_products(subreddit, topic_text)
         if forced_mode == "promo":
             use_promo = True
@@ -964,7 +880,6 @@ class BlueskyRedditCoordinator:
                 "shopee_url": url,
             }
 
-        # 30% Interaksi Pembaca Tanpa Pautan
         used_inter = [
             int(p["reply_variant_idx"])
             for p in recent_posts
@@ -1275,6 +1190,9 @@ def normalize_raw_submission(p: Dict[str, Any], engine_name: str) -> Optional[Di
         return None
 
     img_slots = extract_reddit_image_candidates(p, max_images=OCR_MAX_IMAGES)
+    if not img_slots:
+        return None
+
     cleaned_body = clean_reddit_body(p.get("selftext") or "")
     sub = str(p.get("subreddit") or "ps2")
     permalink = str(p.get("permalink") or "")
@@ -1298,11 +1216,12 @@ def normalize_raw_submission(p: Dict[str, Any], engine_name: str) -> Optional[Di
     return cand
 
 
-def harvest_reddit_retro_candidates() -> List[Dict[str, Any]]:
+def harvest_reddit_retro_image_candidates() -> List[Dict[str, Any]]:
+    """Menarik 100% calon pos Reddit yang mempunyai gambar asal."""
     merged_by_id: Dict[str, Dict[str, Any]] = {}
 
     for sub in CORE_RETRO_SUBS:
-        url = f"https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={sub}&limit=15&sort=desc"
+        url = f"https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={sub}&limit=18&sort=desc"
         code, body = _fetch_url_text(url, REDDIT_APP_HEADERS, timeout=16.0)
         if code == 200 and body:
             try:
@@ -1312,10 +1231,10 @@ def harvest_reddit_retro_candidates() -> List[Dict[str, Any]]:
                         merged_by_id[norm["post_id"]] = norm
             except Exception:
                 pass
-        time.sleep(0.30)
+        time.sleep(0.28)
 
     for sub in ("ps2", "psx", "SBCGaming", "MiyooMini", "anbernic", "retrogaming"):
-        url = f"https://api.pullpush.io/reddit/search/submission/?subreddit={sub}&size=15&sort=desc&sort_type=created_utc"
+        url = f"https://api.pullpush.io/reddit/search/submission/?subreddit={sub}&size=18&sort=desc&sort_type=created_utc"
         code, body = _fetch_url_text(url, REDDIT_APP_HEADERS, timeout=16.0)
         if code == 200 and body:
             try:
@@ -1325,13 +1244,13 @@ def harvest_reddit_retro_candidates() -> List[Dict[str, Any]]:
                         merged_by_id[norm["post_id"]] = norm
             except Exception:
                 pass
-        time.sleep(0.30)
+        time.sleep(0.28)
 
     if len(merged_by_id) < 12:
         multi = "+".join(CORE_RETRO_SUBS[:10])
         for tag, url in (
-            ("E3_WWW_JSON", f"https://www.reddit.com/r/{multi}/hot.json?limit=25&raw_json=1"),
-            ("E3_OLD_JSON", f"https://old.reddit.com/r/{multi}/hot.json?limit=25&raw_json=1"),
+            ("E3_WWW_JSON", f"https://www.reddit.com/r/{multi}/hot.json?limit=30&raw_json=1"),
+            ("E3_OLD_JSON", f"https://old.reddit.com/r/{multi}/hot.json?limit=30&raw_json=1"),
         ):
             code, body = _fetch_url_text(url, REDDIT_APP_HEADERS, timeout=12.0)
             added = 0
@@ -1349,7 +1268,7 @@ def harvest_reddit_retro_candidates() -> List[Dict[str, Any]]:
 
     if len(merged_by_id) < 6:
         multi = "+".join(CORE_RETRO_SUBS[:8])
-        rss_url = f"https://www.reddit.com/r/{multi}/hot.rss?limit=25"
+        rss_url = f"https://www.reddit.com/r/{multi}/hot.rss?limit=30"
         code_r, xml_b = _fetch_url_text(rss_url, REDDIT_APP_HEADERS, timeout=12.0)
         if code_r == 200 and xml_b:
             try:
@@ -1367,6 +1286,8 @@ def harvest_reddit_retro_candidates() -> List[Dict[str, Any]]:
                     raw_html = c_el.text if c_el is not None and c_el.text else ""
                     img_urls = re.findall(r'href="(https?://i\.redd\.it/[^"]+)"', raw_html, re.I)
                     slots = [{"urls": [html.unescape(u).replace("&amp;", "&")]} for u in dict.fromkeys(img_urls)][:4]
+                    if not slots:
+                        continue
                     pid = id_el.text.split("_")[-1] if id_el is not None and id_el.text else f"rss_{idx}"
                     if pid not in merged_by_id:
                         cand = {
@@ -1450,37 +1371,100 @@ def _download_single_image_resilient(candidate_urls: List[str]) -> Optional[byte
     return None
 
 
+def _prepare_bsky_jpeg_item(im_raw: Image.Image, out_file: Path) -> Optional[Dict[str, Any]]:
+    try:
+        im = im_raw.convert("RGB")
+        if max(im.size) > 1280:
+            im.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+        for q in (88, 80, 72, 62):
+            im.save(out_file, format="JPEG", quality=q, optimize=True)
+            if out_file.stat().st_size <= BSKY_MAX_BLOB_BYTES:
+                break
+        if out_file.exists() and out_file.stat().st_size <= BSKY_MAX_BLOB_BYTES:
+            return {
+                "path": out_file,
+                "width": int(im.size[0]),
+                "height": int(im.size[1]),
+            }
+        out_file.unlink(missing_ok=True)
+    except Exception:
+        out_file.unlink(missing_ok=True)
+    return None
+
+
 def download_reddit_images_for_bsky(
     image_slots: List[Dict[str, Any]],
     post_id: str,
     max_images: int = 4,
 ) -> List[Dict[str, Any]]:
-    """Memuat turun & memampatkan gambar JPEG bawah 920 KB untuk Bluesky berserta dimensi aspek."""
     saved_items: List[Dict[str, Any]] = []
     for idx, slot in enumerate(image_slots[:max_images], 1):
         img_bytes = _download_single_image_resilient(slot.get("urls") or [])
         if not img_bytes:
             continue
         try:
-            im = Image.open(BytesIO(img_bytes)).convert("RGB")
-            if max(im.size) > 1280:
-                im.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
-            out_file = WORK_MEDIA_DIR / f"b13_reddit_{post_id}_{idx:02d}.jpg"
-            for q in (88, 80, 72, 62):
-                im.save(out_file, format="JPEG", quality=q, optimize=True)
-                if out_file.stat().st_size <= BSKY_MAX_BLOB_BYTES:
-                    break
-            if out_file.exists() and out_file.stat().st_size <= BSKY_MAX_BLOB_BYTES:
-                saved_items.append({
-                    "path": out_file,
-                    "width": int(im.size[0]),
-                    "height": int(im.size[1]),
-                })
-            else:
-                out_file.unlink(missing_ok=True)
+            with Image.open(BytesIO(img_bytes)) as im_raw:
+                out_file = WORK_MEDIA_DIR / f"b13_reddit_{post_id}_{idx:02d}.jpg"
+                item = _prepare_bsky_jpeg_item(im_raw, out_file)
+                if item:
+                    saved_items.append(item)
         except Exception:
             continue
     return saved_items
+
+
+def load_shared_x13_image_post(now_epoch: int) -> Optional[Dict[str, Any]]:
+    """
+    Membaca gambar & pos Reddit terkini daripada X13 (`temp/x13_last_reddit_post.json`)
+    supaya B13 boleh menggunakan gambar yang sama dengan X13 dalam larian yang sama.
+    """
+    if not X13_LAST_OUTPUT_JSON.exists():
+        return None
+    try:
+        x13_data = json.loads(X13_LAST_OUTPUT_JSON.read_text(encoding="utf-8"))
+        x13_ep = int(x13_data.get("posted_epoch") or 0)
+        if x13_ep > 0 and (now_epoch - x13_ep) > 3 * 3600:
+            return None
+
+        pid = str(x13_data.get("reddit_post_id") or "").strip()
+        sub = str(x13_data.get("subreddit") or "ps2").strip()
+        title = str(x13_data.get("reddit_title") or "").strip()
+        if not pid or not title:
+            return None
+
+        local_items: List[Dict[str, Any]] = []
+        raw_local_paths = [Path(str(p)) for p in (x13_data.get("local_image_paths") or [])]
+        for idx, lp in enumerate(raw_local_paths[:OCR_MAX_IMAGES], 1):
+            if lp.exists():
+                with Image.open(lp) as im_raw:
+                    out_file = WORK_MEDIA_DIR / f"b13_shared_x13_{pid}_{idx:02d}.jpg"
+                    prep = _prepare_bsky_jpeg_item(im_raw, out_file)
+                    if prep:
+                        local_items.append(prep)
+
+        slots = x13_data.get("image_slots") or []
+        if not local_items and slots:
+            local_items = download_reddit_images_for_bsky(slots, post_id=pid, max_images=OCR_MAX_IMAGES)
+
+        if not local_items:
+            return None
+
+        return {
+            "candidate": {
+                "post_id": pid,
+                "subreddit": sub,
+                "title": title,
+                "cleaned_text": str(x13_data.get("cleaned_text") or ""),
+                "image_slots": slots,
+                "image_count": len(local_items),
+                "permalink": str(x13_data.get("reddit_permalink") or ""),
+                "source_engine": "SHARED_FROM_X13",
+            },
+            "image_items": local_items,
+            "x13_ocr_summary": str(x13_data.get("ocr_summary") or ""),
+        }
+    except Exception:
+        return None
 
 
 def _reset_ai_contexts() -> None:
@@ -1550,7 +1534,7 @@ def _run_fast_vision_ocr_384(
 
 
 # ==============================================================================
-# 4. PENJANAAN STATELESS 250-290 GRAPHEME & PEMBINA FACETS BLUESKY
+# 4. PENJANAAN AYAT LENGKAP 250-290 GRAPHEME + EMOJI TEMPLAT DETERMINISTIK
 # ==============================================================================
 def check_b13_semantic_cooldown(
     candidate_story: str,
@@ -1597,7 +1581,8 @@ def check_b13_semantic_cooldown(
         return True, f"Lulus (Amaran Vector: {exc})", 0
 
 
-def polish_malay_micro_post(text: str, self_ref: str) -> str:
+def polish_malay_narrative_only(text: str, self_ref: str) -> str:
+    """Membersihkan output model 4B supaya tiada emoji AI & tiada istilah Indonesia."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
     text = re.sub(r"^(?:kapsyen|cerita|hasil|output|cikgu|tuan|puan|bos)[,\s:!]+", "", text, flags=re.IGNORECASE).strip()
 
@@ -1608,41 +1593,64 @@ def polish_malay_micro_post(text: str, self_ref: str) -> str:
     text = re.sub(r"\bsaya\b", self_ref, text, flags=re.IGNORECASE)
     text = re.sub(rf"(^|[.!?]\s+){self_ref}\b", lambda m: f"{m.group(1)}{self_ref.capitalize()}", text)
 
-    # Buang aksara bukan ASCII standard supaya sifar emoji dalam kapsyen utama
+    # Buang aksara bukan ASCII daripada teks mentah AI (emoji akan ditambah oleh templat kod Python)
     text = re.sub(r"[^\x20-\x7E]", " ", text)
+    text = re.sub(r"#\S+", "", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
-def compose_bounded_bsky_caption(story_bm: str, subreddit: str) -> Tuple[str, str]:
+def extract_complete_sentences(text: str) -> List[str]:
+    """Memecahkan teks kepada senarai ayat lengkap yang berakhir dengan noktah, tanda soal, atau tanda seru."""
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    complete: List[str] = []
+    for p in parts:
+        s = p.strip()
+        if len(s) >= 25 and s[-1] in ".!?":
+            # Elak serpihan pendek yang tergantung seperti 'jadi kita.'
+            word_count = len(re.findall(r"\b[a-zA-Z0-9]+\b", s))
+            if word_count >= 5:
+                complete.append(s)
+    return complete
+
+
+def format_complete_bsky_caption_with_template_emojis(
+    raw_narrative: str,
+    subreddit: str,
+) -> Optional[Tuple[str, str, int]]:
     """
-    Menggabungkan cerita Bahasa Melayu + tanda pagar deterministik supaya jumlah
-    keseluruhan `post_caption` berada tepat dalam julat 250 hingga 290 grapheme.
+    Membina kapsyen Bluesky 250 - 290 grapheme menggunakan HANYA ayat lengkap
+    digabungkan dengan templat emoji dalam kod (tanpa memotong ayat di tengah jalan).
     """
-    base_tags = "#PS2Malaysia #RetroGaming #PS2RetroNostalgia"
+    sentences = extract_complete_sentences(raw_narrative)
+    if not sentences:
+        return None
+
+    lead_emoji, footer_emoji = random.choice(BSKY_POST_EMOJI_WRAPPERS)
     sub_clean = re.sub(r"[^a-zA-Z0-9]", "", subreddit)
-    extra_tag = f" #{sub_clean}" if sub_clean and sub_clean.lower() not in ("ps2", "playstation2") else ""
+    sub_tag = f" #{sub_clean}" if sub_clean and sub_clean.lower() not in ("ps2", "playstation2") else ""
 
-    clean_body = story_bm.strip()
-    if clean_body and clean_body[-1] not in ".!?":
-        clean_body = f"{clean_body}."
+    tag_variants = [
+        f"\n\n{footer_emoji} #PS2Malaysia #RetroGaming #PS2RetroNostalgia{sub_tag}",
+        f"\n\n{footer_emoji} #PS2Malaysia #RetroGaming #PS2RetroNostalgia",
+        f"\n\n{footer_emoji} #PS2Malaysia #RetroGaming",
+    ]
 
-    candidate_tags = f"{base_tags}{extra_tag}"
-    full_caption = f"{clean_body}\n\n{candidate_tags}"
+    # Cuba gabungkan 1 hingga semua ayat lengkap yang muat dalam julat 250-290 grapheme
+    candidate_bodies: List[str] = []
+    acc = ""
+    for s in sentences:
+        acc = f"{acc} {s}".strip() if acc else s
+        candidate_bodies.append(acc)
 
-    if count_graphemes(full_caption) > POST_MAX_GRAPHEMES:
-        candidate_tags = base_tags
-        full_caption = f"{clean_body}\n\n{candidate_tags}"
+    # Utamakan gabungan ayat lengkap terpanjang yang masuk tepat dalam 250-290 grapheme
+    for body in reversed(candidate_bodies):
+        for footer in tag_variants:
+            caption = f"{lead_emoji}{body}{footer}"
+            g_cnt = count_graphemes(caption)
+            if POST_MIN_GRAPHEMES <= g_cnt <= POST_MAX_GRAPHEMES:
+                return body, caption, g_cnt
 
-    # Jika masih melebihi 290 grapheme, potong kemas pada sempadan perkataan
-    if count_graphemes(full_caption) > POST_MAX_GRAPHEMES:
-        allowed_body_len = max(180, POST_MAX_GRAPHEMES - count_graphemes(f"\n\n{candidate_tags}") - 1)
-        trimmed = clean_body[:allowed_body_len].rsplit(" ", 1)[0].rstrip(",;:- ")
-        if trimmed and trimmed[-1] not in ".!?":
-            trimmed += "."
-        clean_body = trimmed
-        full_caption = f"{clean_body}\n\n{candidate_tags}"
-
-    return clean_body, full_caption
+    return None
 
 
 def _invoke_stateless_single_call(
@@ -1710,8 +1718,7 @@ def _invoke_stateless_single_call(
 def generate_bsky_reddit_micro_post(
     reddit_post: Dict[str, Any],
     top_comments: List[str],
-    vision_items: List[Dict[str, Any]],
-    image_source_type: str,
+    vision_summary: str,
     chosen_mood: Dict[str, Any],
     recent_posts: List[Dict[str, Any]],
     game_fact: str,
@@ -1719,18 +1726,6 @@ def generate_bsky_reddit_micro_post(
 ) -> Tuple[bool, Dict[str, Any]]:
     self_ref = random.choice(["admin", "min"])
     persona_cycle = cal_ctx["persona_cycle"]
-
-    ocr_notes: List[str] = []
-    for idx, v in enumerate(vision_items, 1):
-        objs = ", ".join(v.get("detected_objects", [])) or "perkakasan retro"
-        ocr_t = str(v.get("ocr_text", "None")).strip()
-        angle = str(v.get("retro_nostalgia_angle", "")).strip()
-        ocr_notes.append(f"- Visual {idx}: {angle} (Objek: {objs} | OCR: {ocr_t})")
-    vision_summary = (
-        "\n".join(ocr_notes)
-        if (ocr_notes and image_source_type != "TEXT_ONLY_NO_IMAGE")
-        else "- Perbincangan teks komuniti retro tanpa lampiran gambar (jangan sebut gambar)."
-    )
 
     comments_block = (
         "\n".join(f"- {c}" for c in top_comments[:3])
@@ -1743,21 +1738,23 @@ def generate_bsky_reddit_micro_post(
         f"Anda ialah '{self_ref}', admin lelaki Malaysia berumur 35 tahun untuk akaun Bluesky 'PS2 Retro Nostalgia'.\n"
         f"WATAK: {persona_cycle['title']} — {persona_cycle['style_note']}\n"
         f"MOOD ({chosen_mood['label']}): {chosen_mood['instruction']}\n\n"
+        "CONTOH GAYA AYAT LENGKAP YANG BETUL (212 aksara):\n"
+        "Menarik betul tengok rekaan awal logo PlayStation yang dilakar Manabu Sakamoto tahun 1994 sebelum menjadi ikon rasmi. "
+        "Korang masih ingat lagi tak bunyi skrin boot klasik masa mula-mula hidupkan konsol dulu?\n\n"
         "PERATURAN WAJIB:\n"
-        "1. Tulis 1 perenggan padat Bahasa Melayu Malaysia yang santai (sapa pembaca 'korang' atau 'geng', bahasakan diri "
+        "1. Tulis TEPAT 2 ayat lengkap Bahasa Melayu Malaysia yang santai dan habis idea (sapa pembaca 'korang' atau 'geng', bahasakan diri "
         f"'{self_ref}'). DILARANG KERAS guna bahasa Indonesia ('ayo', 'bisa', 'banget', 'nggak', 'yuk', 'kalian', 'seru', 'keren').\n"
-        "2. Guna HANYA fakta sumber & OCR yang diberi. Jangan reka cerita luar.\n"
-        "3. Panjang teks MESTI antara 205 hingga 240 aksara sahaja (supaya cukup ruang untuk tanda pagar Bluesky 250-290 grapheme).\n"
-        "4. SIFAR emoji, SIFAR tanda pagar #, SIFAR pautan URL, SIFAR harga RM, dan tamatkan dengan noktah (.) atau tanda soal (?)."
+        "2. Guna HANYA fakta daripada gambar, OCR, dan tajuk sumber yang diberi.\n"
+        "3. Jumlah panjang 2 ayat tersebut MESTI sekitar 195 hingga 225 aksara supaya tidak terpotong.\n"
+        "4. JANGAN hasilkan sebarang emoji, tanda pagar #, pautan URL, atau harga RM. Pastikan ayat kedua ditutup kemas dengan noktah (.) atau tanda soal (?)."
     )
 
     user_prompt = (
-        f"SUMBER (r/{reddit_post['subreddit']}):\n"
-        f"- Tajuk: {reddit_post['title']}\n"
-        f"- Huraian: {reddit_post['cleaned_text'][:420] or 'Perkongsian komuniti retro.'}\n"
-        f"- Komen Komuniti:\n{comments_block}{fact_line}\n"
-        f"- Dapatan Vision/OCR:\n{vision_summary}\n\n"
-        f"Tulis 1 perenggan santai Bahasa Melayu Malaysia (205-240 aksara, tanpa emoji/hashtag) sekarang:"
+        f"SUMBER GAMBAR & TOPIK (r/{reddit_post['subreddit']}):\n"
+        f"- Tajuk Sumber: {reddit_post['title']}\n"
+        f"- Dapatan Vision & OCR Gambar:\n{vision_summary}\n"
+        f"- Komen Komuniti:\n{comments_block}{fact_line}\n\n"
+        f"Tulis TEPAT 2 ayat lengkap Bahasa Melayu Malaysia (195-225 aksara, 0 emoji, 0 hashtag) sekarang:"
     )
 
     last_meta: Dict[str, Any] = {}
@@ -1770,25 +1767,27 @@ def generate_bsky_reddit_micro_post(
             max_tokens=STORY_MAX_TOKENS,
         )
 
-        raw_clean = clean_and_scrub_bm_story(inf["raw_text"], max_chars=250)
-        polished_body = polish_malay_micro_post(raw_clean, self_ref=self_ref)
-        polished_body = re.sub(r"#\S+", "", polished_body).strip()
-        final_body, post_caption = compose_bounded_bsky_caption(polished_body, reddit_post["subreddit"])
-        g_count = count_graphemes(post_caption)
+        raw_clean = clean_and_scrub_bm_story(inf["raw_text"], max_chars=280)
+        polished_body = polish_malay_narrative_only(raw_clean, self_ref=self_ref)
 
-        low = post_caption.lower()
-        if "http://" in low or "https://" in low or "shopee.com" in low or re.search(r"\brm\s?\d+", low):
-            last_meta = {"attempt": attempt, "graphemes": g_count, "status": "Terdapat URL/harga RM"}
-            continue
-
-        if g_count < POST_MIN_GRAPHEMES or g_count > POST_MAX_GRAPHEMES:
+        bounded = format_complete_bsky_caption_with_template_emojis(
+            raw_narrative=polished_body,
+            subreddit=reddit_post["subreddit"],
+        )
+        if bounded is None:
             last_meta = {
                 "attempt": attempt,
                 "elapsed_sec": inf["elapsed_sec"],
                 "tok_per_sec": inf["tok_per_sec"],
-                "graphemes": g_count,
-                "status": f"Grapheme {g_count} di luar julat {POST_MIN_GRAPHEMES}-{POST_MAX_GRAPHEMES}",
+                "raw_len": len(polished_body),
+                "status": f"Ayat lengkap tidak jatuh dalam julat {POST_MIN_GRAPHEMES}-{POST_MAX_GRAPHEMES} grapheme, menjana semula...",
             }
+            continue
+
+        final_body, post_caption, g_count = bounded
+        low = post_caption.lower()
+        if "http://" in low or "https://" in low or "shopee.com" in low or re.search(r"\brm\s?\d+", low):
+            last_meta = {"attempt": attempt, "graphemes": g_count, "status": "Terdapat URL/harga RM"}
             continue
 
         ok_sem, sem_msg, vec_shard = check_b13_semantic_cooldown(
@@ -1818,11 +1817,10 @@ def generate_bsky_reddit_micro_post(
                 "metrics": last_meta,
             }
 
-    return False, {"error": "Gagal menjana kapsyen 250-290 grapheme selepas 5 percubaan.", "metrics": last_meta}
+    return False, {"error": "Gagal menjana ayat lengkap 250-290 grapheme selepas 5 percubaan.", "metrics": last_meta}
 
 
 def build_bsky_utf8_facets(text: str) -> List[Dict[str, Any]]:
-    """Membina app.bsky.richtext.facet mengikut indeks bait UTF-8 tepat untuk #tag dan URL."""
     facets: List[Dict[str, Any]] = []
     text_bytes = text.encode("utf-8")
 
@@ -1904,32 +1902,34 @@ class BlueskyAtProtoPublisher:
         alt_text_base: str,
         reply_pkg: Dict[str, Any],
     ) -> Dict[str, str]:
+        if not image_items:
+            raise RuntimeError("B13 mewajibkan sekurang-kurangnya 1 gambar asli Reddit untuk diterbitkan.")
+
         self.authenticate()
         now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+        embedded_images: List[Dict[str, Any]] = []
+        for idx, item in enumerate(image_items[:4], 1):
+            blob = self.upload_image_blob(item["path"])
+            embedded_images.append({
+                "alt": f"{alt_text_base[:180]} (Gambar {idx})",
+                "image": blob,
+                "aspectRatio": {"width": item["width"], "height": item["height"]},
+            })
 
         post_record: Dict[str, Any] = {
             "$type": "app.bsky.feed.post",
             "text": post_caption,
             "langs": ["ms"],
             "createdAt": now_utc,
+            "embed": {
+                "$type": "app.bsky.embed.images",
+                "images": embedded_images,
+            },
         }
         post_facets = build_bsky_utf8_facets(post_caption)
         if post_facets:
             post_record["facets"] = post_facets
-
-        if image_items:
-            embedded_images: List[Dict[str, Any]] = []
-            for idx, item in enumerate(image_items[:4], 1):
-                blob = self.upload_image_blob(item["path"])
-                embedded_images.append({
-                    "alt": f"{alt_text_base[:180]} (Gambar {idx})",
-                    "image": blob,
-                    "aspectRatio": {"width": item["width"], "height": item["height"]},
-                })
-            post_record["embed"] = {
-                "$type": "app.bsky.embed.images",
-                "images": embedded_images,
-            }
 
         res_main = requests.post(
             f"{BSKY_PDS_HOST}/xrpc/com.atproto.repo.createRecord",
@@ -1947,7 +1947,6 @@ class BlueskyAtProtoPublisher:
 
         root_ref = {"uri": str(main_data["uri"]), "cid": str(main_data["cid"])}
 
-        # Hantar Reply #1 (70% Promo Shopee + Link Card / 30% Interaksi Tanpa Link)
         time.sleep(2.0)
         reply_text = str(reply_pkg["reply_text"]).strip()
         reply_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -2004,7 +2003,7 @@ class BlueskyAtProtoPublisher:
 # 6. ALIRAN UTAMA (MAIN)
 # ==============================================================================
 def main() -> None:
-    parser = argparse.ArgumentParser(description="B13: Bluesky Reddit Retro + Vision OCR Poster")
+    parser = argparse.ArgumentParser(description="B13: Bluesky Reddit Retro + Vision OCR Poster (100% Gambar)")
     parser.add_argument("--dry-run", action="store_true", help="Uji penjanaan tanpa post ke Bluesky sebenar.")
     parser.add_argument(
         "--mood",
@@ -2037,14 +2036,12 @@ def main() -> None:
         persona_cycle = cal_ctx["persona_cycle"]
         coordinator = BlueskyRedditCoordinator()
         recent_posts = coordinator.get_recent_b13_posts(limit=12)
-        x13_excl = coordinator.load_x13_exclusion_set(cal_ctx["now_epoch"])
 
         console.print(
             Panel.fit(
                 "[bold cyan]PS2-RETRO-NOSTALGIA :: BLUESKY REDDIT RETRO + VISION OCR (B13)[/bold cyan]\n"
                 f"[dim]Persekitaran: {run_env} | Kredensial: {cred_src} ({bsky_handle or 'TIADA_HANDLE'})\n"
-                f"Had Grapheme: {POST_MIN_GRAPHEMES}-{POST_MAX_GRAPHEMES} | Rekod X13 Dikecualikan: "
-                f"{len(x13_excl['post_ids'])} pos, {len(x13_excl['img_hashes'])} hash gambar[/dim]",
+                f"Mod Media: 100% Gambar Asli Reddit + Vision OCR 384px | Had Grapheme: {POST_MIN_GRAPHEMES}-{POST_MAX_GRAPHEMES}[/dim]",
                 border_style="cyan",
             )
         )
@@ -2060,121 +2057,139 @@ def main() -> None:
             avail_moods = [m for m in BSKY_REDDIT_MOODS if m["mood_id"] != last_mood] or BSKY_REDDIT_MOODS
             chosen_mood = random.choice(avail_moods)
 
-        # 2. Tarik Calon Pos Reddit & Kecualikan Semua Pilihan X13 + Sejarah 60 Hari B13
-        with console.status("[bold cyan]Menarik calon pos retro dari Reddit & menyaring pertindihan X13...[/bold cyan]"):
-            all_cands = harvest_reddit_retro_candidates()
-
-        if not all_cands:
-            raise RuntimeError("Tiada pos sah berjaya ditarik daripada sumber Reddit retro.")
-
-        fresh_cands: List[Dict[str, Any]] = []
-        for c in all_cands:
-            is_excl, _ = coordinator.is_reddit_post_excluded_or_used(
-                reddit_post_id=c["post_id"],
-                reddit_title=c["title"],
-                now_epoch=cal_ctx["now_epoch"],
-                x13_excl=x13_excl,
-            )
-            if not is_excl:
-                fresh_cands.append(c)
-
-        if not fresh_cands:
-            raise RuntimeError("Semua calon Reddit telah digunakan oleh X13 atau B13 dalam tempoh 60 hari.")
-
-        # 3. Pilih Calon (70% Bergambar Berbeza Dari X13 | 30% Teks Sahaja Tanpa Gambar)
+        # 2. Cuba guna gambar & pos Reddit sama daripada X13 dahulu (jika belum dipost ke Bluesky dalam 60 hari)
         chosen_post: Optional[Dict[str, Any]] = None
         local_image_items: List[Dict[str, Any]] = []
         image_sha256_list: List[str] = []
         image_source_type = "REDDIT_ORIGINAL"
-        v_items: List[Dict[str, Any]] = []
+        vision_summary = ""
 
-        image_cands = [c for c in fresh_cands if c.get("image_count", 0) > 0 and c.get("image_slots")]
-        text_only_cands = [c for c in fresh_cands if not (c.get("image_count", 0) > 0 and c.get("image_slots"))]
-        image_cands.sort(key=lambda x: (x["curation_score"], x["num_comments"]), reverse=True)
-        text_only_cands.sort(key=lambda x: (x["curation_score"], x["num_comments"]), reverse=True)
+        shared_x13 = load_shared_x13_image_post(cal_ctx["now_epoch"])
+        if shared_x13 is not None:
+            s_cand = shared_x13["candidate"]
+            s_items = shared_x13["image_items"]
+            s_paths = [it["path"] for it in s_items]
+            is_used_b13, _ = coordinator.is_reddit_post_used_in_b13(
+                reddit_post_id=s_cand["post_id"],
+                reddit_title=s_cand["title"],
+                now_epoch=cal_ctx["now_epoch"],
+            )
+            dup_img_b13, s_hashes, _ = coordinator.are_images_used_in_b13(
+                s_paths,
+                now_epoch=cal_ctx["now_epoch"],
+            )
+            if not is_used_b13 and not dup_img_b13:
+                chosen_post = s_cand
+                local_image_items = s_items
+                image_sha256_list = s_hashes
+                image_source_type = "REDDIT_SHARED_X13"
+                vision_summary = shared_x13.get("x13_ocr_summary", "")
 
-        prefer_image = random.random() < 0.70
+                # Jika ringkasan OCR daripada X13 kosong, jalankan Vision OCR 384px 1-gambar-1-panggilan
+                if not vision_summary.strip():
+                    try:
+                        with console.status(
+                            f"[bold cyan]Menganalisis {len(s_paths)} gambar kongsi X13 "
+                            f"(1 Gambar = 1 Panggilan VLM {OCR_MAX_DIM}px + reset)...[/bold cyan]"
+                        ):
+                            ok_v, items_v = _run_fast_vision_ocr_384(s_paths, context_hint=s_cand["title"])
+                        if ok_v and items_v:
+                            ocr_notes = [
+                                f"- Visual {i}: {str(v.get('retro_nostalgia_angle', '')).strip()} "
+                                f"(Objek: {', '.join(v.get('detected_objects', [])) or 'konsol retro'} | "
+                                f"OCR: {str(v.get('ocr_text', 'None')).strip()})"
+                                for i, v in enumerate(items_v, 1)
+                            ]
+                            vision_summary = "\n".join(ocr_notes)
+                        else:
+                            chosen_post = None
+                    finally:
+                        vision_analyzer.unload()
+            else:
+                for p_del in s_paths:
+                    p_del.unlink(missing_ok=True)
 
-        def _try_pick_image_post(pool: List[Dict[str, Any]]) -> bool:
-            nonlocal chosen_post, local_image_items, image_sha256_list, image_source_type, v_items
-            sub_pool = pool[: min(14, len(pool))]
+        # 3. Jika sumber kongsi X13 tiada atau sudah pernah dipost di B13, tarik 100% pos bergambar asli Reddit
+        if chosen_post is None:
+            with console.status("[bold cyan]Menarik calon pos bergambar asli dari subreddit retro...[/bold cyan]"):
+                all_img_cands = harvest_reddit_retro_image_candidates()
+
+            if not all_img_cands:
+                raise RuntimeError("Tiada pos bergambar asli berjaya ditarik daripada sumber Reddit retro.")
+
+            fresh_img_cands: List[Dict[str, Any]] = []
+            for c in all_img_cands:
+                is_used, _ = coordinator.is_reddit_post_used_in_b13(
+                    reddit_post_id=c["post_id"],
+                    reddit_title=c["title"],
+                    now_epoch=cal_ctx["now_epoch"],
+                )
+                if not is_used:
+                    fresh_img_cands.append(c)
+
+            if not fresh_img_cands:
+                raise RuntimeError("Semua calon pos bergambar Reddit sudah digunakan B13 dalam tempoh 60 hari.")
+
+            fresh_img_cands.sort(key=lambda x: (x["curation_score"], x["num_comments"]), reverse=True)
+            sub_pool = fresh_img_cands[: min(25, len(fresh_img_cands))]
             if len(sub_pool) > 1:
                 head = sub_pool[: min(5, len(sub_pool))]
                 random.shuffle(head)
                 sub_pool = head + sub_pool[min(5, len(sub_pool)) :]
 
-            for cand in sub_pool:
-                cand_items = download_reddit_images_for_bsky(
-                    cand["image_slots"],
-                    post_id=cand["post_id"],
-                    max_images=OCR_MAX_IMAGES,
-                )
-                if not cand_items:
-                    continue
+            try:
+                for cand in sub_pool:
+                    cand_items = download_reddit_images_for_bsky(
+                        cand["image_slots"],
+                        post_id=cand["post_id"],
+                        max_images=OCR_MAX_IMAGES,
+                    )
+                    if not cand_items:
+                        continue
 
-                cand_paths = [it["path"] for it in cand_items]
-                dup_img, img_hashes, dup_reason = coordinator.are_images_used_or_shared_with_x13(
-                    cand_paths,
-                    now_epoch=cal_ctx["now_epoch"],
-                    x13_excl=x13_excl,
-                )
-                if dup_img:
-                    console.print(f"[yellow]⏭️ Langkau r/{cand['subreddit']} ({cand['post_id']}): {dup_reason}[/yellow]")
-                    for p_del in cand_paths:
-                        p_del.unlink(missing_ok=True)
-                    continue
+                    cand_paths = [it["path"] for it in cand_items]
+                    dup_img, img_hashes, dup_reason = coordinator.are_images_used_in_b13(
+                        cand_paths,
+                        now_epoch=cal_ctx["now_epoch"],
+                    )
+                    if dup_img:
+                        console.print(f"[yellow]⏭️ Langkau r/{cand['subreddit']} ({cand['post_id']}): {dup_reason}[/yellow]")
+                        for p_del in cand_paths:
+                            p_del.unlink(missing_ok=True)
+                        continue
 
-                with console.status(
-                    f"[bold cyan]Menganalisis {len(cand_paths)} gambar r/{cand['subreddit']} "
-                    f"(1 Gambar = 1 Panggilan VLM {OCR_MAX_DIM}px + reset)...[/bold cyan]"
-                ):
-                    ok_v, items_v = _run_fast_vision_ocr_384(cand_paths, context_hint=cand["title"])
+                    with console.status(
+                        f"[bold cyan]Menganalisis {len(cand_paths)} gambar r/{cand['subreddit']} "
+                        f"(1 Gambar = 1 Panggilan VLM {OCR_MAX_DIM}px + reset)...[/bold cyan]"
+                    ):
+                        ok_v, items_v = _run_fast_vision_ocr_384(cand_paths, context_hint=cand["title"])
 
-                if not ok_v or not items_v:
-                    console.print(f"[yellow]⏭️ Langkau r/{cand['subreddit']} ({cand['post_id']}): Vision/OCR tidak sah.[/yellow]")
-                    for p_del in cand_paths:
-                        p_del.unlink(missing_ok=True)
-                    continue
+                    if not ok_v or not items_v:
+                        console.print(f"[yellow]⏭️ Langkau r/{cand['subreddit']} ({cand['post_id']}): Vision/OCR tidak sah.[/yellow]")
+                        for p_del in cand_paths:
+                            p_del.unlink(missing_ok=True)
+                        continue
 
-                chosen_post = cand
-                local_image_items = cand_items
-                image_sha256_list = img_hashes
-                image_source_type = "REDDIT_ORIGINAL"
-                v_items = items_v
-                return True
-            return False
+                    ocr_notes = [
+                        f"- Visual {i}: {str(v.get('retro_nostalgia_angle', '')).strip()} "
+                        f"(Objek: {', '.join(v.get('detected_objects', [])) or 'konsol retro'} | "
+                        f"OCR: {str(v.get('ocr_text', 'None')).strip()})"
+                        for i, v in enumerate(items_v, 1)
+                    ]
+                    chosen_post = cand
+                    local_image_items = cand_items
+                    image_sha256_list = img_hashes
+                    image_source_type = "REDDIT_ORIGINAL"
+                    vision_summary = "\n".join(ocr_notes)
+                    break
+            finally:
+                vision_analyzer.unload()
 
-        def _try_pick_text_only_post(pool: List[Dict[str, Any]]) -> bool:
-            nonlocal chosen_post, local_image_items, image_sha256_list, image_source_type, v_items
-            if not pool:
-                return False
-            sub_pool = pool[: min(8, len(pool))]
-            if len(sub_pool) > 1:
-                head = sub_pool[: min(4, len(sub_pool))]
-                random.shuffle(head)
-                sub_pool = head + sub_pool[min(4, len(sub_pool)) :]
-            chosen_post = sub_pool[0]
-            local_image_items = []
-            image_sha256_list = []
-            image_source_type = "TEXT_ONLY_NO_IMAGE"
-            v_items = []
-            return True
-
-        try:
-            if prefer_image:
-                if not _try_pick_image_post(image_cands):
-                    _try_pick_text_only_post(text_only_cands)
-            else:
-                if not _try_pick_text_only_post(text_only_cands):
-                    _try_pick_image_post(image_cands)
-        finally:
-            vision_analyzer.unload()
-
-        if chosen_post is None:
-            raise RuntimeError("Tiada calon pos Reddit unik ditemui untuk B13 pada sesi ini.")
+        if chosen_post is None or not local_image_items or not vision_summary.strip():
+            raise RuntimeError("Tiada calon pos bergambar asli dengan Vision/OCR sah ditemui untuk B13 pada sesi ini.")
 
         top_comments = fetch_top_reddit_comments(chosen_post["subreddit"], chosen_post["post_id"], max_comments=4)
-        combined_topic = f"{chosen_post['title']} {chosen_post['cleaned_text']} {' '.join(top_comments)}"
+        combined_topic = f"{chosen_post['title']} {chosen_post.get('cleaned_text', '')} {' '.join(top_comments)}"
         game_fact = coordinator.fetch_readonly_game_fact(combined_topic)
 
         # 4. Bina Balasan Pertama (70% Promo Produk Shopee Jika Berkaitan / 30% Interaksi Tanpa Link)
@@ -2185,13 +2200,12 @@ def main() -> None:
             forced_mode=args.reply_mode,
         )
 
-        # 5. Jana Kapsyen Utama 250-290 Grapheme Secara Stateless (5 Percubaan)
-        with console.status("[bold cyan]Menjana kapsyen mikro Bluesky (250-290 grapheme | Stateless 5-Try)...[/bold cyan]"):
+        # 5. Jana 2 Ayat Lengkap 250-290 Grapheme + Templat Emoji Kod (Stateless 5-Try)
+        with console.status("[bold cyan]Menjana 2 ayat lengkap Bluesky (250-290 grapheme + emoji templat)...[/bold cyan]"):
             ok_gen, gen_pkg = generate_bsky_reddit_micro_post(
                 reddit_post=chosen_post,
                 top_comments=top_comments,
-                vision_items=v_items,
-                image_source_type=image_source_type,
+                vision_summary=vision_summary,
                 chosen_mood=chosen_mood,
                 recent_posts=recent_posts,
                 game_fact=game_fact,
@@ -2200,7 +2214,7 @@ def main() -> None:
         llm_engine.unload()
 
         if not ok_gen:
-            raise RuntimeError(f"Gagal menjana kapsyen Bluesky sah: {gen_pkg}")
+            raise RuntimeError(f"Gagal menjana ayat lengkap Bluesky sah: {gen_pkg}")
 
         prod_obj = reply_pkg.get("product")
         prod_label = (
@@ -2208,12 +2222,12 @@ def main() -> None:
             if prod_obj
             else "TIADA LINK (Interaksi Pembaca 30%)"
         )
-        plan_tbl = Table(title="1. Pelan Siaran Bluesky B13", box=box.ROUNDED, header_style="bold yellow")
+        plan_tbl = Table(title="1. Pelan Siaran Bluesky B13 (100% Gambar + OCR)", box=box.ROUNDED, header_style="bold yellow")
         plan_tbl.add_column("Komponen", style="bold white")
         plan_tbl.add_column("Butiran", style="cyan")
         plan_tbl.add_row("Sumber Reddit", f"r/{chosen_post['subreddit']} ({chosen_post['post_id']}) — {chosen_post['title'][:64]}")
-        plan_tbl.add_row("Media Bluesky", f"{len(local_image_items)} gambar ({image_source_type}) | Unik dari X13")
-        plan_tbl.add_row("Panjang Kapsyen", f"{gen_pkg['grapheme_count']} / {POST_MAX_GRAPHEMES} grapheme")
+        plan_tbl.add_row("Media Bluesky", f"{len(local_image_items)} gambar ({image_source_type})")
+        plan_tbl.add_row("Panjang Kapsyen", f"{gen_pkg['grapheme_count']} / {POST_MAX_GRAPHEMES} grapheme (Ayat Lengkap)")
         plan_tbl.add_row("Mod Balasan #1", f"{reply_pkg['reply_mode']} | {prod_label}")
         console.print(plan_tbl)
 
@@ -2231,7 +2245,7 @@ def main() -> None:
         # 6. Terbit ke Bluesky AT Protocol
         bsky_res = {"post_uri": "DRY_RUN", "post_cid": "DRY_RUN", "reply_uri": "DRY_RUN", "reply_cid": "DRY_RUN"}
         if not args.dry_run:
-            with console.status("[bold cyan]Menerbitkan pos & balasan ke Bluesky (@ps2retro.bsky.social)...[/bold cyan]"):
+            with console.status("[bold cyan]Menerbitkan pos bergambar & balasan ke Bluesky (@ps2retro.bsky.social)...[/bold cyan]"):
                 publisher = BlueskyAtProtoPublisher(handle=bsky_handle, app_password=bsky_pw)
                 bsky_res = publisher.publish_thread_with_reply(
                     post_caption=gen_pkg["post_caption"],
@@ -2252,7 +2266,7 @@ def main() -> None:
             "reddit_post_id": chosen_post["post_id"],
             "subreddit": chosen_post["subreddit"],
             "reddit_title": chosen_post["title"],
-            "reddit_permalink": chosen_post["permalink"],
+            "reddit_permalink": chosen_post.get("permalink", ""),
             "posted_at_iso": cal_ctx["now_iso"],
             "posted_epoch": cal_ctx["now_epoch"],
             "run_env": run_env,
@@ -2285,7 +2299,6 @@ def main() -> None:
 
         B13_LAST_OUTPUT_JSON.write_text(json.dumps(final_record, indent=2, ensure_ascii=False), encoding="utf-8")
 
-        # Bersihkan jurnal WAL pada fail DB eksklusif B13 sahaja
         if BSKY_REDDIT_HISTORY_DB_PATH.exists():
             w_conn = sqlite3.connect(str(BSKY_REDDIT_HISTORY_DB_PATH))
             try:

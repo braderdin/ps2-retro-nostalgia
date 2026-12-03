@@ -2039,7 +2039,7 @@ def main() -> None:
             reverse=True,
         )
 
-        # 3. Pilih Calon (70% Utamakan Pos Bergambar | 30% Pos Teks Sahaja Tanpa Gambar, Tiada Unsplash)
+        # 3. Pilih Calon (100% Pos Bergambar Asli Reddit + Vision OCR 384px)
         chosen_post: Optional[Dict[str, Any]] = None
         local_images: List[Path] = []
         image_sha256_list: List[str] = []
@@ -2047,20 +2047,15 @@ def main() -> None:
         v_items: List[Dict[str, Any]] = []
 
         image_cands = [c for c in working_cands if c.get("image_count", 0) > 0 and c.get("image_slots")]
-        text_only_cands = [c for c in working_cands if not (c.get("image_count", 0) > 0 and c.get("image_slots"))]
         image_cands.sort(key=lambda x: (x["curation_score"], x["num_comments"]), reverse=True)
-        text_only_cands.sort(key=lambda x: (x["curation_score"], x["num_comments"]), reverse=True)
 
-        prefer_image = random.random() < 0.70
+        sub_pool = image_cands[: min(25, len(image_cands))]
+        if len(sub_pool) > 1:
+            head = sub_pool[: min(5, len(sub_pool))]
+            random.shuffle(head)
+            sub_pool = head + sub_pool[min(5, len(sub_pool)) :]
 
-        def _try_pick_image_post(pool: List[Dict[str, Any]]) -> bool:
-            nonlocal chosen_post, local_images, image_sha256_list, image_source_type, v_items
-            sub_pool = pool[: min(12, len(pool))]
-            if len(sub_pool) > 1:
-                head = sub_pool[: min(4, len(sub_pool))]
-                random.shuffle(head)
-                sub_pool = head + sub_pool[min(4, len(sub_pool)) :]
-
+        try:
             for cand in sub_pool:
                 cand_imgs = download_reddit_images(
                     cand["image_slots"],
@@ -2101,39 +2096,15 @@ def main() -> None:
                 image_sha256_list = img_hashes
                 image_source_type = "REDDIT_ORIGINAL"
                 v_items = items_v
-                return True
-            return False
-
-        def _try_pick_text_only_post(pool: List[Dict[str, Any]]) -> bool:
-            nonlocal chosen_post, local_images, image_sha256_list, image_source_type, v_items
-            if not pool:
-                return False
-            sub_pool = pool[: min(8, len(pool))]
-            if len(sub_pool) > 1:
-                head = sub_pool[: min(4, len(sub_pool))]
-                random.shuffle(head)
-                sub_pool = head + sub_pool[min(4, len(sub_pool)) :]
-            chosen_post = sub_pool[0]
-            local_images = []
-            image_sha256_list = []
-            image_source_type = "TEXT_ONLY_NO_IMAGE"
-            v_items = []
-            return True
-
-        try:
-            if prefer_image:
-                if not _try_pick_image_post(image_cands):
-                    _try_pick_text_only_post(text_only_cands)
-            else:
-                if not _try_pick_text_only_post(text_only_cands):
-                    _try_pick_image_post(image_cands)
+                break
         finally:
             vision_analyzer.unload()
 
-        if chosen_post is None:
-            raise RuntimeError("Tiada calon pos Reddit sah ditemui pada sesi ini (sama ada bergambar atau teks sahaja).")
+        if chosen_post is None or not local_images or not v_items:
+            raise RuntimeError("Tiada calon pos Reddit bergambar asli dengan Vision/OCR sah ditemui pada sesi ini.")
 
         top_comments = fetch_top_reddit_comments(chosen_post["subreddit"], chosen_post["post_id"], max_comments=5)
+
 
 
         # 4. Baca Otak Memori (.db) + Padankan Produk Shopee + Olah Cerita Stateless (500-750 Aksara)
@@ -2239,6 +2210,9 @@ def main() -> None:
             "image_source_type": image_source_type,
             "image_count": len(local_images),
             "image_sha256_list": image_sha256_list,
+            "image_slots": chosen_post.get("image_slots", []),
+            "local_image_paths": [str(p) for p in local_images],
+            "cleaned_text": chosen_post.get("cleaned_text", ""),
             "ocr_summary": gen_pkg["ocr_summary"],
             "story_bm": gen_pkg["story_bm"],
             "story_chars": gen_pkg["story_chars"],
