@@ -77,10 +77,10 @@ STORY_MAX_CHARS: int = int(os.getenv("PS2N_X11_MAX_CHARS", "650"))
 STORY_SOFT_TRIM: int = int(os.getenv("PS2N_X11_TRIM_CHARS", "642"))
 STORY_MAX_TOKENS: int = int(os.getenv("PS2N_X11_MAX_TOKENS", "360"))
 
-# Ambang Jarak Masa Penapis Semantik Vector
-EXACT_MATCH_THRESHOLD: float = 0.95
+# Ambang Jarak Masa Penapis Semantik Vector & Redis
+EXACT_MATCH_THRESHOLD: float = 1.0
 EXACT_COOLDOWN_DAYS: int = 60
-SIMILAR_MATCH_THRESHOLD: float = 0.75
+SIMILAR_MATCH_THRESHOLD: float = 0.90
 SIMILAR_COOLDOWN_DAYS: int = 5
 
 # Laluan Fail Data Tempatan
@@ -942,7 +942,7 @@ class PS2DataCoordinator:
 
 
 # ==============================================================================
-# 6. PENAPIS ANTI-DUPLIKASI SEMANTIK (60 HARI EXACT / 5 HARI 75%-80% SIMILAR)
+# 6. PENAPIS ANTI-DUPLIKASI SEMANTIK (60 HARI 100% EXACT / 5 HARI 90% SIMILAR)
 # ==============================================================================
 def check_semantic_cooldown(
     candidate_story: str,
@@ -968,8 +968,8 @@ def check_semantic_cooldown(
         prev_tokens = set(re.findall(r"\b[a-z0-9]{3,}\b", prev_story))
         if cand_tokens and prev_tokens:
             jaccard = len(cand_tokens & prev_tokens) / max(1, len(cand_tokens | prev_tokens))
-            if jaccard >= 0.75 and age_days < SIMILAR_COOLDOWN_DAYS:
-                return False, f"Ditolak: Pertindihan kata {jaccard*100:.0f}% dalam tempoh {age_days:.1f} hari (had 5 hari).", 0
+            if jaccard >= SIMILAR_MATCH_THRESHOLD and age_days < SIMILAR_COOLDOWN_DAYS:
+                return False, f"Ditolak: Pertindihan kata {jaccard*100:.0f}% dalam tempoh {age_days:.1f} hari (had {SIMILAR_COOLDOWN_DAYS} hari).", 0
 
     try:
         is_dup, dup_match, vec_shard = vector_sharded.check_semantic_duplicate(
@@ -1095,6 +1095,11 @@ def _invoke_stateless_single_call(
             "tok_per_sec": tok_s,
         }
 
+    if hasattr(llm_engine, "reset"):
+        try:
+            llm_engine.reset()
+        except Exception:
+            pass
     sig = inspect.signature(llm_engine.generate_chat)
     kwargs: Dict[str, Any] = {
         "system_prompt": system_prompt,
@@ -1163,7 +1168,7 @@ def generate_admin_text_only_post(
     )
 
     last_meta: Dict[str, Any] = {}
-    for attempt in range(1, 3):
+    for attempt in range(1, 6):
         inf = _invoke_stateless_single_call(
             system_prompt=system_prompt,
             user_prompt=user_prompt,

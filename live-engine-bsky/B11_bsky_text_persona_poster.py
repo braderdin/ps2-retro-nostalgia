@@ -107,11 +107,11 @@ BSKY_MAX_GRAPHEMES: int = 290
 BSKY_HARD_LIMIT: int = 300
 BSKY_MAX_TOKENS: int = 195
 
-# Ambang Penapis Semantik Vector (X05)
-EXACT_MATCH_THRESHOLD: float = 0.92
+# Ambang Penapis Semantik Vector & Redis (X05 / X04)
+EXACT_MATCH_THRESHOLD: float = 1.0
 EXACT_COOLDOWN_DAYS: int = 60
-SIMILAR_MATCH_THRESHOLD: float = 0.72
-SIMILAR_COOLDOWN_DAYS: int = 14
+SIMILAR_MATCH_THRESHOLD: float = 0.90
+SIMILAR_COOLDOWN_DAYS: int = 5
 
 DATA_DIR: Path = Path(getattr(cfg, "DATA_DIR", PROJECT_ROOT / "data"))
 TEMP_DIR: Path = Path(getattr(cfg, "TEMP_DIR", PROJECT_ROOT / "temp"))
@@ -706,25 +706,46 @@ class BlueskyBrainCoordinator:
             conn.close()
 
     def get_recent_history(self, limit: int = 20) -> List[Dict[str, Any]]:
-        if not BSKY_HISTORY_DB_PATH.exists():
-            return []
-        conn = sqlite3.connect(str(BSKY_HISTORY_DB_PATH))
-        conn.row_factory = sqlite3.Row
+        records: List[Dict[str, Any]] = []
+        seen_hashes = set()
+
         try:
-            rows = conn.execute(
-                """
-                SELECT posted_at_iso, posted_epoch, persona_ref, post_mode, mood_id,
-                       angle_id, opener_id, game_title, story_bm, story_hash,
-                       shopee_product_code, shopee_url, reply_variant_idx
-                FROM bsky_post_history
-                ORDER BY posted_epoch DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-            return [dict(r) for r in rows]
-        finally:
-            conn.close()
+            redis_items = redis_sharded.get_rolling_history(stream="bluesky", limit=limit)
+            for obj in redis_items:
+                if isinstance(obj, dict):
+                    h = str(obj.get("story_hash", ""))
+                    if h and h not in seen_hashes:
+                        seen_hashes.add(h)
+                        records.append(obj)
+        except Exception:
+            pass
+
+        if BSKY_HISTORY_DB_PATH.exists():
+            conn = sqlite3.connect(str(BSKY_HISTORY_DB_PATH))
+            conn.row_factory = sqlite3.Row
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT posted_at_iso, posted_epoch, persona_ref, post_mode, mood_id,
+                           angle_id, opener_id, game_title, story_bm, story_hash,
+                           shopee_product_code, shopee_url, reply_variant_idx
+                    FROM bsky_post_history
+                    ORDER BY posted_epoch DESC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
+                for r in rows:
+                    d = dict(r)
+                    h = str(d.get("story_hash", ""))
+                    if h and h not in seen_hashes:
+                        seen_hashes.add(h)
+                        records.append(d)
+            finally:
+                conn.close()
+
+        records.sort(key=lambda x: int(x.get("posted_epoch", 0)), reverse=True)
+        return records[:limit]
 
     def choose_post_mode_80_20(self, recent: List[Dict[str, Any]], forced_mode: str = "") -> str:
         """
@@ -1047,6 +1068,7 @@ class BlueskyBrainCoordinator:
                     "post_mode": record["post_mode"],
                     "angle_id": record["angle_id"],
                     "game_title": record["game_title"],
+                    "story_bm": record["story_bm"],
                     "story_hash": record["story_hash"],
                     "shopee_product_code": record["shopee_product_code"],
                 },
@@ -1166,20 +1188,21 @@ def check_semantic_and_history_uniqueness(
 
     for prev in recent:
         prev_story = re.sub(r"\s+", " ", str(prev.get("story_bm", "")).strip().lower())
-        if not prev_story:
-            continue
-        prev_hash = str(prev.get("story_hash") or hashlib.sha256(prev_story.encode("utf-8")).hexdigest())
+        prev_hash = str(prev.get("story_hash") or (hashlib.sha256(prev_story.encode("utf-8")).hexdigest() if prev_story else ""))
         prev_epoch = int(prev.get("posted_epoch", 0))
         age_days = max(0.0, (now_epoch - prev_epoch) / 86400.0) if prev_epoch > 0 else 0.0
 
-        if cand_hash == prev_hash and age_days < EXACT_COOLDOWN_DAYS:
-            return False, f"Ditolak: Ayat 100% sama pernah dipost {age_days:.1f} hari lalu.", 0
+        if prev_hash and cand_hash == prev_hash and age_days < EXACT_COOLDOWN_DAYS:
+            return False, f"Ditolak: Ayat 100% sama pernah dipost {age_days:.1f} hari lalu (had {EXACT_COOLDOWN_DAYS} hari).", 0
+
+        if not prev_story:
+            continue
 
         prev_tokens = set(re.findall(r"\b[a-z0-9]{3,}\b", prev_story))
         if cand_tokens and prev_tokens:
             jaccard = len(cand_tokens & prev_tokens) / max(1, len(cand_tokens | prev_tokens))
-            if jaccard >= 0.65 and age_days < SIMILAR_COOLDOWN_DAYS:
-                return False, f"Ditolak: Pertindihan kata {jaccard*100:.0f}% dalam {age_days:.1f} hari.", 0
+            if jaccard >= SIMILAR_MATCH_THRESHOLD and age_days < SIMILAR_COOLDOWN_DAYS:
+                return False, f"Ditolak: Pertindihan kata {jaccard*100:.0f}% dalam {age_days:.1f} hari (had {SIMILAR_COOLDOWN_DAYS} hari).", 0
 
     try:
         is_dup, dup_match, vec_shard = vector_sharded.check_semantic_duplicate(
@@ -1229,6 +1252,11 @@ def _call_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, An
         usage = resp.get("usage") or {}
         comp_tokens = int(usage.get("completion_tokens") or max(1, len(raw_text) // 4))
     else:
+        if hasattr(llm_engine, "reset"):
+            try:
+                llm_engine.reset()
+            except Exception:
+                pass
         sig = inspect.signature(llm_engine.generate_chat)
         kwargs: Dict[str, Any] = {
             "system_prompt": system_prompt,
@@ -1316,7 +1344,7 @@ def generate_and_pack_bluesky_post(
     )
 
     last_diag: Dict[str, Any] = {}
-    for attempt in range(1, 4):
+    for attempt in range(1, 6):
         inf = _call_stateless_llm(system_prompt=system_prompt, user_prompt=user_prompt, mood=mood)
         cleaned = scrub_human_bm_text(inf["raw_text"], self_ref=self_ref)
 
