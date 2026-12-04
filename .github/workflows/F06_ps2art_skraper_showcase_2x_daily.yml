@@ -96,11 +96,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: 7. Cache Model GGUF (Qwen3.5-4B-Q4_K_M)
+      - name: 7. Cache Model GGUF + VLM Projector (Qwen3.5-4B-Q4_K_M + mmproj-F16)
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-qwen35-4b-gguf-v1
+          key: hf-qwen35-4b-vlm-v1
+
 
       - name: 8. Terbitkan Siaran Katalog PS2 (F06)
         run: |
