@@ -156,7 +156,7 @@ def upsert_x13_schedules(qstash_url: str, qstash_token: str, gh_pat: str) -> Non
         resp = requests.post(
             endpoint,
             headers=headers,
-            json={"ref": BRANCH},
+            json={"ref": BRANCH, "inputs": {"trigger_source": "qstash"}},
             timeout=25,
         )
         if resp.status_code not in (200, 201):
