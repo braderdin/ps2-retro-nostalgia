@@ -85,25 +85,32 @@ jobs:
       - name: 4. Checkout Repository
         uses: actions/checkout@v4
 
-      - name: 5. Setup Python 3.12 & Cache Dependencies
+      - name: 5. Setup Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
 
-      - name: 6. Install Python Libraries
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: 7. Cache Model GGUF + VLM Projector (Qwen3.5-4B-Q4_K_M + mmproj-F16)
+      - name: 6. Cache Model GGUF + VLM Projector (Qwen3.5-4B-Q4_K_M + mmproj-F16)
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: hf-qwen35-4b-vlm-v1
 
+      - name: 7. Pulihkan / Simpan Cache Pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-qwen35-prod-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-qwen35-prod-
 
-      - name: 8. Terbitkan Siaran Katalog PS2 (F06)
+      - name: 8. Install Python Libraries
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+
+      - name: 9. Terbitkan Siaran Katalog PS2 (F06)
         run: |
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             python3 live-engine-02-F/F06_fb_skraper_showcase_poster.py --dry-run
@@ -111,7 +118,7 @@ jobs:
             python3 live-engine-02-F/F06_fb_skraper_showcase_poster.py
           fi
 
-      - name: 9. Terbitkan Connected Thread Katalog PS2 ke Bluesky (B06)
+      - name: 10. Terbitkan Connected Thread Katalog PS2 ke Bluesky (B06)
         if: always()
         run: |
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
@@ -122,7 +129,7 @@ jobs:
             python3 live-engine-bsky/B06_bsky_skraper_showcase_poster.py
           fi
 
-      - name: 10. Auto-Commit & Auto-Rebase Pangkalan Data Katalog, Shopee & Bluesky
+      - name: 11. Auto-Commit & Auto-Rebase Pangkalan Data Katalog, Shopee & Bluesky
         if: always() && github.event.inputs.dry_run != 'true'
         run: |
           git config user.name "github-actions[bot]"

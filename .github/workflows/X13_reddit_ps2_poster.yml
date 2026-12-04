@@ -153,6 +153,7 @@ jobs:
           python-version: "3.12"
 
       - name: 6. Cache Model GGUF + VLM Projector (Qwen3.5-4B-Q4_K_M + mmproj-F16)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface

@@ -94,23 +94,29 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 5. Sediakan Python 3.12 & Cache Pustaka
+      - name: 5. Sediakan Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
-          cache-dependency-path: "requirements.txt"
 
-      - name: 6. Pasang Kebergantungan Python
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: 7. Cache Model GGUF Hugging Face
+      - name: 6. Cache Model GGUF + VLM Projector (Qwen3.5-4B-Q4_K_M + mmproj-F16)
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-gguf-qwen35-4b-v1
+          key: hf-qwen35-4b-vlm-v1
+
+      - name: 7. Pulihkan / Simpan Cache Pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-qwen35-prod-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-qwen35-prod-
+
+      - name: 8. Pasang Kebergantungan Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
       - name: 8. Jalankan Persona AI #4 Unsplash Gallery (X19)
         id: fb_unsplash_post
