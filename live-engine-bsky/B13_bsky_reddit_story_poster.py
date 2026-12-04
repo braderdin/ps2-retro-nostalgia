@@ -112,9 +112,9 @@ bsky_reddit_vector = PS2VectorShardedManager(namespace="ps2n_bsky_reddit")
 # ==============================================================================
 # [BAHAGIAN TUNING MANUAL B13 - 250-290 GRAPHEME, 100% GAMBAR & EMOJI TEMPLAT]
 # ==============================================================================
-POST_MIN_GRAPHEMES: int = int(os.getenv("PS2N_B13_MIN_GRAPHEMES", "250"))
+POST_MIN_GRAPHEMES: int = int(os.getenv("PS2N_B13_MIN_GRAPHEMES", "215"))
 POST_MAX_GRAPHEMES: int = int(os.getenv("PS2N_B13_MAX_GRAPHEMES", "290"))
-STORY_MAX_TOKENS: int = int(os.getenv("PS2N_B13_MAX_TOKENS", "220"))
+STORY_MAX_TOKENS: int = int(os.getenv("PS2N_B13_MAX_TOKENS", "260"))
 OCR_MAX_DIM: int = int(os.getenv("PS2N_B13_OCR_MAX_DIM", "384"))
 OCR_MAX_IMAGES: int = int(os.getenv("PS2N_B13_OCR_MAX_IMAGES", "4"))
 BSKY_MAX_BLOB_BYTES: int = 920 * 1024  # Selamat bawah had 976.56 KB Bluesky
@@ -1585,6 +1585,7 @@ def polish_malay_narrative_only(text: str, self_ref: str) -> str:
     """Membersihkan output model 4B supaya tiada emoji AI & tiada istilah Indonesia."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
     text = re.sub(r"^(?:kapsyen|cerita|hasil|output|cikgu|tuan|puan|bos)[,\s:!]+", "", text, flags=re.IGNORECASE).strip()
+    text = text.strip("\"'“”‘’ ")
 
     for pattern, repl in INDONESIAN_REPLACEMENTS:
         text = re.sub(pattern, repl, text, flags=re.IGNORECASE)
@@ -1601,14 +1602,14 @@ def polish_malay_narrative_only(text: str, self_ref: str) -> str:
 
 def extract_complete_sentences(text: str) -> List[str]:
     """Memecahkan teks kepada senarai ayat lengkap yang berakhir dengan noktah, tanda soal, atau tanda seru."""
-    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    parts = re.split(r"(?<=[.!?])(?:[\"'”’\)]+)?\s+", text.strip())
     complete: List[str] = []
     for p in parts:
         s = p.strip()
-        if len(s) >= 25 and s[-1] in ".!?":
-            # Elak serpihan pendek yang tergantung seperti 'jadi kita.'
-            word_count = len(re.findall(r"\b[a-zA-Z0-9]+\b", s))
-            if word_count >= 5:
+        core_end = s.rstrip("\"'”’)")
+        if len(core_end) >= 20 and core_end[-1] in ".!?":
+            word_count = len(re.findall(r"\b[a-zA-Z0-9]+\b", core_end))
+            if word_count >= 4:
                 complete.append(s)
     return complete
 
@@ -1616,14 +1617,15 @@ def extract_complete_sentences(text: str) -> List[str]:
 def format_complete_bsky_caption_with_template_emojis(
     raw_narrative: str,
     subreddit: str,
-) -> Optional[Tuple[str, str, int]]:
+) -> Tuple[Optional[Tuple[str, str, int]], Optional[Tuple[str, str, int]]]:
     """
-    Membina kapsyen Bluesky 250 - 290 grapheme menggunakan HANYA ayat lengkap
+    Membina kapsyen Bluesky 215 - 290 grapheme menggunakan HANYA ayat lengkap
     digabungkan dengan templat emoji dalam kod (tanpa memotong ayat di tengah jalan).
+    Memulangkan (ideal_fit, near_fit_fallback).
     """
     sentences = extract_complete_sentences(raw_narrative)
     if not sentences:
-        return None
+        return None, None
 
     lead_emoji, footer_emoji = random.choice(BSKY_POST_EMOJI_WRAPPERS)
     sub_clean = re.sub(r"[^a-zA-Z0-9]", "", subreddit)
@@ -1632,25 +1634,34 @@ def format_complete_bsky_caption_with_template_emojis(
     tag_variants = [
         f"\n\n{footer_emoji} #PS2Malaysia #RetroGaming #PS2RetroNostalgia{sub_tag}",
         f"\n\n{footer_emoji} #PS2Malaysia #RetroGaming #PS2RetroNostalgia",
+        f"\n\n{footer_emoji} #PS2Malaysia #RetroGaming{sub_tag}",
         f"\n\n{footer_emoji} #PS2Malaysia #RetroGaming",
+        f"\n\n{footer_emoji} #RetroGaming",
     ]
+    # Nyahduplikasi tag_variants sambil mengekalkan susunan
+    tag_variants = list(dict.fromkeys(tag_variants))
 
-    # Cuba gabungkan 1 hingga semua ayat lengkap yang muat dalam julat 250-290 grapheme
     candidate_bodies: List[str] = []
     acc = ""
     for s in sentences:
         acc = f"{acc} {s}".strip() if acc else s
         candidate_bodies.append(acc)
 
-    # Utamakan gabungan ayat lengkap terpanjang yang masuk tepat dalam 250-290 grapheme
+    ideal_fit: Optional[Tuple[str, str, int]] = None
+    near_fit: Optional[Tuple[str, str, int]] = None
+
     for body in reversed(candidate_bodies):
         for footer in tag_variants:
             caption = f"{lead_emoji}{body}{footer}"
             g_cnt = count_graphemes(caption)
             if POST_MIN_GRAPHEMES <= g_cnt <= POST_MAX_GRAPHEMES:
-                return body, caption, g_cnt
+                if ideal_fit is None:
+                    ideal_fit = (body, caption, g_cnt)
+            elif 175 <= g_cnt <= POST_MAX_GRAPHEMES:
+                if near_fit is None or g_cnt > near_fit[2]:
+                    near_fit = (body, caption, g_cnt)
 
-    return None
+    return ideal_fit, near_fit
 
 
 def _invoke_stateless_single_call(
@@ -1738,15 +1749,16 @@ def generate_bsky_reddit_micro_post(
         f"Anda ialah '{self_ref}', admin lelaki Malaysia berumur 35 tahun untuk akaun Bluesky 'PS2 Retro Nostalgia'.\n"
         f"WATAK: {persona_cycle['title']} — {persona_cycle['style_note']}\n"
         f"MOOD ({chosen_mood['label']}): {chosen_mood['instruction']}\n\n"
-        "CONTOH GAYA AYAT LENGKAP YANG BETUL (212 aksara):\n"
-        "Menarik betul tengok rekaan awal logo PlayStation yang dilakar Manabu Sakamoto tahun 1994 sebelum menjadi ikon rasmi. "
-        "Korang masih ingat lagi tak bunyi skrin boot klasik masa mula-mula hidupkan konsol dulu?\n\n"
+        "CONTOH GAYA 2-3 AYAT LENGKAP YANG BETUL (224 aksara):\n"
+        "Menarik betul tengok koleksi majalah permainan video klasik yang masih terjaga rapi macam ni. "
+        "Zaman sebelum ada internet laju dulu, majalah macam ni lah jadi rujukan utama kita cari kod rahsia game. "
+        "Korang pernah kumpul juga ke?\n\n"
         "PERATURAN WAJIB:\n"
-        "1. Tulis TEPAT 2 ayat lengkap Bahasa Melayu Malaysia yang santai dan habis idea (sapa pembaca 'korang' atau 'geng', bahasakan diri "
+        "1. Tulis 2 hingga 3 ayat lengkap Bahasa Melayu Malaysia yang santai dan habis idea (sapa pembaca 'korang' atau 'geng', bahasakan diri "
         f"'{self_ref}'). DILARANG KERAS guna bahasa Indonesia ('ayo', 'bisa', 'banget', 'nggak', 'yuk', 'kalian', 'seru', 'keren').\n"
         "2. Guna HANYA fakta daripada gambar, OCR, dan tajuk sumber yang diberi.\n"
-        "3. Jumlah panjang 2 ayat tersebut MESTI sekitar 195 hingga 225 aksara supaya tidak terpotong.\n"
-        "4. JANGAN hasilkan sebarang emoji, tanda pagar #, pautan URL, atau harga RM. Pastikan ayat kedua ditutup kemas dengan noktah (.) atau tanda soal (?)."
+        "3. Jumlah panjang keseluruhan 2-3 ayat tersebut MESTI sekitar 210 hingga 245 aksara supaya padat dan tidak terpotong.\n"
+        "4. JANGAN hasilkan sebarang emoji, tanda pagar #, pautan URL, atau harga RM. Pastikan ayat terakhir ditutup kemas dengan noktah (.) atau tanda soal (?)."
     )
 
     user_prompt = (
@@ -1754,10 +1766,12 @@ def generate_bsky_reddit_micro_post(
         f"- Tajuk Sumber: {reddit_post['title']}\n"
         f"- Dapatan Vision & OCR Gambar:\n{vision_summary}\n"
         f"- Komen Komuniti:\n{comments_block}{fact_line}\n\n"
-        f"Tulis TEPAT 2 ayat lengkap Bahasa Melayu Malaysia (195-225 aksara, 0 emoji, 0 hashtag) sekarang:"
+        f"Tulis 2 hingga 3 ayat lengkap Bahasa Melayu Malaysia (210-245 aksara, 0 emoji, 0 hashtag) sekarang:"
     )
 
     last_meta: Dict[str, Any] = {}
+    best_fallback: Optional[Dict[str, Any]] = None
+
     for attempt in range(1, 6):
         _reset_ai_contexts()
         inf = _invoke_stateless_single_call(
@@ -1767,24 +1781,26 @@ def generate_bsky_reddit_micro_post(
             max_tokens=STORY_MAX_TOKENS,
         )
 
-        raw_clean = clean_and_scrub_bm_story(inf["raw_text"], max_chars=280)
+        raw_clean = clean_and_scrub_bm_story(inf["raw_text"], max_chars=340)
         polished_body = polish_malay_narrative_only(raw_clean, self_ref=self_ref)
 
-        bounded = format_complete_bsky_caption_with_template_emojis(
+        ideal_fit, near_fit = format_complete_bsky_caption_with_template_emojis(
             raw_narrative=polished_body,
             subreddit=reddit_post["subreddit"],
         )
-        if bounded is None:
+
+        chosen_tuple = ideal_fit or near_fit
+        if chosen_tuple is None:
             last_meta = {
                 "attempt": attempt,
                 "elapsed_sec": inf["elapsed_sec"],
                 "tok_per_sec": inf["tok_per_sec"],
                 "raw_len": len(polished_body),
-                "status": f"Ayat lengkap tidak jatuh dalam julat {POST_MIN_GRAPHEMES}-{POST_MAX_GRAPHEMES} grapheme, menjana semula...",
+                "status": "Tiada ayat lengkap sah dalam julat <=290 grapheme, menjana semula...",
             }
             continue
 
-        final_body, post_caption, g_count = bounded
+        final_body, post_caption, g_count = chosen_tuple
         low = post_caption.lower()
         if "http://" in low or "https://" in low or "shopee.com" in low or re.search(r"\brm\s?\d+", low):
             last_meta = {"attempt": attempt, "graphemes": g_count, "status": "Terdapat URL/harga RM"}
@@ -1804,20 +1820,32 @@ def generate_bsky_reddit_micro_post(
             "status": sem_msg,
             "vector_shard": vec_shard,
         }
-        if ok_sem:
-            story_hash = hashlib.sha256(final_body.lower().encode("utf-8")).hexdigest()
-            return True, {
-                "persona_ref": self_ref,
-                "story_bm": final_body,
-                "post_caption": post_caption,
-                "grapheme_count": g_count,
-                "story_hash": story_hash,
-                "vector_shard": vec_shard,
-                "ocr_summary": vision_summary,
-                "metrics": last_meta,
-            }
 
-    return False, {"error": "Gagal menjana ayat lengkap 250-290 grapheme selepas 5 percubaan.", "metrics": last_meta}
+        if not ok_sem:
+            continue
+
+        story_hash = hashlib.sha256(final_body.lower().encode("utf-8")).hexdigest()
+        pkg = {
+            "persona_ref": self_ref,
+            "story_bm": final_body,
+            "post_caption": post_caption,
+            "grapheme_count": g_count,
+            "story_hash": story_hash,
+            "vector_shard": vec_shard,
+            "ocr_summary": vision_summary,
+            "metrics": last_meta,
+        }
+
+        if ideal_fit is not None:
+            return True, pkg
+
+        if best_fallback is None or g_count > best_fallback["grapheme_count"]:
+            best_fallback = pkg
+
+    if best_fallback is not None:
+        return True, best_fallback
+
+    return False, {"error": "Gagal menjana ayat lengkap Bluesky sah selepas 5 percubaan.", "metrics": last_meta}
 
 
 def build_bsky_utf8_facets(text: str) -> List[Dict[str, Any]]:
