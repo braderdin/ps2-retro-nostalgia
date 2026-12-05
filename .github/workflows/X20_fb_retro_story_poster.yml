@@ -1,6 +1,28 @@
 name: X20 - Persona AI 5 FB + Bluesky + Threads Stories 24-Jam Bermuzik
 
 on:
+#  schedule:
+    # Isnin: 08:45 MYT (00:45 UTC) & 18:45 MYT (10:45 UTC)
+#    - cron: "45 0 * * 1"
+#    - cron: "45 10 * * 1"
+    # Selasa: 09:45 MYT (01:45 UTC) & 19:45 MYT (11:45 UTC)
+#    - cron: "45 1 * * 2"
+#    - cron: "45 11 * * 2"
+    # Rabu: 10:45 MYT (02:45 UTC) & 20:45 MYT (12:45 UTC)
+#    - cron: "45 2 * * 3"
+#    - cron: "45 12 * * 3"
+    # Khamis: 11:45 MYT (03:45 UTC) & 21:45 MYT (13:45 UTC)
+#    - cron: "45 3 * * 4"
+#    - cron: "45 13 * * 4"
+    # Jumaat: 10:45 MYT (02:45 UTC) & 22:45 MYT (14:45 UTC)
+#    - cron: "45 2 * * 5"
+#    - cron: "45 14 * * 5"
+    # Sabtu: 14:45 MYT (06:45 UTC) & 21:45 MYT (13:45 UTC)
+#    - cron: "45 6 * * 6"
+#    - cron: "45 13 * * 6"
+    # Ahad: 15:45 MYT (07:45 UTC) & 22:45 MYT (14:45 UTC)
+#    - cron: "45 7 * * 0"
+#    - cron: "45 14 * * 0"
   workflow_dispatch:
     inputs:
       dry_run:
