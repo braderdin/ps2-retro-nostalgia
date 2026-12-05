@@ -1,33 +1,10 @@
-name: X20 - Persona AI 5 FB Stories 24-Jam Bermuzik (2x Daily Staggered MYT)
+name: X20 - Persona AI 5 FB + Bluesky + Threads Stories 24-Jam Bermuzik
 
 on:
-#  schedule:
-    # Isnin: 08:45 MYT (00:45 UTC) & 18:45 MYT (10:45 UTC)
-#    - cron: "45 0 * * 1"
-#    - cron: "45 10 * * 1"
-    # Selasa: 09:45 MYT (01:45 UTC) & 19:45 MYT (11:45 UTC)
-#    - cron: "45 1 * * 2"
-#    - cron: "45 11 * * 2"
-    # Rabu: 10:45 MYT (02:45 UTC) & 20:45 MYT (12:45 UTC)
-#    - cron: "45 2 * * 3"
-#    - cron: "45 12 * * 3"
-    # Khamis: 11:45 MYT (03:45 UTC) & 21:45 MYT (13:45 UTC)
-#    - cron: "45 3 * * 4"
-#    - cron: "45 13 * * 4"
-    # Jumaat: 10:45 MYT (02:45 UTC) & 22:45 MYT (14:45 UTC)
-#    - cron: "45 2 * * 5"
-#    - cron: "45 14 * * 5"
-    # Sabtu: 14:45 MYT (06:45 UTC) & 21:45 MYT (13:45 UTC)
-#    - cron: "45 6 * * 6"
-#    - cron: "45 13 * * 6"
-    # Ahad: 15:45 MYT (07:45 UTC) & 22:45 MYT (14:45 UTC)
-#    - cron: "45 7 * * 0"
-#    - cron: "45 14 * * 0"
-
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Mod Ujian Tanpa Pos Sebenar ke Facebook Story (true/false)"
+        description: "Mod Ujian Tanpa Pos Sebenar ke FB, Bluesky & Threads (true/false)"
         required: false
         default: "false"
         type: boolean
@@ -113,7 +90,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: 8. Jalankan Persona AI #5 FB Story 24-Jam Bermuzik (X20)
+      - name: 8B. Jalankan Persona AI #5 FB Story 24-Jam Bermuzik (X20)
         id: fb_story_post
         env:
           B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
@@ -201,7 +178,36 @@ jobs:
           fi
           eval "python3 live-engine-bsky/B20_bsky_retro_story_poster.py $EXTRA_ARGS"
 
-      - name: 11. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
+      - name: 11. Terbitkan Threads Story 24-Jam Bermuzik & Auto-Padam >24j (T20)
+        id: threads_story_post
+        if: always()
+        env:
+          B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          CF_WORKER_B2_PROXY_STORAGE: ${{ secrets.CF_WORKER_B2_PROXY_STORAGE }}
+          PS2N_PROXY_SECRET: ${{ secrets.PS2N_PROXY_SECRET }}
+          PS2N_THREADS_ACCESS_TOKEN: ${{ secrets.PS2N_THREADS_ACCESS_TOKEN }}
+          PS2N_THREADS_APP_ID: ${{ secrets.PS2N_THREADS_APP_ID }}
+          PS2N_THREADS_APP_SECRET: ${{ secrets.PS2N_THREADS_APP_SECRET }}
+          PS2N_THREADS_USER_ID: ${{ secrets.PS2N_THREADS_USER_ID }}
+          PS2N_UNSPLASH_APPLICATION_ID: ${{ secrets.PS2N_UNSPLASH_APPLICATION_ID }}
+          PS2N_UNSPLASH_ACCESS_KEY: ${{ secrets.PS2N_UNSPLASH_ACCESS_KEY }}
+          PS2N_UNSPLASH_SECRET_KEY: ${{ secrets.PS2N_UNSPLASH_SECRET_KEY }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 60 saat selepas Bluesky sebelum siaran Threads Story 24-Jam (T20)..."
+            sleep 60
+          fi
+          if [ -n "${{ github.event.inputs.style }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --style ${{ github.event.inputs.style }}"
+          fi
+          eval "python3 live-engine-threads/T20_threads_retro_story_poster.py $EXTRA_ARGS"
+
+      - name: 12. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
         if: always()
         run: |
           git config --global user.name "github-actions[bot]"
@@ -225,7 +231,7 @@ jobs:
           git add -f data/*.db 2>/dev/null || true
 
           if ! git diff --cached --quiet; then
-            git commit -m "cron(x20+b20): sync fb & bsky stories sqlite history [skip ci]"
+            git commit -m "cron(x20+b20+t20): sync fb, bsky & threads stories sqlite history [skip ci]"
           else
             echo "ℹ️ Tiada perubahan rekod pangkalan data baharu untuk di-commit."
             exit 0
@@ -237,14 +243,14 @@ jobs:
             git fetch origin main
             if git rebase origin/main; then
               if git push origin main; then
-                echo "✅ Berjaya rebase & sync pangkalan data .db (X20) ke GitHub!"
+                echo "✅ Berjaya rebase & sync pangkalan data .db (X20+B20+T20) ke GitHub!"
                 exit 0
               fi
             else
               git rebase --abort 2>/dev/null || true
               if git merge -X ours --no-edit origin/main; then
                 if git push origin main; then
-                  echo "✅ Berjaya merge & push pangkalan data .db (X20) ke GitHub!"
+                  echo "✅ Berjaya merge & push pangkalan data .db (X20+B20+T20) ke GitHub!"
                   exit 0
                 fi
               fi
@@ -254,13 +260,14 @@ jobs:
           done
           exit 1
 
-      - name: 12. Muat Naik Artifak Laporan JSON
+      - name: 13. Muat Naik Artifak Laporan JSON
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: x20-b20-story-post-report
+          name: x20-b20-t20-story-post-report
           path: |
             temp/x20_last_story_post.json
             temp/b20_last_bsky_story.json
+            temp/t20_last_threads_story.json
           retention-days: 7
           if-no-files-found: ignore
