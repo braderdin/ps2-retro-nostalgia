@@ -104,7 +104,7 @@ def _load_module(mod_name: str, file_path: Path) -> Any:
 
 os.environ.setdefault("PS2N_VISION_MAX_DIM", "384")
 os.environ.setdefault("PS2N_VISION_REPEAT_PENALTY", "1.16")
-os.environ.setdefault("PS2N_VISION_MAX_TOKENS", "768")
+os.environ.setdefault("PS2N_VISION_MAX_TOKENS", "1000")
 
 cfg: Any = _load_module("X01_config", ENGINE_01_DIR / "X01_config.py")
 x03: Any = _load_module("X03_b2_proxy_client", ENGINE_01_DIR / "X03_b2_proxy_client.py")
@@ -132,7 +132,7 @@ THREADS_MIN_CHARS: int = 440
 THREADS_MAX_CHARS: int = 490
 THREADS_HARD_LIMIT: int = 500
 
-STORY_MAX_TOKENS: int = 380
+STORY_MAX_TOKENS: int = 2500
 OCR_MAX_DIM: int = 384
 OCR_MAX_IMAGES: int = 4
 UPLOAD_MAX_IMAGE_BYTES: int = 950 * 1024
@@ -238,9 +238,10 @@ STABILIZED_4_MOODS: List[Dict[str, Any]] = [
         "mood_id": "M1_FAKTA_TEKNIKAL",
         "label": "Mood 1 :: Fakta & Pemerhatian Ketat",
         "temperature": 0.30,
-        "top_p": 0.80,
-        "top_k": 25,
-        "repeat_penalty": 1.15,
+        "top_p": 0.82,
+        "top_k": 30,
+        "repeat_penalty": 1.06,
+        "enable_thinking": True,
         "instruction": (
             "Fokus pada fakta sebenar yang kelihatan dalam gambar, teks OCR, dan tajuk "
             "sumber komuniti tanpa menambah rekaan luar."
@@ -250,9 +251,10 @@ STABILIZED_4_MOODS: List[Dict[str, Any]] = [
         "mood_id": "M2_ULASAN_KOLEKTOR",
         "label": "Mood 2 :: Ulasan Kolektor Retro Seimbang",
         "temperature": 0.38,
-        "top_p": 0.84,
-        "top_k": 30,
-        "repeat_penalty": 1.16,
+        "top_p": 0.85,
+        "top_k": 35,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
         "instruction": (
             "Ulas butiran menarik pada perkakasan konsol, kulit kotak game, atau setup retro "
             "dengan nada kolektor Malaysia yang matang."
@@ -262,9 +264,10 @@ STABILIZED_4_MOODS: List[Dict[str, Any]] = [
         "mood_id": "M3_SEMBANG_KOMUNITI",
         "label": "Mood 3 :: Sembang Santai Komuniti Retro",
         "temperature": 0.45,
-        "top_p": 0.86,
-        "top_k": 35,
-        "repeat_penalty": 1.15,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
         "instruction": (
             "Buka perbualan kedai kopi yang menyerlahkan pengalaman pemain konsol klasik dan "
             "ajak komuniti berkongsi pandangan."
@@ -274,9 +277,10 @@ STABILIZED_4_MOODS: List[Dict[str, Any]] = [
         "mood_id": "M4_NOSTALGIA_EKSPRESIF",
         "label": "Mood 4 :: Nostalgia Era 2000-an",
         "temperature": 0.52,
-        "top_p": 0.88,
-        "top_k": 40,
-        "repeat_penalty": 1.16,
+        "top_p": 0.90,
+        "top_k": 45,
+        "repeat_penalty": 1.08,
+        "enable_thinking": True,
         "instruction": (
             "Kaitkan visual gambar tersebut dengan suasana ruang tamu dan memori zaman "
             "membesar bersama konsol klasik di Malaysia."
@@ -1409,7 +1413,7 @@ def _is_meta_refusal_or_chatter(text: str) -> bool:
     return any(m in low for m in META_REFUSAL_MARKERS)
 
 
-def _clean_narrative_with_t03(raw_text: str) -> str:
+def _clean_narrative_with_t03(raw_text: str, self_ref: str = "min") -> str:
     """Membersihkan output mentah LLM menggunakan modul T03 tanpa emoji atau hashtag."""
     txt = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL | re.IGNORECASE).strip()
     txt = t03.scrub_indonesian_to_bm(
@@ -1417,6 +1421,7 @@ def _clean_narrative_with_t03(raw_text: str) -> str:
         replace_first_person=True,
         strip_emojis=True,
         strip_hashtags=True,
+        self_ref=self_ref,
     )
     txt = re.sub(
         r"^(?:kapsyen|cerita|hasil|output|post|ayat|balasan|komen|admin|min)\s*[:\-]\s*",
@@ -1638,15 +1643,25 @@ def _invoke_stateless_single_call(
     mood: Dict[str, Any],
     max_tokens: int = STORY_MAX_TOKENS,
 ) -> Dict[str, Any]:
-    """Menjalankan 1 panggilan inferens teks secara terasing (stateless) dengan llm.reset()."""
+    """Menjalankan 1 panggilan inferens teks secara terasing (stateless) dalam mod THINKING dengan llm.reset()."""
     t0 = time.perf_counter()
     temp = float(mood["temperature"])
     top_p = float(mood["top_p"])
     top_k = int(mood["top_k"])
     rep_pen = float(mood["repeat_penalty"])
+    use_thinking = bool(mood.get("enable_thinking", True))
 
-    sys_with_tag = f"{system_prompt.strip()}\n/no_think"
-    usr_with_tag = f"{user_prompt.strip()}\n/no_think"
+    if use_thinking:
+        sys_msg = system_prompt.strip()
+        usr_msg = (
+            f"{user_prompt.strip()}\n\n"
+            "(Fikirkan susunan idea dan pemilihan perkataan Bahasa Melayu Malaysia yang paling "
+            "semula jadi secara ringkas dalam <think>...</think> dahulu, kemudian terus tulis "
+            "jawapan akhir sahaja selepas </think>.)"
+        )
+    else:
+        sys_msg = f"{system_prompt.strip()}\n/no_think"
+        usr_msg = f"{user_prompt.strip()}\n/no_think"
 
     raw_llm = llm_engine.ensure_loaded() if hasattr(llm_engine, "ensure_loaded") else (
         getattr(llm_engine, "llm", None) or getattr(llm_engine, "model", None)
@@ -1655,19 +1670,27 @@ def _invoke_stateless_single_call(
     if raw_llm is not None and hasattr(raw_llm, "create_chat_completion"):
         if hasattr(raw_llm, "reset"):
             raw_llm.reset()
-        resp: Any = raw_llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": sys_with_tag},
-                {"role": "user", "content": usr_with_tag},
+        call_kwargs: Dict[str, Any] = {
+            "messages": [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": usr_msg},
             ],
-            temperature=temp,
-            top_p=top_p,
-            top_k=top_k,
-            repeat_penalty=rep_pen,
-            presence_penalty=0.06,
-            frequency_penalty=0.06,
-            max_tokens=max_tokens,
-        )
+            "temperature": temp,
+            "top_p": top_p,
+            "top_k": top_k,
+            "repeat_penalty": rep_pen,
+            "presence_penalty": 0.02,
+            "frequency_penalty": 0.02,
+            "max_tokens": max_tokens,
+        }
+        try:
+            resp: Any = raw_llm.create_chat_completion(
+                **call_kwargs,
+                chat_template_kwargs={"enable_thinking": use_thinking},
+            )
+        except TypeError:
+            resp = raw_llm.create_chat_completion(**call_kwargs)
+
         raw_text = str(resp["choices"][0]["message"]["content"] or "")
         usage = resp.get("usage") or {}
         comp_tokens = int(usage.get("completion_tokens") or max(1, len(raw_text) // 4))
@@ -1679,15 +1702,15 @@ def _invoke_stateless_single_call(
         }
 
     return llm_engine.generate_chat(
-        system_prompt=sys_with_tag,
-        user_prompt=usr_with_tag,
+        system_prompt=sys_msg,
+        user_prompt=usr_msg,
         temperature=temp,
         max_tokens=max_tokens,
         top_p=top_p,
         top_k=top_k,
         repeat_penalty=rep_pen,
-        presence_penalty=0.06,
-        frequency_penalty=0.06,
+        presence_penalty=0.02,
+        frequency_penalty=0.02,
         enforce_natural_bm=False,
     )
 
@@ -1726,17 +1749,17 @@ def generate_threads_reddit_post_440_to_490(
     fact_line = f"\n- Fakta Katalog: {game_fact}" if game_fact else ""
 
     system_prompt = (
-        f"Anda ialah '{self_ref}', lelaki Malaysia berusia 35 tahun yang mengendalikan akaun Threads "
-        "'PS2 Retro Nostalgia' (@ps2retro.my).\n"
-        f"GAYA ({chosen_mood['label']}): {chosen_mood['instruction']}\n"
-        "PERATURAN WAJIB:\n"
-        f"1. Tulis ulasan komuniti retro sepanjang {target_body_min} hingga {target_body_max} aksara "
-        "dalam Bahasa Melayu harian Malaysia berpandukan butiran gambar OCR dan tajuk sumber.\n"
-        f"2. Bahasakan diri sebagai '{self_ref}' dan sapa pembaca sebagai 'korang' atau 'geng'.\n"
-        "3. DILARANG perkataan Indonesia (bisa, banget, nggak, yuk, ayo, kalian, seru, keren, rusak, legendaris, bareng, ketahuan, kriminal, melaju, sering, tertawa, karakter), "
-        "dan DILARANG mencipta perkataan pelik.\n"
-        "4. JANGAN letak emoji, hashtag (#), URL, atau sapaan waktu (pagi/petang/malam).\n"
-        "5. Pastikan setiap ayat tamat dengan tanda noktah (.) atau tanda soal (?) yang lengkap."
+        f"Anda ialah '{self_ref}', abang otai PlayStation 2 di Malaysia yang mengendalikan akaun Threads "
+        "'PS2 Retro Nostalgia' (@ps2retro.my). Tulis dengan bahasa Melayu Malaysia yang santai, "
+        "semula jadi, dan mudah difahami macam borak dengan kawan lama.\n\n"
+        f"GAYA ({chosen_mood['label']}): {chosen_mood['instruction']}\n\n"
+        "PANDUAN RINGKAS:\n"
+        f"1. Tulis 2 hingga 3 ayat lengkap sepanjang {target_body_min} hingga {target_body_max} aksara "
+        "berpandukan butiran gambar OCR dan tajuk sumber.\n"
+        f"2. Guna panggilan '{self_ref}' untuk diri sendiri dan 'korang' atau 'geng' untuk pembaca. "
+        "Jangan mulakan ayat dengan 'Geng,' atau 'Halo'.\n"
+        "3. Tulis teks biasa sahaja tanpa emoji, tanpa hashtag (#), tanpa pautan URL, dan tanpa sapaan waktu.\n"
+        "4. Pastikan setiap ayat ditutup kemas dengan tanda noktah (.) atau tanda soal (?)."
     )
 
     user_prompt = (
@@ -1763,7 +1786,7 @@ def generate_threads_reddit_post_440_to_490(
             last_metrics = {"attempt": attempt, "status": "Ditolak anti-bantahan AI"}
             continue
 
-        cleaned = _clean_narrative_with_t03(raw_out)
+        cleaned = _clean_narrative_with_t03(raw_out, self_ref=self_ref)
         ok_bm, bm_reason = t03.validate_clean_bm_text(cleaned)
         if not ok_bm or len(cleaned) < 160:
             last_metrics = {"attempt": attempt, "status": f"Tapisan BM: {bm_reason}"}
@@ -2225,7 +2248,7 @@ def main() -> int:
 
         # 4. Jana Pos Utama Threads (440–490 Aksara) Secara Stateless
         try:
-            with console.status("[bold cyan]Menjana Pos Utama Threads (440–490 aksara, stateless llm.reset())...[/bold cyan]"):
+            with console.status("[bold cyan]Menjana Pos Utama Threads (440–490 aksara, THINKING max_tokens=2500 + llm.reset())...[/bold cyan]"):
                 gen_pkg = generate_threads_reddit_post_440_to_490(
                     reddit_post=chosen_post,
                     top_comments=top_comments,
