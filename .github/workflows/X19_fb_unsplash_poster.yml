@@ -1,21 +1,22 @@
 name: X19 - Persona AI 4 Unsplash Gallery Auto-Poster (1x Daily Staggered MYT)
+run-name: "${{ inputs.trigger_source == 'qstash' && 'X19 [QSTASH] - Unsplash Gallery Auto-Poster' || 'X19 [MANUAL] - Unsplash Gallery Auto-Poster' }}"
 
 on:
-  schedule:
-    # Isnin: 21:15 MYT (13:15 UTC)
-    - cron: "15 13 * * 1"
-    # Selasa: 22:15 MYT (14:15 UTC)
-    - cron: "15 14 * * 2"
-    # Rabu: 07:15 MYT (Selasa 23:15 UTC)
-    - cron: "15 23 * * 2"
-    # Khamis: 14:15 MYT (06:15 UTC)
-    - cron: "15 6 * * 4"
-    # Jumaat: 15:15 MYT (07:15 UTC)
-    - cron: "15 7 * * 5"
-    # Sabtu: 11:15 MYT (03:15 UTC)
-    - cron: "15 3 * * 6"
-    # Ahad: 12:15 MYT (04:15 UTC)
-    - cron: "15 4 * * 0"
+  # schedule: (Dimatikan — dicetuskan terus oleh Upstash QStash 002)
+  #   # Isnin: 21:15 MYT (13:15 UTC)
+  #   - cron: "15 13 * * 1"
+  #   # Selasa: 22:15 MYT (14:15 UTC)
+  #   - cron: "15 14 * * 2"
+  #   # Rabu: 07:15 MYT (Selasa 23:15 UTC)
+  #   - cron: "15 23 * * 2"
+  #   # Khamis: 14:15 MYT (06:15 UTC)
+  #   - cron: "15 6 * * 4"
+  #   # Jumaat: 15:15 MYT (07:15 UTC)
+  #   - cron: "15 7 * * 5"
+  #   # Sabtu: 11:15 MYT (03:15 UTC)
+  #   - cron: "15 3 * * 6"
+  #   # Ahad: 12:15 MYT (04:15 UTC)
+  #   - cron: "15 4 * * 0"
 
   workflow_dispatch:
     inputs:
@@ -53,6 +54,14 @@ on:
           - "auto"
           - "organic"
           - "shopee"
+      trigger_source:
+        description: "Sumber pencetus (biarkan 'manual' jika klik sendiri di GitHub)"
+        required: false
+        default: "manual"
+        type: choice
+        options:
+          - manual
+          - qstash
 
 permissions:
   contents: write
@@ -66,12 +75,68 @@ jobs:
       TZ: Asia/Kuala_Lumpur
 
     steps:
+      - name: 0. Semak Kuota Harian QStash (Maksimum 2x Sehari MYT — Abaikan Larian Manual)
+        id: check_daily_quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          FORCE_RUN: ${{ inputs.force_run }}
+          TRIGGER_SOURCE: ${{ inputs.trigger_source }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, json
+          from datetime import datetime, timezone, timedelta
+
+          trigger_src = str(os.getenv("TRIGGER_SOURCE", "manual")).strip().lower()
+          force_run = str(os.getenv("FORCE_RUN", "false")).strip().lower() == "true"
+
+          if trigger_src != "qstash" or force_run:
+              mode_txt = "FORCE_RUN" if force_run else "MANUAL (Klik Sendiri di GitHub)"
+              print(f"Mod Larian: {mode_txt} -> Bebas ujian, kuota QStash 2/2 tidak dikira.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                  f.write("allow_run=true\n")
+              raise SystemExit(0)
+
+          myt = timezone(timedelta(hours=8))
+          today_myt = datetime.now(myt).strftime("%Y-%m-%d")
+          current_run_id = int(os.getenv("RUN_ID", "0"))
+          url = "https://api.github.com/repos/braderdin/ps2-retro-nostalgia/actions/workflows/X19_fb_unsplash_poster.yml/runs?event=workflow_dispatch&per_page=30"
+          req = urllib.request.Request(url, headers={
+              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+              "Accept": "application/vnd.github+json",
+          })
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          qstash_runs_today = []
+          for r in data.get("workflow_runs", []):
+              rid = int(r.get("id", 0))
+              if rid == current_run_id:
+                  continue
+              if r.get("conclusion") in ("cancelled", "startup_failure"):
+                  continue
+              run_label = f"{r.get('name', '')} {r.get('display_title', '')}"
+              if "[QSTASH]" not in run_label:
+                  continue
+              created_utc = datetime.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+              if created_utc.astimezone(myt).strftime("%Y-%m-%d") == today_myt:
+                  qstash_runs_today.append(rid)
+
+          count_today = len(qstash_runs_today)
+          print(f"Tarikh MYT: {today_myt} | Larian QStash sahaja hari ini: {count_today}/2 (Larian manual diabaikan)")
+          allow = "true" if count_today < 2 else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"allow_run={allow}\n")
+          PY
+
       - name: 1. Nyahsekat DNS Runner (Guna Cloudflare 1.1.1.1 & Google 8.8.8.8)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         run: |
           sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
           head -n 4 /etc/resolv.conf
 
       - name: 2. Peruntukan Ruang SSD Runner (Kosongkan ~15GB)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo swapoff -a || true
@@ -79,6 +144,7 @@ jobs:
           df -h
 
       - name: 3. Bina 10GB Swap Memory di Runner
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         run: |
           free -h
           sudo swapoff -a || true
@@ -90,22 +156,26 @@ jobs:
           free -h
 
       - name: 4. Checkout Repositori
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: 5. Sediakan Python 3.12
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: 6. Cache Model GGUF + VLM Projector (Qwen3.5-4B-Q4_K_M + mmproj-F16)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: hf-qwen35-4b-vlm-v1
 
       - name: 7. Pulihkan / Simpan Cache Pip
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
@@ -114,11 +184,13 @@ jobs:
             ${{ runner.os }}-pip-qwen35-prod-
 
       - name: 8. Pasang Kebergantungan Python
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: 8. Jalankan Persona AI #4 Unsplash Gallery (X19)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         id: fb_unsplash_post
         env:
           B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
@@ -155,7 +227,7 @@ jobs:
           eval "python3 live-engine-01/X19_fb_unsplash_persona_poster.py $EXTRA_ARGS"
 
       - name: 9. Hantar Laporan ke Telegram (X12)
-        if: always()
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
         env:
           TELEGRAM_ALL_KEY_JSON: ${{ secrets.TELEGRAM_ALL_KEY_JSON }}
           PS2N_FB_PAGE_TOKEN: ${{ secrets.PS2N_FB_PAGE_TOKEN }}
@@ -187,7 +259,7 @@ jobs:
 
       - name: 9B. Terbitkan Galeri Unsplash ke Bluesky (B19 - Tunggu 1 Minit Selepas Facebook)
         id: bsky_unsplash_post
-        if: always()
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
         env:
           REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
           VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
@@ -220,7 +292,7 @@ jobs:
 
       - name: 9C. Terbitkan Galeri Unsplash ke Threads (T19 - Tunggu 1 Minit Selepas Bluesky)
         id: threads_unsplash_post
-        if: always()
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
         env:
           B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
           CF_WORKER_B2_PROXY_STORAGE: ${{ secrets.CF_WORKER_B2_PROXY_STORAGE }}
@@ -257,7 +329,7 @@ jobs:
           eval "python3 live-engine-threads/T19_threads_unsplash_persona_poster.py $EXTRA_ARGS"
 
       - name: 10. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
-        if: always()
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -310,7 +382,7 @@ jobs:
           exit 1
 
       - name: 11. Muat Naik Artifak Laporan JSON
-        if: always()
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: x19-fb-unsplash-post-report
