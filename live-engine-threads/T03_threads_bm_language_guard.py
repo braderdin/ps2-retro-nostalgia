@@ -4,26 +4,26 @@
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-threads/T03_threads_bm_language_guard.py
 #
 # FUNGSI UTAMA:
-# 1. Kamus rasmi penukaran kosa kata Indonesia, frasa terjemahan kaku, serta
-#    perkataan rosak/pelik model 4B kepada Bahasa Melayu harian Malaysia
+# 1. Menukar HANYA bahasa Indonesia pasar, slanga Indonesia, serta perkataan
+#    pelik/cacat hasil model 4B kepada Bahasa Melayu Malaysia harian
 #    (`INDONESIAN_TO_BM_DICT`, `AWKWARD_PHRASE_TO_BM_DICT`, `GARBLED_WORD_FIX_DICT`).
+#    Perkataan standard yang dikongsi bersama BM/Indonesia diabaikan supaya
+#    struktur ayat kekal semula jadi dan tidak kaku.
 # 2. Pembersih output LLM (`scrub_indonesian_to_bm`) yang membuang blok <think>,
-#    menukar kata ganti nama Indonesia (`aku/saya` -> `min` sambil memelihara
-#    imbuhan `-ku` seperti `membuatku`), dan mengekalkan gaya sembang santai MY.
-# 3. Pengesah kualiti bahasa (`validate_clean_bm_text`) untuk menolak ayat yang
-#    mengandungi perkataan pelik/cacat atau sisa bahasa Indonesia sebelum terbit.
-# 4. Pengesan, pengelas segmen & penilai keutamaan pengguna Malaysia
-#    (`is_genuine_malay_post`, `is_non_malaysian_regional_text`, `evaluate_malaysian_priority`).
+#    menyelaraskan kata ganti nama (`aku/saya` -> `min` sambil memelihara
+#    imbuhan `-ku` seperti `membuatku`), dan mengelakkan ulangan `min admin`.
+# 3. Pengesah kualiti bahasa (`validate_clean_bm_text`) untuk menolak perkataan
+#    pelik/cacat atau sisa slanga tegar sebelum diterbitkan.
+# 4. Pengesan & penilai keutamaan komuniti Malaysia (`evaluate_malaysian_priority`).
 # ==============================================================================
 
 import re
 from typing import Dict, List, Set, Tuple
 
-# Kamus utama kosa kata Indonesia -> Bahasa Melayu harian Malaysia
+# Kamus KHUSUS bahasa Indonesia pasar & slanga Indonesia -> Bahasa Melayu Malaysia
+# (Perkataan standard yang dikongsi BM & Indonesia sengaja diabaikan)
 INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "sore": "petang",
-    "dinosaurus": "dinosaur",
-    "balapan": "perlumbaan",
     "ribet": "rumit",
     "ayo": "jom",
     "yuk": "jom",
@@ -34,7 +34,6 @@ INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "enggak": "tak",
     "ngak": "tak",
     "udah": "dah",
-    "sudah": "dah",
     "capek": "penat",
     "cape": "penat",
     "kangen": "rindu",
@@ -48,7 +47,6 @@ INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "aja": "je",
     "mending": "lebih baik",
     "mendingan": "lebih baik",
-    "sembari": "sambil",
     "bikin": "buat",
     "gampang": "senang",
     "cobain": "cuba",
@@ -56,31 +54,15 @@ INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "cocok": "sesuai",
     "kalian": "korang",
     "anda": "korang",
+    "kamu": "korang",
     "keren": "hebat",
     "seru": "menarik",
     "keseruan": "keseronokan",
-    "beda": "berbeza",
-    "berbeda": "berbeza",
-    "autentik": "asli",
-    "nyata": "sebenar",
-    "intens": "sengit",
-    "legendaris": "legenda",
-    "misterius": "misteri",
-    "tetesan": "titisan",
-    "tetes": "titis",
-    "menengok": "menonton",
-    "pasal": "tentang",
-    "kulkas": "peti sejuk",
-    "berantakan": "berselerak",
-    "uang": "duit",
-    "lemari": "almari",
     "kayak": "macam",
     "kalo": "kalau",
     "pake": "guna",
     "pakai": "guna",
-    "teman-teman": "kawan-kawan",
     "temen": "kawan",
-    "teman": "kawan",
     "beneran": "betul-betul",
     "bener": "betul",
     "emang": "memang",
@@ -93,7 +75,6 @@ INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "gw": "min",
     "lo": "korang",
     "lu": "korang",
-    "kamu": "korang",
     "jadul": "klasik",
     "gokil": "hebat",
     "kocak": "kelakar",
@@ -104,39 +85,15 @@ INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "ongkir": "kos pos",
     "hp": "telefon",
     "ponsel": "telefon",
-    "komputer jinjing": "komputer riba",
-    "kartu memori": "memory card",
     "stik": "controller",
     "kaset": "CD game",
     "ketahuan": "dapat tahu",
     "kriminal": "penjenayah",
-    "sensasi": "rasa",
-    "sedemikian": "begitu",
-    "kerusakan": "kerosakan",
     "rusak": "rosak",
-    "maupun": "mahupun",
-    "menantang": "mencabar",
-    "dilewatkan": "dilepaskan",
-    "melewatkan": "melepaskan",
-    "kepribadian": "perwatakan",
-    "bawahan": "orang suruhan",
-    "bawaan": "terbina",
-    "beresonans": "bergema",
-    "beresonansi": "bergema",
-    "melaju": "memecut",
-    "kekompakan": "keserasian",
-    "sering": "selalu",
-    "tertawa": "gelak",
-    "karakter": "watak",
-    "kustom": "ubah suai",
-    "nitrus": "nitro",
-    "mengendalikan": "mengawal",
-    "merasakan": "merasai",
-    "memasuki": "memulakan",
-    "pertarungan": "pertempuran",
+    "kerusakan": "kerosakan",
 }
 
-# Kamus pembaikan perkataan rosak/typo halusinasi model 4B
+# Kamus pembaikan perkataan pelik / rosak / typo halusinasi model 4B
 GARBLED_WORD_FIX_DICT: Dict[str, str] = {
     "punyeran": "punya",
     "sajan": "haiwan",
@@ -147,39 +104,34 @@ GARBLED_WORD_FIX_DICT: Dict[str, str] = {
     "tempak": "tempat",
     "kesedih": "sedih",
     "sereis": "siri",
-    "membalikkan": "mengubah",
+    "diletuk": "diletakkan",
+    "beresonans": "bergema",
+    "beresonansi": "bergema",
 }
 
-# Pembaikan frasa berbilang perkataan & terjemahan literal kaku
+# Pembaikan frasa pasar berbilang perkataan & frasa pelik model 4B
 AWKWARD_PHRASE_TO_BM_DICT: Dict[str, str] = {
     "nggak usah": "tak payah",
     "gak usah": "tak payah",
     "enggak usah": "tak payah",
     "tidak usah": "tak payah",
-    "terima kasih banyak": "terima kasih",
+    "kad rom bolehnya": "kad memori",
+    "rom bolehnya": "kad memori",
+    "min admin": "min",
+    "admin min": "min",
     "benda mati": "tersadai",
-    "konsol masa emas": "konsol legenda",
-    "era emas permainan": "zaman kegemilangan permainan",
-    "pakej keselamatan": "sistem sekuriti",
-    "dicantum semasa produksi awal": "dipasang terus dari kilang",
-    "teknologi serba digital hari ini": "cara moden hari ni",
-    "menyebabkan keputusasaan": "membuatkan ramai buntu",
-    "waktu terbaikmu": "masa terbaik korang",
     "selamat sore": "selamat petang",
     "menunggang kereta": "memandu kereta",
-    "selamat malam semua": "selamat malam geng",
     "apa kabar": "apa khabar",
     "kabar baik": "khabar baik",
     "gang-gang kriminal": "kumpulan samseng",
     "gang kriminal": "kumpulan samseng",
-    "dalam hati kami semua": "dalam ingatan kita semua",
-    "tak ada apa-apa": "memang lain macam seronoknya",
-    "tahun lalu": "pada zamannya",
 }
 
-# Senarai hitam perkataan pelik / sisa slanga tegar yang memicu penjanaan semula LLM
+# Senarai hitam perkataan pelik / cacat / slanga tegar yang memicu penjanaan semula
 FORBIDDEN_WEIRD_OR_ID_TOKENS: Set[str] = {
     "punyeran", "sajan", "sebalihnya", "tengam", "tengap", "kesedih", "sereis",
+    "bolehnya", "diletuk",
     "nggak", "enggak", "banget", "gimana", "doang", "kalian", "gue", "gw",
     "wkwk", "wkwkwk", "anjir", "anjay", "menfess", "gabut", "mager", "baper",
 }
@@ -379,10 +331,11 @@ def scrub_indonesian_to_bm(
     replace_first_person: bool = True,
     strip_emojis: bool = True,
     strip_hashtags: bool = True,
+    self_ref: str = "min",
 ) -> str:
     """
-    Membersihkan output mentah LLM dan menukar istilah Indonesia atau perkataan rosak
-    kepada Bahasa Melayu Malaysia yang semula jadi sambil mengekalkan imbuhan `-ku`.
+    Membersihkan output mentah LLM dan menukar istilah Indonesia pasar, slanga
+    Indonesia, atau perkataan cacat model 4B kepada Bahasa Melayu Malaysia.
     """
     if not text:
         return ""
@@ -410,9 +363,16 @@ def scrub_indonesian_to_bm(
         cleaned = pat.sub(lambda m, r=rep: _preserve_case(m.group(0), r), cleaned)
 
     if replace_first_person:
+        target_pronoun = self_ref.strip().lower() if self_ref.strip() else "min"
         cleaned = _RE_FIRST_PERSON_PRONOUN.sub(
-            lambda m: _preserve_case(m.group(0), "min"),
+            lambda m: _preserve_case(m.group(0), target_pronoun),
             cleaned,
+        )
+        cleaned = re.sub(
+            r"\b(?:min|admin)\s+(?:min|admin)\b",
+            lambda m: _preserve_case(m.group(0).split()[0], target_pronoun),
+            cleaned,
+            flags=re.IGNORECASE,
         )
 
     cleaned = re.sub(r"\s+([,.!?])", r"\1", cleaned)

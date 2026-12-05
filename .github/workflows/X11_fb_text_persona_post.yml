@@ -172,6 +172,29 @@ jobs:
           fi
           eval python3 live-engine-bsky/B11_bsky_text_persona_poster.py $EXTRA_ARGS
 
+      - name: 11B. Terbit Hantaran Threads & Balasan Pertama Hidup (T11 - Tunggu 1 Minit Selepas Bluesky)
+        id: threads_text_post
+        if: always()
+        env:
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          PS2N_THREADS_ACCESS_TOKEN: ${{ secrets.PS2N_THREADS_ACCESS_TOKEN }}
+          PS2N_THREADS_APP_ID: ${{ secrets.PS2N_THREADS_APP_ID }}
+          PS2N_THREADS_APP_SECRET: ${{ secrets.PS2N_THREADS_APP_SECRET }}
+          PS2N_THREADS_USER_ID: ${{ secrets.PS2N_THREADS_USER_ID }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 60 saat selepas Bluesky sebelum siaran Threads (T11)..."
+            sleep 60
+          fi
+          if [ -n "${{ inputs.force_game }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --game \"${{ inputs.force_game }}\""
+          fi
+          eval python3 live-engine-threads/T11_threads_text_persona_poster.py $EXTRA_ARGS
+
       - name: 12. Auto-Commit & Sync Pangkalan Data SQLite (.db) ke GitHub (Auto-Rebase Safe)
         if: always() && inputs.dry_run != true
         run: |
