@@ -7,23 +7,24 @@
 # 1. Pengasingan Pangkalan Data 100%:
 #    - Baca & tulis eksklusif pada `data/ps2_threads_stories_history.db`.
 #    - Semua fail `.db` lain (`ps2n_ledger_001.db`, dll.) kekal Read-Only.
-# 2. Penapisan Pintar Mengikut Spesifikasi:
+# 2. Penapisan Pintar:
 #    - Upstash Redis (`ps2n_threads_stories`): 10 hari pada 100% padanan tepat.
 #    - Upstash Vector (`ps2n_threads_stories`): 3 hari pada 90% persamaan semantik.
-# 3. Visual 1080x1920 + Muzik 15s + Kredit Unsplash + Naratif Lebih Panjang (<=465 aksara):
-#    - Menggilirkan 200+ trek dalam `assets/music/` dengan pengesanan BPM & Vibe Librosa.
-#    - Kredit jurugambar Unsplash dipaparkan pada kad visual DAN kapsyen Threads.
-#    - Muat naik sementara ke Backblaze B2 melalui `X03` dan terus padam selepas terbit.
+# 3. Piawaian AI 4B Stateless & OCR/Visual 384px:
+#    - 4 Mood Penalaan Stabil (temp=0.30, 0.38, 0.45, 0.52) dengan llm.reset().
+#    - Pemprosesan visual/OCR tepat 1 gambar pada satu masa pada saiz 384px.
+#    - LLM hanya menjana teks tulen (0 emoji); templat emoji ditambah 100% oleh kod.
 # 4. Auto-Padam Selepas 24 Jam (`DELETE /v1.0/{media_id}`):
-#    - Menyemak semua siaran `ACTIVE_24H` melebihi 24 jam dari masa diterbitkan.
-#    - Mengekalkan hantaran jika mendapat interaksi (`PRESERVED_ENGAGED`), atau memadamnya
-#      secara automatik (`DELETED_24H`) jika sifar interaksi.
+#    - Mengekalkan hantaran jika ada interaksi pengikut (`PRESERVED_ENGAGED`),
+#      atau memadamkannya secara automatik selepas 24 jam (`DELETED_24H`).
 # ==============================================================================
 
 import argparse
+import base64
 import hashlib
 import importlib
 import inspect
+import io
 import json
 import os
 import random
@@ -91,7 +92,7 @@ threads_stories_redis = PS2RedisShardedManager(namespace="ps2n_threads_stories")
 threads_stories_vector = PS2VectorShardedManager(namespace="ps2n_threads_stories")
 
 # ==============================================================================
-# KONFIGURASI THREADS STORY 24-JAM & HAD PENAPISAN
+# KONFIGURASI THREADS STORY 24-JAM, OCR 384PX & HAD PENAPISAN
 # ==============================================================================
 MYT = timezone(timedelta(hours=8))
 THREADS_GRAPH_BASE = "https://graph.threads.net/v1.0"
@@ -109,6 +110,7 @@ STORY_DURATION_SEC: float = 15.0
 STORY_WIDTH: int = 1080
 STORY_HEIGHT: int = 1920
 STORY_EXPIRY_SECONDS: int = 24 * 3600  # 24 jam tepat
+OCR_IMAGE_MAX_SIZE: int = 384         # Piawaian VLM/OCR: 384px (1 gambar per panggilan)
 
 # Tetapan Penapisan Mengikut Spesifikasi Pengguna
 REDIS_EXACT_COOLDOWN_DAYS: int = 10     # 10 hari 100% padanan tepat
@@ -117,11 +119,11 @@ VECTOR_SIMILARITY_THRESHOLD: float = 0.90
 VECTOR_EXACT_THRESHOLD: float = 0.98
 
 # Had Teks Kad & Kapsyen Threads (Had mutlak API Threads = 500 aksara)
-CARD_TEXT_MIN_CHARS: int = 75
-CARD_TEXT_MAX_CHARS: int = 135
-THREADS_NARRATIVE_MIN_CHARS: int = 185
+CARD_TEXT_MIN_CHARS: int = 70
+CARD_TEXT_MAX_CHARS: int = 175
+THREADS_NARRATIVE_MIN_CHARS: int = 190
 THREADS_NARRATIVE_MAX_CHARS: int = 310
-THREADS_SAFE_MAX_CHARS: int = 470
+THREADS_SAFE_MAX_CHARS: int = 480
 THREADS_HARD_API_LIMIT: int = 500
 
 MINIMALIST_STORY_STYLES: List[str] = [
@@ -132,19 +134,94 @@ MINIMALIST_STORY_STYLES: List[str] = [
 ]
 PHOTO_OVERLAY_STYLE: str = "STYLE_PHOTO_OVERLAY_STORY"
 
-TEMPLATE_EMOJI_PAIRS: List[Tuple[str, str]] = [
-    ("☕", "✨"),
-    ("🌧️", "🎧"),
-    ("🎶", "🌙"),
-    ("🚗", "🌅"),
-    ("🍜", "😋"),
-    ("🕹️", "💫"),
-    ("🌿", "🍃"),
-    ("💬", "🔥"),
+DANGLING_END_WORDS: Set[str] = {
+    "dan", "atau", "yang", "untuk", "dengan", "di", "ke", "pada", "dari",
+    "daripada", "kepada", "sebab", "kerana", "bila", "masa", "dalam",
+    "tentang", "macam", "seperti", "serta", "mahupun", "tetapi", "tapi",
+}
+
+# ==============================================================================
+# TEMPLAT EMOJI DETERMINISTIK DALAM KOD PYTHON (LLM DILARANG JANA EMOJI)
+# ==============================================================================
+CATEGORY_EMOJI_TEMPLATES: Dict[str, List[Tuple[str, str, str]]] = {
+    "GAYA_HIDUP_SANTAI": [
+        ("☕", "🫖", "✨"),
+        ("🥐", "☕", "🌿"),
+    ],
+    "SUASANA_CUACA": [
+        ("🌧️", "🎧", "🌙"),
+        ("🌦️", "🍃", "✨"),
+    ],
+    "TERAPI_MINDA": [
+        ("🛋️", "😮‍💨", "✨"),
+        ("🌿", "🧘‍♂️", "💫"),
+    ],
+    "BUDAYA_LEPAK": [
+        ("Teh Tarik & Roti Canai 🫓", "🗣️", "🔥"),
+        ("🍛", "☕", "😄"),
+    ],
+    "PERJALANAN_TENANG": [
+        ("🚗", "🛣️", "🌅"),
+        ("🌾", "🎶", "✨"),
+    ],
+    "KENANGAN_2000AN": [
+        ("📼", "🕹️", "💫"),
+        ("🏫", "🎒", "✨"),
+    ],
+    "MUZIK_ERA_2000": [
+        ("💿", "🎧", "🎶"),
+        ("📻", "🎼", "✨"),
+    ],
+    "PERSAHABATAN": [
+        ("🤝", "☕", "💫"),
+        ("💬", "🕰️", "✨"),
+    ],
+    "SUASANA_MALAM": [
+        ("🌃", "🌙", "✨"),
+        ("🌌", "🎧", "💫"),
+    ],
+    "TERAPI_HOBI": [
+        ("🎮", "🖥️", "⚡"),
+        ("🛠️", "💡", "✨"),
+    ],
+    "ALUNAN_MUZIK": [
+        ("🎶", "🎧", "🌙"),
+        ("🎹", "🎼", "✨"),
+    ],
+    "NOSTALGIA_2000AN": [
+        ("🖥️", "⌨️", "🕹️"),
+        ("💾", "📼", "✨"),
+    ],
+    "NOSTALGIA_RUMAH": [
+        ("📺", "🛋️", "✨"),
+        ("🕹️", "📺", "💫"),
+    ],
+    "NOSTALGIA_RETRO": [
+        ("🎮", "🕹️", "🔥"),
+        ("💿", "📺", "✨"),
+    ],
+    "LEPAK_RETRO": [
+        ("🕹️", "🎮", "🔥"),
+        ("👾", "🏆", "💫"),
+    ],
+    "ALAM_SEMULAJADI": [
+        ("🌿", "🍃", "☀️"),
+        ("🌳", "🌤️", "✨"),
+    ],
+    "UNDIAN_THREADS": [
+        ("⚖️", "🤔", "🔥"),
+        ("🎯", "💬", "✨"),
+    ],
+}
+
+DEFAULT_EMOJI_TEMPLATES: List[Tuple[str, str, str]] = [
+    ("✨", "🎧", "💫"),
+    ("☕", "🎶", "🌿"),
+    ("🕹️", "💬", "🔥"),
 ]
 
 # ==============================================================================
-# 1. EMPAT (4) MOOD PENALAAN STABIL MODEL 4B (STATELESS)
+# 1. EMPAT (4) MOOD PENALAAN STABIL UNTUK TEXT-ONLY (TEMP 0.30 HINGGA 0.52)
 # ==============================================================================
 STORY_PERSONA_MOODS: List[Dict[str, Any]] = [
     {
@@ -392,7 +469,6 @@ def _classify_music_vibe(
     rms_energy: float = 0.08,
     track_title: str = "",
 ) -> Tuple[str, str]:
-    """Mengelaskan Mood & Vibe muzik berdasarkan BPM, spektrum frekuensi (Hz) dan tenaga."""
     bpm_int = int(round(bpm))
     is_bright = centroid_hz >= 1950.0
     is_punchy = rms_energy >= 0.085
@@ -790,7 +866,7 @@ def get_dynamic_myt_context() -> Dict[str, Any]:
 
 
 # ==============================================================================
-# 5. PENARIK GAMBAR LATAR UNSPLASH MENARIK + PENAPIS WAJAH OPENCV
+# 5. PENARIK GAMBAR UNSPLASH + PENAPIS WAJAH OPENCV + VLM OCR 384PX (1-GAMBAR)
 # ==============================================================================
 def _detect_front_face_opencv(image_path: Path) -> bool:
     try:
@@ -807,6 +883,55 @@ def _detect_front_face_opencv(image_path: Path) -> bool:
         return len(faces) > 0
     except Exception:
         return False
+
+
+def analyze_single_image_384px(image_path: Path) -> str:
+    """
+    Piawaian VLM/OCR Projek:
+    - Mampatkan 1 gambar kepada sisi terpanjang 384px (< 24 KB).
+    - Panggil raw_vlm.reset() sebelum setiap panggilan 1-gambar.
+    """
+    if not image_path.exists():
+        return ""
+    try:
+        with Image.open(image_path) as im:
+            rgb = im.convert("RGB")
+            rgb.thumbnail((OCR_IMAGE_MAX_SIZE, OCR_IMAGE_MAX_SIZE), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=80)
+            b64_img = base64.b64encode(buf.getvalue()).decode("ascii")
+
+        raw_vlm = getattr(llm_engine, "vlm", None) or getattr(llm_engine, "llm", None)
+        if raw_vlm is None or not hasattr(raw_vlm, "create_chat_completion"):
+            return ""
+        if hasattr(raw_vlm, "reset"):
+            raw_vlm.reset()
+
+        resp: Any = raw_vlm.create_chat_completion(
+            messages=[
+                {
+                    "role": "system",
+                    "content": "Periksa 1 gambar (384px) ini dan nyatakan suasana utama serta sebarang teks OCR jika ada dalam 1 ayat ringkas.",
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}},
+                        {"type": "text", "text": "Huraikan suasana gambar ini dalam 1 ayat pendek."},
+                    ],
+                },
+            ],
+            temperature=0.30,
+            top_p=0.80,
+            top_k=25,
+            repeat_penalty=1.15,
+            max_tokens=70,
+        )
+        obs = str(resp["choices"][0]["message"]["content"] or "")
+        obs = re.sub(r"<think>.*?</think>", "", obs, flags=re.DOTALL | re.IGNORECASE).strip()
+        return obs[:140]
+    except Exception:
+        return ""
 
 
 def fetch_clean_unsplash_photo(
@@ -844,6 +969,9 @@ def fetch_clean_unsplash_photo(
                 continue
             if _detect_front_face_opencv(local_p):
                 continue
+            vlm_obs = analyze_single_image_384px(local_p)
+            if vlm_obs:
+                ph["vlm_384px_note"] = vlm_obs
             return ph, chosen_q
 
         if not reserve_pool:
@@ -860,7 +988,7 @@ def fetch_clean_unsplash_photo(
 
 
 # ==============================================================================
-# 6. PENJANA NARATIF STATELESS MODEL 4B (LEBIH MENARIK & LEBIH PANJANG UNTUK THREADS)
+# 6. PENJANA NARATIF STATELESS MODEL 4B (TEKS SAHAJA + TEMPLAT EMOJI KOD)
 # ==============================================================================
 def _invoke_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, Any]) -> Dict[str, Any]:
     t0 = time.perf_counter()
@@ -891,7 +1019,7 @@ def _invoke_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, 
             top_p=top_p,
             top_k=top_k,
             repeat_penalty=rep_pen,
-            max_tokens=220,
+            max_tokens=280,
         )
         raw_text = str(resp["choices"][0]["message"]["content"] or "")
         usage = resp.get("usage") or {}
@@ -908,7 +1036,7 @@ def _invoke_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, 
         "system_prompt": system_prompt,
         "user_prompt": user_prompt,
         "temperature": temp,
-        "max_tokens": 220,
+        "max_tokens": 280,
     }
     if "top_p" in sig.parameters:
         kwargs["top_p"] = top_p
@@ -921,7 +1049,7 @@ def _invoke_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, 
 
 def _clean_bm_narrative(raw_text: str, self_ref: str) -> str:
     text = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL | re.IGNORECASE)
-    text = clean_and_scrub_bm_story(text, max_chars=360)
+    text = clean_and_scrub_bm_story(text, max_chars=380)
     text = re.sub(r"^(?:story|nota|kapsyen|status|hasil|output|admin|min)[,\s:!]+", "", text, flags=re.IGNORECASE).strip()
     text = re.sub(r"^(?:halo\s+|hai\s+)?geng[,!.\s]+", "", text, flags=re.IGNORECASE).strip()
     if text and text[0].islower():
@@ -933,27 +1061,90 @@ def _clean_bm_narrative(raw_text: str, self_ref: str) -> str:
     text = re.sub(r"\b(aku|saya)\b", self_ref, text, flags=re.IGNORECASE)
     text = re.sub(rf"(^|[.!?]\s+){self_ref}\b", lambda m: f"{m.group(1)}{self_ref.capitalize()}", text)
     text = re.sub(r"#\w+", "", text)
+    # Buang sebarang emoji dari output LLM kerana emoji dimasukkan 100% melalui templat kod Python
     text = re.sub(r"[^\x20-\x7E]", "", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _extract_punchy_card_quote(narrative: str) -> str:
-    """Memetik ayat pertama yang padat (75-135 aksara) untuk dilukis tajam di atas kad 1080x1920."""
-    sentences = re.split(r"(?<=[.!?])\s+", narrative.strip())
-    first = sentences[0].strip() if sentences else narrative.strip()
-    if CARD_TEXT_MIN_CHARS <= len(first) <= CARD_TEXT_MAX_CHARS:
+def _is_grammatically_complete_sentence(sentence: str) -> bool:
+    s = sentence.strip()
+    if len(s) < CARD_TEXT_MIN_CHARS or len(s) > CARD_TEXT_MAX_CHARS:
+        return False
+    if s[-1] not in ".!?":
+        return False
+    words = re.findall(r"[A-Za-z0-9'-]+", s[:-1].lower())
+    if len(words) < 6:
+        return False
+    if words[-1] in DANGLING_END_WORDS:
+        return False
+    return True
+
+
+def _extract_complete_card_quote(narrative: str) -> Optional[str]:
+    """
+    Memastikan teks di atas kad 1080x1920 sentiasa ayat lengkap bertanda noktah/seru/soal
+    dan TIDAK PERNAH terpotong di tengah ayat atau selepas kata hubung.
+    """
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", narrative.strip()) if s.strip()]
+    if not sentences:
+        return None
+
+    first = sentences[0]
+    if _is_grammatically_complete_sentence(first):
+        if len(first) < 95 and len(sentences) > 1:
+            combined = f"{first} {sentences[1]}"
+            if _is_grammatically_complete_sentence(combined):
+                return combined
         return first
-    if len(first) < CARD_TEXT_MIN_CHARS and len(sentences) > 1:
-        combined = f"{first} {sentences[1].strip()}"
-        if len(combined) <= CARD_TEXT_MAX_CHARS:
-            return combined
-    if len(narrative) <= CARD_TEXT_MAX_CHARS:
-        return narrative
-    cut = narrative[:CARD_TEXT_MAX_CHARS]
-    last_end = max(cut.rfind("."), cut.rfind("!"), cut.rfind("?"))
-    if last_end >= CARD_TEXT_MIN_CHARS - 1:
-        return cut[: last_end + 1].strip()
-    return cut.rsplit(" ", 1)[0].rstrip(",;:-") + "."
+
+    # Jika ayat kedua sendiri lengkap dan muat dalam had kad
+    if len(sentences) > 1 and _is_grammatically_complete_sentence(sentences[1]):
+        return sentences[1]
+
+    return None
+
+
+def _format_caption_with_code_emoji_template(
+    narrative_text: str,
+    category: str,
+    music_info: Dict[str, Any],
+    photog_name: str,
+    topic_tag: str,
+) -> str:
+    """
+    Menggabungkan teks bersih LLM dengan templat emoji Python secara deterministik
+    supaya penceritaan Threads lebih hidup dan kekal di bawah 500 aksara.
+    """
+    pool = CATEGORY_EMOJI_TEMPLATES.get(category) or DEFAULT_EMOJI_TEMPLATES
+    em_open, em_mid, em_end = random.choice(pool)
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", narrative_text.strip()) if s.strip()]
+    if len(sentences) >= 2:
+        first_part = sentences[0]
+        rest_part = " ".join(sentences[1:])
+        styled_story = f"{em_open} {first_part}\n\n{em_mid} {rest_part} {em_end}"
+    else:
+        styled_story = f"{em_open} {narrative_text} {em_end}"
+
+    music_line = f"🎵 {music_info['title']} • {music_info['music_mood']}"
+    credit_line = f"📸 Foto: {photog_name} / Unsplash" if photog_name else ""
+
+    footer_lines = [music_line]
+    if credit_line:
+        footer_lines.append(credit_line)
+    footer_lines.append(topic_tag)
+    footer_block = "\n".join(footer_lines)
+
+    full_caption = f"{styled_story}\n\n{footer_block}"
+    if len(full_caption) <= THREADS_SAFE_MAX_CHARS:
+        return full_caption
+
+    # Versi padat jika hampir mencapai had 500 aksara Threads
+    compact_caption = f"{em_open} {narrative_text} {em_end}\n\n{footer_block}"
+    if len(compact_caption) <= THREADS_HARD_API_LIMIT:
+        return compact_caption
+
+    return f"{em_open} {narrative_text} {em_end}\n\n{music_line}\n{topic_tag}"[:THREADS_HARD_API_LIMIT]
 
 
 def generate_threads_story_content(
@@ -965,27 +1156,19 @@ def generate_threads_story_content(
     cal_ctx: Dict[str, Any],
     chosen_mood: Dict[str, Any],
 ) -> Tuple[str, str, Optional[str], str, Dict[str, Any]]:
-    """
-    Menghasilkan:
-    - card_text: Ayat ringkas & tajam atas kad visual 1080x1920
-    - post_caption: Kapsyen Threads lebih panjang & menarik (<= 470 aksara) + kredit Unsplash & vibe muzik
-    - reply_prompt: Balasan pertama pilihan untuk merancakkan perbualan Threads
-    - story_hash: SHA-256 untuk penapis Redis 10 hari 100%
-    """
-    em_a, em_b = random.choice(TEMPLATE_EMOJI_PAIRS)
     photog_name = str(bg_photo.get("photographer_name") or "").strip() if bg_photo else ""
-    credit_line = f"\n📸 Foto: {photog_name} / Unsplash" if photog_name else ""
-    music_line = f"\n🎵 {music_info['title']} • {music_info['music_mood']}"
-    tag = topic_obj.get("topic_tag", "#PS2Malaysia")
+    topic_tag = topic_obj.get("topic_tag", "#PS2Malaysia")
 
     if visual_style == "STYLE_COMMUNITY_VERSUS" and versus_obj is not None:
+        em_open, em_mid, em_end = random.choice(CATEGORY_EMOJI_TEMPLATES["UNDIAN_THREADS"])
         q_text = versus_obj["question"]
         q_hash = hashlib.sha256(q_text.lower().encode("utf-8")).hexdigest()
         post_caption = (
-            f"{em_a} {q_text}\n"
-            f"A: {versus_obj['option_a']}  |  B: {versus_obj['option_b']} {em_b}\n\n"
-            f"{versus_obj['hook']} Korang team A atau B? Tinggalkan pilihan kat ruangan balas bawah!\n"
-            f"{music_line}\n{tag}"
+            f"{em_open} {q_text}\n"
+            f"🅰️ {versus_obj['option_a']}  |  🅱️ {versus_obj['option_b']}\n\n"
+            f"{em_mid} {versus_obj['hook']} Korang team A atau B? Tinggalkan pilihan kat ruangan balas bawah! {em_end}\n\n"
+            f"🎵 {music_info['title']} • {music_info['music_mood']}\n"
+            f"{topic_tag}"
         )[:THREADS_SAFE_MAX_CHARS]
         reply_prompt = "Admin mula dulu — memang susah nak pilih sebab dua-dua ada kenangan tersendiri. Korang pula macam mana?"
         return q_text, post_caption, reply_prompt, q_hash, {
@@ -995,29 +1178,32 @@ def generate_threads_story_content(
         }
 
     self_ref = random.choice(["admin", "min"])
-    photo_hint = f"\nSuasana gambar latar: {str(bg_photo['description'])[:110]}" if (bg_photo and bg_photo.get("description")) else ""
+    photo_desc = str(bg_photo.get("vlm_384px_note") or bg_photo.get("description") or "")[:120] if bg_photo else ""
+    photo_hint = f"\nSuasana gambar latar: {photo_desc}" if photo_desc else ""
 
     system_prompt = (
         f"Anda ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang matang, peramah, dan suka berkongsi cerita santai di Threads.\n"
         f"MOOD ({chosen_mood['label']}): {chosen_mood['instruction']}\n\n"
         "CONTOH GAYA BAHASA MELAYU MALAYSIA YANG BETUL:\n"
-        "\"Kadang-kadang tak perlu rancangan besar pun untuk tenangkan kepala lepas seharian menghadap kerja. Cukup secawan kopi panas di sudut ruang tamu sambil layan alunan muzik perlahan, terus rasa lega satu badan.\"\n\n"
+        "\"Kadang-kadang tak perlu rancangan besar pun untuk tenangkan kepala lepas seharian kerja. Cukup secawan kopi panas di sudut ruang tamu sambil layan alunan muzik perlahan, terus rasa lega satu badan.\"\n\n"
         "PERATURAN WAJIB:\n"
-        "1. Tulis 2 hingga 3 ayat naratif Bahasa Melayu Malaysia yang mengalir cantik sepanjang 190 hingga 295 aksara.\n"
-        "2. DILARANG memulakan ayat dengan 'Geng,', 'Hai geng', 'Malam ni', atau 'Pagi ni'. Terus masuk ke penceritaan.\n"
-        f"3. Guna kosa kata Malaysia semula jadi ('korang', '{self_ref}', 'lepak', 'layan'). DILARANG perkataan Indonesia ('ayo', 'bisa', 'banget', 'nggak', 'yuk', 'kalian', 'seru', 'keren').\n"
-        f"4. Sekarang waktu {cal_ctx['period']}; elakkan sapaan waktu yang bercanggah.\n"
-        "5. Akhiri dengan noktah (.) atau tanda soal (?), SIFAR emoji, tanpa hashtag, dan tanpa URL."
+        "1. Tulis 2 hingga 3 ayat Bahasa Melayu Malaysia sepanjang 190 hingga 300 aksara.\n"
+        "2. Ayat PERTAMA mesti satu ayat lengkap yang padat (85 hingga 145 aksara) dan tamat dengan noktah (.).\n"
+        "3. DILARANG memulakan ayat dengan 'Geng,', 'Hai geng', 'Malam ni', atau 'Pagi ni'. Terus masuk ke isi cerita.\n"
+        f"4. Guna kosa kata Malaysia semula jadi ('korang', '{self_ref}', 'lepak', 'layan'). DILARANG perkataan Indonesia ('ayo', 'bisa', 'banget', 'nggak', 'yuk', 'kalian', 'seru', 'keren').\n"
+        f"5. Sekarang waktu {cal_ctx['period']}; elakkan sapaan waktu yang bercanggah.\n"
+        "6. SIFAR emoji, tanpa hashtag, dan tanpa URL."
     )
     user_prompt = (
         f"Kategori: {topic_obj['category']}\n"
         f"Sudut Cerita: {topic_obj['prompt_angle']}\n"
         f"Konteks Tambahan: {topic_obj['facts']}{photo_hint}\n"
         f"Mood & Vibe Lagu Latar: {music_info['music_mood']} — {music_info['vibe']}\n\n"
-        "Tulis 2-3 ayat cerita santai Bahasa Melayu Malaysia (190 - 295 aksara, tanpa emoji):"
+        "Tulis 2-3 ayat cerita santai Bahasa Melayu Malaysia (190 - 300 aksara, ayat pertama <= 145 aksara, tanpa emoji):"
     )
 
     narrative_text = ""
+    card_text = ""
     meta: Dict[str, Any] = {"source": "FALLBACK", "mood_id": chosen_mood["mood_id"]}
 
     for attempt in range(1, 6):
@@ -1032,48 +1218,56 @@ def generate_threads_story_content(
 
         if THREADS_NARRATIVE_MIN_CHARS <= len(cleaned) <= THREADS_NARRATIVE_MAX_CHARS and cleaned[-1] in ".!?":
             low = cleaned.lower()
-            if not re.search(cal_ctx["forbidden_regex"], low):
-                s_hash = hashlib.sha256(low.encode("utf-8")).hexdigest()
-                # 1. Semak Redis: 10 hari pada 100% padanan tepat
-                is_redis_dup, _ = threads_stories_redis.is_duplicate_fingerprint(s_hash)
-                if is_redis_dup:
-                    continue
+            if re.search(cal_ctx["forbidden_regex"], low):
+                continue
 
-                # 2. Semak Vector Semantic: 3 hari pada 90% persamaan semantik
-                is_vec_dup, _, vec_shard = threads_stories_vector.check_semantic_duplicate(
-                    game_title=f"threads_story:{topic_obj['category']}",
-                    candidate_story=cleaned,
-                    similarity_threshold=VECTOR_SIMILARITY_THRESHOLD,
-                    exact_threshold=VECTOR_EXACT_THRESHOLD,
-                    exact_cooldown_days=REDIS_EXACT_COOLDOWN_DAYS,
-                    similar_cooldown_days=VECTOR_SIMILAR_COOLDOWN_DAYS,
-                    now_epoch=cal_ctx["now_epoch"],
-                )
-                if not is_vec_dup:
-                    narrative_text = cleaned
-                    meta = {
-                        "source": "LLM_STATELESS_5X",
-                        "mood_id": chosen_mood["mood_id"],
-                        "attempt": attempt,
-                        "elapsed_sec": inf["elapsed_sec"],
-                        "tok_per_sec": inf["tok_per_sec"],
-                        "vector_shard": vec_shard,
-                    }
-                    break
+            candidate_card = _extract_complete_card_quote(cleaned)
+            if not candidate_card:
+                continue
 
-    if not narrative_text:
+            s_hash = hashlib.sha256(low.encode("utf-8")).hexdigest()
+            is_redis_dup, _ = threads_stories_redis.is_duplicate_fingerprint(s_hash)
+            if is_redis_dup:
+                continue
+
+            is_vec_dup, _, vec_shard = threads_stories_vector.check_semantic_duplicate(
+                game_title=f"threads_story:{topic_obj['category']}",
+                candidate_story=cleaned,
+                similarity_threshold=VECTOR_SIMILARITY_THRESHOLD,
+                exact_threshold=VECTOR_EXACT_THRESHOLD,
+                exact_cooldown_days=REDIS_EXACT_COOLDOWN_DAYS,
+                similar_cooldown_days=VECTOR_SIMILAR_COOLDOWN_DAYS,
+                now_epoch=cal_ctx["now_epoch"],
+            )
+            if not is_vec_dup:
+                narrative_text = cleaned
+                card_text = candidate_card
+                meta = {
+                    "source": "LLM_STATELESS_5X",
+                    "mood_id": chosen_mood["mood_id"],
+                    "attempt": attempt,
+                    "elapsed_sec": inf["elapsed_sec"],
+                    "tok_per_sec": inf["tok_per_sec"],
+                    "vector_shard": vec_shard,
+                }
+                break
+
+    if not narrative_text or not card_text:
+        card_text = (
+            f"Kadang-kadang kita cuma perlukan masa sekejap untuk tarik nafas dan layan alunan {music_info['title']}."
+        )
         narrative_text = (
-            f"Kadang-kadang kita cuma perlukan masa sekejap untuk tarik nafas dan layan alunan "
-            f"{music_info['title']}. Bila kepala dapat ruang rehat dari kesibukan harian, barulah "
-            f"semangat nak teruskan urusan esok kembali segar."
+            f"{card_text} Bila kepala dapat ruang rehat dari kesibukan harian, barulah semangat nak teruskan urusan esok kembali segar."
         )
 
-    card_text = _extract_punchy_card_quote(narrative_text)
     s_hash = hashlib.sha256(narrative_text.lower().encode("utf-8")).hexdigest()
-
-    post_caption = f"{em_a} {narrative_text} {em_b}\n{music_line}{credit_line}\n{tag}"
-    if len(post_caption) > THREADS_HARD_API_LIMIT:
-        post_caption = f"{em_a} {narrative_text} {em_b}\n{music_line}\n{tag}"[:THREADS_HARD_API_LIMIT]
+    post_caption = _format_caption_with_code_emoji_template(
+        narrative_text=narrative_text,
+        category=topic_obj["category"],
+        music_info=music_info,
+        photog_name=photog_name,
+        topic_tag=topic_tag,
+    )
 
     reply_prompt = (
         "Apa rutin santai wajib korang bila nak rehatkan fikiran lepas seharian sibuk? Kongsi kat bawah!"
@@ -1082,6 +1276,7 @@ def generate_threads_story_content(
     )
 
     meta["narrative_chars"] = len(narrative_text)
+    meta["card_chars"] = len(card_text)
     meta["caption_chars"] = len(post_caption)
     return card_text, post_caption, reply_prompt, s_hash, meta
 
@@ -1133,7 +1328,7 @@ def _prepare_photo_bg(photo_path: Path, palette: Dict[str, Tuple[int, int, int]]
     glass = Image.new("RGBA", (STORY_WIDTH, STORY_HEIGHT), (0, 0, 0, 0))
     gl_draw = ImageDraw.Draw(glass)
     acc = palette["accent"]
-    gl_draw.rounded_rectangle([(84, 370), (996, 1465)], radius=44, fill=(10, 14, 24, 184), outline=(acc[0], acc[1], acc[2], 235), width=4)
+    gl_draw.rounded_rectangle([(84, 355), (996, 1480)], radius=44, fill=(10, 14, 24, 184), outline=(acc[0], acc[1], acc[2], 235), width=4)
     return Image.alpha_composite(comp, glass).convert("RGB")
 
 
@@ -1187,35 +1382,36 @@ def render_story_card_png(
         for y in range(0, STORY_HEIGHT, 8):
             draw.line([(0, y), (STORY_WIDTH, y)], fill=(12, 16, 28))
 
+    font_pill = _load_font(26, bold=True)
     font_tag = _load_font(29, bold=True)
     font_header = _load_font(27, bold=False)
     font_credit = _load_font(25, bold=True)
-    font_main = _load_font(50, bold=True)
+    font_main = _load_font(46, bold=True)
     font_sub = _load_font(32, bold=False)
     font_vs = _load_font(42, bold=True)
 
-    # Bar Masa & Salam MYT
-    draw.rounded_rectangle([(84, 130), (996, 225)], radius=28, fill=card_bg, outline=accent, width=3)
-    _draw_wrapped(draw, f"{cal_ctx['badge']}  •  {cal_ctx['short_header']}", font_tag, STORY_WIDTH // 2, 160, 42, accent)
+    # Bar Masa & Salam MYT (1 baris kemas tanpa jatuh baris)
+    draw.rounded_rectangle([(84, 130), (996, 222)], radius=28, fill=card_bg, outline=accent, width=3)
+    _draw_wrapped(draw, f"{cal_ctx['badge']}  •  {cal_ctx['short_header']}", font_pill, STORY_WIDTH // 2, 162, 54, accent)
 
     if is_photo and bg_photo is not None:
         cat_lbl = topic_obj["category"].replace("_", " ")
-        _draw_wrapped(draw, f"LENSA SANTAI  •  {cat_lbl}", font_tag, STORY_WIDTH // 2, 425, 36, accent)
-        _draw_wrapped(draw, f"MOOD LAGU: {music_info['music_mood']}", font_header, STORY_WIDTH // 2, 472, 42, (205, 225, 250))
-        draw.line([(230, 522), (850, 522)], fill=accent, width=3)
-        _draw_wrapped(draw, card_text, font_main, STORY_WIDTH // 2, 600, 24, (255, 255, 255), spacing=22)
-        _draw_wrapped(draw, f"Lagu: {music_info['title']}", font_sub, STORY_WIDTH // 2, 1255, 38, accent)
-        _draw_wrapped(draw, music_info["vibe"], font_header, STORY_WIDTH // 2, 1305, 44, (220, 232, 248))
+        _draw_wrapped(draw, f"LENSA SANTAI  •  {cat_lbl}", font_tag, STORY_WIDTH // 2, 410, 38, accent)
+        _draw_wrapped(draw, f"MOOD LAGU: {music_info['music_mood']}", font_header, STORY_WIDTH // 2, 456, 44, (205, 225, 250))
+        draw.line([(230, 506), (850, 506)], fill=accent, width=3)
+        _draw_wrapped(draw, card_text, font_main, STORY_WIDTH // 2, 575, 26, (255, 255, 255), spacing=20)
+        _draw_wrapped(draw, f"Lagu: {music_info['title']}", font_sub, STORY_WIDTH // 2, 1280, 38, accent)
+        _draw_wrapped(draw, music_info["vibe"], font_header, STORY_WIDTH // 2, 1330, 46, (220, 232, 248))
 
         # Kredit Jurugambar Unsplash pada Kad Visual
         photog = str(bg_photo.get("photographer_name") or "Unsplash Creator").strip()
-        draw.rounded_rectangle([(190, 1500), (890, 1565)], radius=22, fill=(10, 14, 24), outline=accent, width=2)
-        _draw_wrapped(draw, f"Foto Latar: {photog} / Unsplash", font_credit, STORY_WIDTH // 2, 1518, 44, (255, 255, 255))
+        draw.rounded_rectangle([(190, 1510), (890, 1575)], radius=22, fill=(10, 14, 24), outline=accent, width=2)
+        _draw_wrapped(draw, f"Foto Latar: {photog} / Unsplash", font_credit, STORY_WIDTH // 2, 1528, 46, (255, 255, 255))
 
     elif visual_style == "STYLE_COMMUNITY_VERSUS" and versus_obj is not None:
         draw.rounded_rectangle([(84, 320), (996, 1480)], radius=44, fill=card_bg, outline=accent, width=4)
-        _draw_wrapped(draw, "PILIH MANA SATU?  •  THREADS POLL", font_tag, STORY_WIDTH // 2, 380, 36, accent)
-        _draw_wrapped(draw, versus_obj["question"], font_main, STORY_WIDTH // 2, 465, 24, (255, 255, 255), spacing=18)
+        _draw_wrapped(draw, "PILIH MANA SATU?  •  THREADS POLL", font_tag, STORY_WIDTH // 2, 380, 38, accent)
+        _draw_wrapped(draw, versus_obj["question"], font_main, STORY_WIDTH // 2, 465, 26, (255, 255, 255), spacing=18)
 
         draw.rounded_rectangle([(144, 735), (936, 915)], radius=32, fill=(36, 52, 92), outline=accent, width=3)
         _draw_wrapped(draw, f"A :  {versus_obj['option_a']}", font_vs, STORY_WIDTH // 2, 798, 26, (255, 255, 255))
@@ -1225,8 +1421,8 @@ def render_story_card_png(
         draw.rounded_rectangle([(144, 1025), (936, 1205)], radius=32, fill=(58, 36, 86), outline=accent, width=3)
         _draw_wrapped(draw, f"B :  {versus_obj['option_b']}", font_vs, STORY_WIDTH // 2, 1088, 26, (255, 255, 255))
 
-        _draw_wrapped(draw, f"Vibe: {music_info['vibe']}", font_header, STORY_WIDTH // 2, 1295, 44, (215, 228, 245))
-        _draw_wrapped(draw, "Balas post ni & komen A atau B!", font_sub, STORY_WIDTH // 2, 1365, 36, accent)
+        _draw_wrapped(draw, f"Vibe: {music_info['vibe']}", font_header, STORY_WIDTH // 2, 1295, 46, (215, 228, 245))
+        _draw_wrapped(draw, "Balas post ni & komen A atau B!", font_sub, STORY_WIDTH // 2, 1365, 38, accent)
 
     elif visual_style == "STYLE_NOW_PLAYING_VIBE":
         draw.rounded_rectangle([(84, 320), (996, 1480)], radius=44, fill=card_bg, outline=accent, width=4)
@@ -1240,21 +1436,21 @@ def render_story_card_png(
             bx1 = start_bx + i * (bar_w + gap)
             draw.rounded_rectangle([(bx1, 635 - bar_h), (bx1 + bar_w, 635)], radius=8, fill=accent if i % 2 == 0 else (225, 235, 255))
 
-        _draw_wrapped(draw, f"Lagu: {music_info['title'].upper()[:30]}", font_sub, STORY_WIDTH // 2, 675, 36, accent)
-        _draw_wrapped(draw, music_info["vibe"], font_header, STORY_WIDTH // 2, 725, 44, (205, 225, 250))
-        _draw_wrapped(draw, f"\"{card_text}\"", font_main, STORY_WIDTH // 2, 845, 24, (255, 255, 255), spacing=20)
+        _draw_wrapped(draw, f"Lagu: {music_info['title'].upper()[:30]}", font_sub, STORY_WIDTH // 2, 675, 38, accent)
+        _draw_wrapped(draw, music_info["vibe"], font_header, STORY_WIDTH // 2, 725, 46, (205, 225, 250))
+        _draw_wrapped(draw, f"\"{card_text}\"", font_main, STORY_WIDTH // 2, 825, 26, (255, 255, 255), spacing=20)
 
     else:
-        draw.rounded_rectangle([(84, 340), (996, 1460)], radius=44, fill=card_bg, outline=accent, width=4)
+        draw.rounded_rectangle([(84, 330), (996, 1470)], radius=44, fill=card_bg, outline=accent, width=4)
         cat_lbl = topic_obj["category"].replace("_", " ")
-        _draw_wrapped(draw, f"NOTA SANTAI  •  {cat_lbl}", font_tag, STORY_WIDTH // 2, 405, 36, accent)
-        _draw_wrapped(draw, f"MOOD LAGU: {music_info['music_mood']}", font_header, STORY_WIDTH // 2, 452, 42, (205, 225, 250))
-        draw.line([(230, 502), (850, 502)], fill=accent, width=3)
-        _draw_wrapped(draw, card_text, font_main, STORY_WIDTH // 2, 595, 24, (255, 255, 255), spacing=22)
-        _draw_wrapped(draw, f"Lagu: {music_info['title']}", font_sub, STORY_WIDTH // 2, 1280, 38, accent)
-        _draw_wrapped(draw, music_info["vibe"], font_header, STORY_WIDTH // 2, 1330, 44, (215, 228, 245))
+        _draw_wrapped(draw, f"NOTA SANTAI  •  {cat_lbl}", font_tag, STORY_WIDTH // 2, 395, 38, accent)
+        _draw_wrapped(draw, f"MOOD LAGU: {music_info['music_mood']}", font_header, STORY_WIDTH // 2, 442, 44, (205, 225, 250))
+        draw.line([(230, 492), (850, 492)], fill=accent, width=3)
+        _draw_wrapped(draw, card_text, font_main, STORY_WIDTH // 2, 570, 26, (255, 255, 255), spacing=20)
+        _draw_wrapped(draw, f"Lagu: {music_info['title']}", font_sub, STORY_WIDTH // 2, 1295, 38, accent)
+        _draw_wrapped(draw, music_info["vibe"], font_header, STORY_WIDTH // 2, 1345, 46, (215, 228, 245))
 
-    _draw_wrapped(draw, "THREADS STORY 24-JAM  •  @PS2RETRO.MY", font_header, STORY_WIDTH // 2, 1615, 44, (210, 220, 240))
+    _draw_wrapped(draw, "THREADS STORY 24-JAM  •  @PS2RETRO.MY", font_header, STORY_WIDTH // 2, 1620, 46, (210, 220, 240))
     img.save(out_png, format="PNG")
     return out_png
 
@@ -1362,11 +1558,6 @@ class ThreadsStoryPublisher:
         now_iso: str,
         strict_delete_all_24h: bool = False,
     ) -> Tuple[int, int]:
-        """
-        Menyemak semua Story Threads yang melebihi 24 jam daripada tarikh & masa pos:
-        - Jika ada interaksi pengikut (>0), kekalkan (`PRESERVED_ENGAGED`) melainkan mod strict.
-        - Jika sifar interaksi selepas 24 jam, padam automatik (`DELETED_24H`).
-        """
         expired_rows = brain.get_expired_active_stories(now_epoch=now_epoch)
         if not expired_rows:
             return 0, 0
@@ -1415,7 +1606,6 @@ class ThreadsStoryPublisher:
         if len(caption) > THREADS_HARD_API_LIMIT:
             raise ValueError(f"Kapsyen Threads melebihi 500 aksara ({len(caption)}).")
 
-        # 1. Cipta Container Video
         c_resp = requests.post(
             f"{THREADS_GRAPH_BASE}/{self.user_id}/threads",
             data={
@@ -1431,7 +1621,6 @@ class ThreadsStoryPublisher:
             raise RuntimeError(f"Gagal cipta container video Threads ({c_resp.status_code}): {json.dumps(c_data)}")
         creation_id = str(c_data["id"])
 
-        # 2. Tunggu sehingga status container FINISHED
         for _ in range(1, 24):
             time.sleep(4.0)
             st_resp = requests.get(
@@ -1448,7 +1637,6 @@ class ThreadsStoryPublisher:
         else:
             raise TimeoutError("Tamat masa menunggu pemprosesan video Threads.")
 
-        # 3. Terbitkan Siaran Utama
         p_resp = requests.post(
             f"{THREADS_GRAPH_BASE}/{self.user_id}/threads_publish",
             data={"creation_id": creation_id, "access_token": self.access_token},
@@ -1468,7 +1656,6 @@ class ThreadsStoryPublisher:
         if lk_resp.status_code == 200:
             permalink = str(lk_resp.json().get("permalink") or "-")
 
-        # 4. Hantar Balasan Pertama Interaktif (jika ada)
         reply_media_id = ""
         if reply_text:
             try:
@@ -1614,7 +1801,7 @@ def main() -> None:
 
         music_info = brain.pick_fair_music_track()
 
-        # 5. Jana Naratif Lebih Panjang & Menarik (Stateless 1-Call + Redis 10h + Vector 3h 90%)
+        # 5. Jana Naratif Lengkap + Templat Emoji Python
         card_text, post_caption, reply_prompt, story_hash, gen_meta = generate_threads_story_content(
             visual_style=chosen_style,
             topic_obj=topic_obj,
@@ -1642,18 +1829,23 @@ def main() -> None:
         render_15s_story_mp4(card_png=card_png, out_mp4=out_mp4, music_info=music_info)
 
         photog_name = str(bg_photo.get("photographer_name") or "").strip() if bg_photo else ""
+        mood_params = (
+            f"{chosen_mood['mood_id']} (temp={chosen_mood['temperature']:.2f}, "
+            f"top_p={chosen_mood['top_p']:.2f}, top_k={chosen_mood['top_k']}, "
+            f"repeat_penalty={chosen_mood['repeat_penalty']:.2f})"
+        )
         tbl = Table(title="Pratonton Threads Story 24-Jam Bermuzik (T20)", box=box.ROUNDED, header_style="bold yellow")
         tbl.add_column("Komponen", style="bold white")
         tbl.add_column("Butiran", style="cyan")
-        tbl.add_row("Gaya Visual & Mood", f"{chosen_style} | {chosen_mood['mood_id']}")
-        tbl.add_row("Kategori & Topik", f"{topic_obj['category']} ({topic_obj['topic_id']})")
+        tbl.add_row("Mood Penalaan 4B", mood_params)
+        tbl.add_row("Gaya Visual & Topik", f"{chosen_style} | {topic_obj['category']} ({topic_obj['topic_id']})")
         tbl.add_row(
             "Muzik Latar & Vibe",
             f"{music_info['title']} ({music_info['music_mood']})\n[dim]{music_info['vibe']}[/dim]",
         )
-        if photog_name:
+        if bg_photo is not None and photog_name:
             tbl.add_row("Kredit Unsplash", f"{photog_name} (ID: {bg_photo.get('id', '-')})")
-        tbl.add_row("Teks Kad (1080x1920)", f"{card_text} ({len(card_text)} aksara)")
+        tbl.add_row("Teks Kad (1080x1920)", f"{card_text} ({len(card_text)} aksara — ayat lengkap)")
         tbl.add_row("Kapsyen Threads", f"{post_caption}\n[dim]({len(post_caption)}/500 aksara)[/dim]")
         console.print(tbl)
 
