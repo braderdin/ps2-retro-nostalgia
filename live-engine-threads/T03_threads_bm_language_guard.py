@@ -22,6 +22,7 @@ from typing import Dict, List, Set, Tuple
 # Kamus utama kosa kata Indonesia -> Bahasa Melayu harian Malaysia
 INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "sore": "petang",
+    "balapan": "perlumbaan",
     "ribet": "rumit",
     "ayo": "jom",
     "yuk": "jom",
@@ -164,6 +165,7 @@ AWKWARD_PHRASE_TO_BM_DICT: Dict[str, str] = {
     "menyebabkan keputusasaan": "membuatkan ramai buntu",
     "waktu terbaikmu": "masa terbaik korang",
     "selamat sore": "selamat petang",
+    "menunggang kereta": "memandu kereta",
     "selamat malam semua": "selamat malam geng",
     "apa kabar": "apa khabar",
     "kabar baik": "khabar baik",
