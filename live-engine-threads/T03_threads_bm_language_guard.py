@@ -4,12 +4,15 @@
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-threads/T03_threads_bm_language_guard.py
 #
 # FUNGSI UTAMA:
-# 1. Kamus rasmi penukaran kosa kata Indonesia & frasa terjemahan kaku kepada
-#    Bahasa Melayu harian Malaysia (`INDONESIAN_TO_BM_DICT`, `AWKWARD_PHRASE_TO_BM_DICT`).
+# 1. Kamus rasmi penukaran kosa kata Indonesia, frasa terjemahan kaku, serta
+#    perkataan rosak/pelik model 4B kepada Bahasa Melayu harian Malaysia
+#    (`INDONESIAN_TO_BM_DICT`, `AWKWARD_PHRASE_TO_BM_DICT`, `GARBLED_WORD_FIX_DICT`).
 # 2. Pembersih output LLM (`scrub_indonesian_to_bm`) yang membuang blok <think>,
 #    menukar kata ganti nama Indonesia (`aku/saya` -> `min` sambil memelihara
 #    imbuhan `-ku` seperti `membuatku`), dan mengekalkan gaya sembang santai MY.
-# 3. Pengesan, pengelas segmen & penilai keutamaan pengguna Malaysia
+# 3. Pengesah kualiti bahasa (`validate_clean_bm_text`) untuk menolak ayat yang
+#    mengandungi perkataan pelik/cacat atau sisa bahasa Indonesia sebelum terbit.
+# 4. Pengesan, pengelas segmen & penilai keutamaan pengguna Malaysia
 #    (`is_genuine_malay_post`, `is_non_malaysian_regional_text`, `evaluate_malaysian_priority`).
 # ==============================================================================
 
@@ -103,6 +106,46 @@ INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "kartu memori": "memory card",
     "stik": "controller",
     "kaset": "CD game",
+    "ketahuan": "dapat tahu",
+    "kriminal": "penjenayah",
+    "sensasi": "rasa",
+    "sedemikian": "begitu",
+    "kerusakan": "kerosakan",
+    "rusak": "rosak",
+    "maupun": "mahupun",
+    "menantang": "mencabar",
+    "dilewatkan": "dilepaskan",
+    "melewatkan": "melepaskan",
+    "kepribadian": "perwatakan",
+    "bawahan": "orang suruhan",
+    "bawaan": "terbina",
+    "beresonans": "bergema",
+    "beresonansi": "bergema",
+    "melaju": "memecut",
+    "kekompakan": "keserasian",
+    "sering": "selalu",
+    "tertawa": "gelak",
+    "karakter": "watak",
+    "kustom": "ubah suai",
+    "nitrus": "nitro",
+    "mengendalikan": "mengawal",
+    "merasakan": "merasai",
+    "memasuki": "memulakan",
+    "pertarungan": "pertempuran",
+}
+
+# Kamus pembaikan perkataan rosak/typo halusinasi model 4B
+GARBLED_WORD_FIX_DICT: Dict[str, str] = {
+    "punyeran": "punya",
+    "sajan": "haiwan",
+    "sebalihnya": "sebaliknya",
+    "tengam": "tengok",
+    "tengap": "tengok",
+    "citer": "cerita",
+    "tempak": "tempat",
+    "kesedih": "sedih",
+    "sereis": "siri",
+    "membalikkan": "mengubah",
 }
 
 # Pembaikan frasa berbilang perkataan & terjemahan literal kaku
@@ -114,6 +157,7 @@ AWKWARD_PHRASE_TO_BM_DICT: Dict[str, str] = {
     "terima kasih banyak": "terima kasih",
     "benda mati": "tersadai",
     "konsol masa emas": "konsol legenda",
+    "era emas permainan": "zaman kegemilangan permainan",
     "pakej keselamatan": "sistem sekuriti",
     "dicantum semasa produksi awal": "dipasang terus dari kilang",
     "teknologi serba digital hari ini": "cara moden hari ni",
@@ -123,9 +167,20 @@ AWKWARD_PHRASE_TO_BM_DICT: Dict[str, str] = {
     "selamat malam semua": "selamat malam geng",
     "apa kabar": "apa khabar",
     "kabar baik": "khabar baik",
+    "gang-gang kriminal": "kumpulan samseng",
+    "gang kriminal": "kumpulan samseng",
+    "dalam hati kami semua": "dalam ingatan kita semua",
+    "tak ada apa-apa": "memang lain macam seronoknya",
+    "tahun lalu": "pada zamannya",
 }
 
-# Kamus pengkelasan 12 segmen komuniti Threads Malaysia
+# Senarai hitam perkataan pelik / sisa slanga tegar yang memicu penjanaan semula LLM
+FORBIDDEN_WEIRD_OR_ID_TOKENS: Set[str] = {
+    "punyeran", "sajan", "sebalihnya", "tengam", "tengap", "kesedih", "sereis",
+    "nggak", "enggak", "banget", "gimana", "doang", "kalian", "gue", "gw",
+    "wkwk", "wkwkwk", "anjir", "anjay", "menfess", "gabut", "mager", "baper",
+}
+
 MALAYSIA_SEGMENT_RULES: Dict[str, Tuple[str, ...]] = {
     "AFFILIATE_SHOPEE_MY": (
         "shopee", "shope.ee", "lazada", "tiktok shop", "beg kuning",
@@ -266,13 +321,17 @@ _SEGMENT_PATTERNS: Dict[str, re.Pattern[str]] = {
     for seg, kws in MALAYSIA_SEGMENT_RULES.items()
 }
 
+_COMBINED_WORD_MAP: Dict[str, str] = {}
+_COMBINED_WORD_MAP.update(INDONESIAN_TO_BM_DICT)
+_COMBINED_WORD_MAP.update(GARBLED_WORD_FIX_DICT)
+
 _SORTED_PHRASES: List[Tuple[re.Pattern[str], str]] = [
     (re.compile(rf"\b{re.escape(k)}\b", re.IGNORECASE), v)
     for k, v in sorted(AWKWARD_PHRASE_TO_BM_DICT.items(), key=lambda x: len(x[0]), reverse=True)
 ]
 _SORTED_WORDS: List[Tuple[re.Pattern[str], str]] = [
     (re.compile(rf"\b{re.escape(k)}\b", re.IGNORECASE), v)
-    for k, v in sorted(INDONESIAN_TO_BM_DICT.items(), key=lambda x: len(x[0]), reverse=True)
+    for k, v in sorted(_COMBINED_WORD_MAP.items(), key=lambda x: len(x[0]), reverse=True)
 ]
 _RE_FIRST_PERSON_PRONOUN = re.compile(r"\b(?:aku|saya)\b", re.IGNORECASE)
 
@@ -285,6 +344,33 @@ def _preserve_case(matched: str, replacement: str) -> str:
     return replacement
 
 
+def normalize_mojibake_text(text: str) -> str:
+    """Membaiki aksara mojibake UTF-8/Windows-1252 biasa dalam medan sinopsis SQLite."""
+    if not text:
+        return ""
+    fixes = {
+        "â€™": "'",
+        "â€˜": "'",
+        "â€œ": '"',
+        "â€\x9d": '"',
+        "â€": '"',
+        "â€“": "-",
+        "â€”": "-",
+        "â€¦": "...",
+        "’": "'",
+        "‘": "'",
+        "“": '"',
+        "”": '"',
+        "—": "-",
+        "–": "-",
+        "…": "...",
+    }
+    out = text
+    for bad, good in fixes.items():
+        out = out.replace(bad, good)
+    return re.sub(r"\s+", " ", out).strip()
+
+
 def scrub_indonesian_to_bm(
     text: str,
     replace_first_person: bool = True,
@@ -292,17 +378,15 @@ def scrub_indonesian_to_bm(
     strip_hashtags: bool = True,
 ) -> str:
     """
-    Membersihkan output mentah LLM dan menukar istilah Indonesia kepada Bahasa Melayu
-    Malaysia yang semula jadi sambil mengekalkan imbuhan `-ku` (cth: `membuatku`).
+    Membersihkan output mentah LLM dan menukar istilah Indonesia atau perkataan rosak
+    kepada Bahasa Melayu Malaysia yang semula jadi sambil mengekalkan imbuhan `-ku`.
     """
     if not text:
         return ""
 
     cleaned = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", text, flags=re.IGNORECASE)
     cleaned = re.sub(r"```[a-zA-Z]*\s*|```\s*", "", cleaned)
-
-    for orig, rep in {"’": "'", "‘": "'", "“": '"', "”": '"', "—": "-", "–": "-", "…": "..."}.items():
-        cleaned = cleaned.replace(orig, rep)
+    cleaned = normalize_mojibake_text(cleaned)
 
     if strip_emojis:
         cleaned = re.sub(
@@ -331,6 +415,31 @@ def scrub_indonesian_to_bm(
     cleaned = re.sub(r"\s+([,.!?])", r"\1", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
+
+
+def validate_clean_bm_text(text: str) -> Tuple[bool, str]:
+    """
+    Mengesahkan teks bersih daripada aksara asing, perkataan pelik/cacat, atau
+    pengulangan perkataan melampau sebelum diterima untuk diterbitkan.
+    """
+    if not text or len(text.strip()) < 20:
+        return False, "TERLALU_PENDEK"
+    if _RE_FOREIGN_SCRIPTS.search(text):
+        return False, "AKSARA_ASING"
+
+    tokens = re.findall(r"[A-Za-z]+", text.lower())
+    freq: Dict[str, int] = {}
+    for tok in tokens:
+        if tok in FORBIDDEN_WEIRD_OR_ID_TOKENS:
+            return False, f"PERKATAAN_PELIK:{tok}"
+        if len(tok) >= 7 and tok.endswith(("eran", "nyeran", "nyalahin")):
+            return False, f"IMBUHAN_PELIK:{tok}"
+        if len(tok) > 4:
+            freq[tok] = freq.get(tok, 0) + 1
+            if freq[tok] > 5:
+                return False, f"ULANGAN_BERLEBIHAN:{tok}"
+
+    return True, "OK"
 
 
 def has_foreign_script_or_language(text: str) -> bool:
