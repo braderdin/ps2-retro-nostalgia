@@ -985,9 +985,18 @@ class ThreadsShowcasePublisher:
             )
             parent_id = str(parent["id"])
             self.wait_container_finished(parent_id, max_wait_sec=45)
+            time.sleep(4.0)
 
-            pub = self._post_form(f"{self.user_id}/threads_publish", {"creation_id": parent_id})
-            return str(pub["id"])
+            last_pub_err: Optional[Exception] = None
+            for pub_try in range(1, 4):
+                try:
+                    pub = self._post_form(f"{self.user_id}/threads_publish", {"creation_id": parent_id})
+                    return str(pub["id"])
+                except Exception as p_exc:
+                    last_pub_err = p_exc
+                    time.sleep(3.0 * pub_try)
+            assert last_pub_err is not None
+            raise last_pub_err
         except Exception as car_exc:
             console.print(f"[yellow]⚠️ Fallback Carousel ke 1 Gambar Box 2D ({car_exc})...[/yellow]")
             single = self._post_form(
