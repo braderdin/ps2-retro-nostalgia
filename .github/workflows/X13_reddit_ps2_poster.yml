@@ -57,7 +57,7 @@ permissions:
 jobs:
   publish-reddit-ps2-vision-post:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
 
     steps:
       - name: 0. Semak Kuota Harian QStash (Maksimum 2x Sehari MYT — Abaikan Larian Manual)
@@ -218,6 +218,29 @@ jobs:
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           fi
           python3 live-engine-bsky/B13_bsky_reddit_story_poster.py $EXTRA_ARGS
+
+      - name: 9C. Terbit Hantaran Reddit Retro ke Threads (T13 - Tunggu 1 Minit Selepas Bluesky)
+        id: threads_reddit_post
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
+        env:
+          B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          CF_WORKER_B2_PROXY_STORAGE: ${{ secrets.CF_WORKER_B2_PROXY_STORAGE }}
+          PS2N_PROXY_SECRET: ${{ secrets.PS2N_PROXY_SECRET }}
+          PS2N_THREADS_ACCESS_TOKEN: ${{ secrets.PS2N_THREADS_ACCESS_TOKEN }}
+          PS2N_THREADS_APP_ID: ${{ secrets.PS2N_THREADS_APP_ID }}
+          PS2N_THREADS_APP_SECRET: ${{ secrets.PS2N_THREADS_APP_SECRET }}
+          PS2N_THREADS_USER_ID: ${{ secrets.PS2N_THREADS_USER_ID }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 60 saat selepas Bluesky sebelum siaran Threads (T13)..."
+            sleep 60
+          fi
+          python3 live-engine-threads/T13_threads_reddit_story_poster.py $EXTRA_ARGS
 
       - name: 10. Hantar Laporan Siaran atau Amaran Ralat ke Telegram Channel (X12)
         if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
