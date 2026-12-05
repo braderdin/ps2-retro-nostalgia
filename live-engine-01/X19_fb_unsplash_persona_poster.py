@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import hmac
 import importlib
+import importlib.util
 import inspect
 import json
 import os
@@ -56,6 +57,10 @@ for p in [CURRENT_DIR, PROJECT_ROOT]:
     if p.exists() and str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
+os.environ.setdefault("PS2N_VISION_MAX_DIM", "384")
+os.environ.setdefault("PS2N_VISION_MAX_TOKENS", "1000")
+os.environ.setdefault("PS2N_LLM_N_CTX", "4096")
+
 _x18_mod: Any = importlib.import_module("X18_unsplash_curated_fetcher")
 getattr(_x18_mod, "_load_env_local_if_present")()
 
@@ -65,6 +70,18 @@ _redis_mod: Any = importlib.import_module("X04_redis_sharded")
 _vector_mod: Any = importlib.import_module("X05_vector_sharded")
 _llm_mod: Any = importlib.import_module("X06_local_llm_engine")
 _vision_mod: Any = importlib.import_module("X07_vision_ocr_analyzer")
+try:
+    _t03_spec = importlib.util.spec_from_file_location(
+        "T03_threads_bm_language_guard",
+        str(PROJECT_ROOT / "live-engine-threads" / "T03_threads_bm_language_guard.py"),
+    )
+    if _t03_spec and _t03_spec.loader:
+        t03: Any = importlib.util.module_from_spec(_t03_spec)
+        _t03_spec.loader.exec_module(t03)
+    else:
+        t03 = None
+except Exception:
+    t03 = None
 
 b2_proxy: Any = getattr(_b2_mod, "b2_proxy")
 PS2RedisShardedManager: Any = getattr(_redis_mod, "PS2RedisShardedManager")
@@ -105,7 +122,8 @@ UNSPLASH_QUOTA_KEY: str = "fb_unsplash_dynamic_cycle"
 MIN_CLEAN_PHOTOS_TARGET: int = 2
 MAX_FACE_REPLACEMENT_ROUNDS: int = 2
 OCR_BATCH_SIZE: int = 1
-OCR_MAX_TOKENS: int = 768
+OCR_MAX_TOKENS: int = 1000
+STORY_MAX_TOKENS: int = 2500
 UNSPLASH_VISION_MAX_DIM: int = int(os.getenv("PS2N_UNSPLASH_VISION_MAX_DIM", "384"))
 UNSPLASH_VISION_TARGET_BYTES: int = int(os.getenv("PS2N_UNSPLASH_VISION_TARGET_BYTES", str(20 * 1024)))
 
@@ -113,6 +131,50 @@ UNSPLASH_VISION_TARGET_BYTES: int = int(os.getenv("PS2N_UNSPLASH_VISION_TARGET_B
 CAPTION_MIN_CHARS: int = 240
 CAPTION_MAX_CHARS: int = 550
 CAPTION_SOFT_TRIM: int = 540
+
+# 4 Mood Penalaan Stabil untuk Penaakulan (THINKING aktif, max_tokens=2500)
+UNSPLASH_4_MOOD_PRESETS: List[Dict[str, Any]] = [
+    {
+        "mood_id": "M1_PEMERHATI_VISUAL",
+        "label": "Mood 1 :: Pemerhatian Struktur & Cahaya",
+        "temperature": 0.30,
+        "top_p": 0.82,
+        "top_k": 30,
+        "repeat_penalty": 1.06,
+        "enable_thinking": True,
+        "style_directive": "Fokus pada komposisi objek, pencahayaan, dan suasana sebenar yang kelihatan dalam setiap gambar.",
+    },
+    {
+        "mood_id": "M2_KURATOR_ESTETIKA",
+        "label": "Mood 2 :: Kurator Galeri & Ketenangan",
+        "temperature": 0.38,
+        "top_p": 0.85,
+        "top_k": 35,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
+        "style_directive": "Gaya renungan matang yang menghubungkan susunan visual gambar sebagai ruang rehat minda.",
+    },
+    {
+        "mood_id": "M3_SEMBANG_KOMUNITI",
+        "label": "Mood 3 :: Sembang Santai Kedai Kopi",
+        "temperature": 0.45,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
+        "style_directive": "Gaya borak mesra macam kawan lama di Malaysia dan mengajak pembaca berkongsi pandangan mereka.",
+    },
+    {
+        "mood_id": "M4_NOSTALGIA_2000AN",
+        "label": "Mood 4 :: Nostalgia Era 2000-an",
+        "temperature": 0.52,
+        "top_p": 0.90,
+        "top_k": 45,
+        "repeat_penalty": 1.08,
+        "enable_thinking": True,
+        "style_directive": "Kaitkan tona warna, objek, dan suasana gambar dengan kenangan zaman membesar era 2000-an.",
+    },
+]
 STORY_EXACT_COOLDOWN_DAYS: int = 180
 STORY_SEMANTIC_EXACT_DAYS: int = 60
 STORY_SEMANTIC_SIMILAR_DAYS: int = 5
@@ -411,20 +473,35 @@ def build_multi_photo_story_brief(
     records: List[Dict[str, Any]],
     photos: List[Dict[str, Any]],
 ) -> str:
-    """Menyusun ringkasan visual ringkas mengikut urutan gambar (Gambar 1 -> Gambar 2..4)."""
+    """Menyusun ringkasan struktur visual terperinci mengikut urutan galeri (Gambar 1 -> Gambar N)."""
     if not records:
         return "Koleksi gambar estetik dengan pencahayaan tenang yang menggamit nostalgia."
 
     by_id = {str(r["photo_id"]): r for r in records}
+    photo_meta_by_id = {str(p["id"]): p for p in photos}
     ordered = [by_id[str(p["id"])] for p in photos if str(p["id"]) in by_id] or records
+    total_n = len(ordered)
 
     lines: List[str] = []
     for idx, rec in enumerate(ordered, 1):
+        pid = str(rec.get("photo_id", ""))
+        p_meta = photo_meta_by_id.get(pid, {})
+        role_tag = (
+            "Pembuka Visual"
+            if idx == 1
+            else ("Penutup Galeri" if idx == total_n else f"Perincian Babak #{idx}")
+        )
         objs = ", ".join(rec.get("detected_objects", [])[:4]) or "suasana santai"
+        platform_tag = str(rec.get("console_platform") or "").strip()
         ocr_val = str(rec.get("ocr_text", "None")).strip()
-        ocr_note = f" | Teks: {ocr_val}" if (ocr_val and ocr_val.lower() != "none") else ""
-        desc = rec.get("scene_description") or "Sudut visual menarik."
-        lines.append(f"- Gambar {idx}: {desc} (Objek: {objs}{ocr_note})")
+        ocr_note = f" | Teks Terbaca: '{ocr_val}'" if (ocr_val and ocr_val.lower() != "none") else ""
+        raw_alt = str(p_meta.get("description") or "").strip()
+        alt_note = f" | Konteks Asal: {raw_alt[:90]}" if raw_alt else ""
+        desc = rec.get("scene_description") or "Sudut visual menarik dengan pencahayaan kemas."
+        lines.append(
+            f"- Gambar {idx}/{total_n} [{role_tag}]: {desc} "
+            f"(Elemen Utama: {objs} | Kategori Visual: {platform_tag}{ocr_note}{alt_note})"
+        )
     return "\n".join(lines)
 
 
@@ -478,18 +555,28 @@ def analyze_photos_with_smart_face_replacement(
 
                 console.print(
                     f"  [cyan]🔍 [Panggilan OCR #{call_counter} — Gambar #{p_ord}][/cyan] "
-                    f"Memampat & menganalisis 1 gambar secara berasingan @ {UNSPLASH_VISION_MAX_DIM}px..."
+                    f"Memampat & menganalisis struktur 1 gambar @ {UNSPLASH_VISION_MAX_DIM}px (max_tokens={OCR_MAX_TOKENS})..."
                 )
 
+                raw_vlm = getattr(vision_analyzer, "_llm", None)
+                if raw_vlm is not None and hasattr(raw_vlm, "reset"):
+                    raw_vlm.reset()
+
+                photo_desc_hint = str(ph_obj.get("description") or "").strip()[:110]
                 ok_v, v_items, v_meta = vision_analyzer.analyze_images(
                     image_sources=single_path,
                     save_compressed_dir=work_dir / f"ocr_single_{call_counter:02d}",
                     auto_unload=False,
                     max_tokens=OCR_MAX_TOKENS,
                     context_hint=(
-                        f"{pex_pkg['category']} {pex_pkg['query']} | Describe lighting, colors, objects & visible text. "
-                        "STRICT RULE: Set has_human_face=true if ANY front/side human face, selfie, or crowd of people is visible. "
-                        "Set has_human_face=false ONLY for pure objects/scenery, hands-only, or pure back-of-head views."
+                        f"Category: {pex_pkg['category']} | Query: {pex_pkg['query']} | "
+                        f"Alt Note: {photo_desc_hint or 'None'}. "
+                        "Analyze the complete visual structure: foreground subject, background setting, "
+                        "lighting & color tone, key objects, and any visible text/labels. "
+                        "In 'retro_nostalgia_angle', write 1 rich natural Bahasa Melayu Malaysia sentence "
+                        "(15-24 words) describing the scene's composition, lighting, and atmosphere clearly. "
+                        "STRICT RULE: Set has_human_face=true if ANY front/side human face, selfie, or crowd is visible. "
+                        "Set has_human_face=false ONLY for pure objects/scenery, hands-only, or back-of-head views."
                     ),
                     skip_failed=True,
                     max_dim=UNSPLASH_VISION_MAX_DIM,
@@ -1102,6 +1189,17 @@ def _extract_forbidden_openings(recent_posts: List[Dict[str, Any]], limit: int =
 
 
 def polish_unsplash_bm_phrasing(text: str, self_ref: str) -> str:
+    text = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", text or "", flags=re.IGNORECASE).strip()
+    if t03 is not None and hasattr(t03, "scrub_indonesian_to_bm"):
+        text = str(
+            t03.scrub_indonesian_to_bm(
+                text,
+                replace_first_person=True,
+                strip_emojis=True,
+                strip_hashtags=True,
+                self_ref=self_ref,
+            )
+        )
     text = re.sub(r"\b(aku|saya)\b", self_ref, text, flags=re.IGNORECASE)
     text = re.sub(rf"(^|[.!?]\s+){self_ref}\b", lambda m: f"{m.group(1)}{self_ref.capitalize()}", text)
 
@@ -1119,6 +1217,77 @@ def polish_unsplash_bm_phrasing(text: str, self_ref: str) -> str:
 
     text = re.sub(r"[^\x20-\x7E\n]", "", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _invoke_stateless_thinking_call(
+    system_prompt: str,
+    user_prompt: str,
+    mood: Dict[str, Any],
+    max_tokens: int = STORY_MAX_TOKENS,
+) -> Dict[str, Any]:
+    """Menjalankan 1 panggilan inferens teks terasing (stateless) dengan THINKING aktif + llm.reset()."""
+    t0 = time.perf_counter()
+    use_thinking = bool(mood.get("enable_thinking", True))
+
+    if use_thinking:
+        sys_msg = system_prompt.strip()
+        usr_msg = (
+            f"{user_prompt.strip()}\n\n"
+            "(Fikirkan dahulu secara ringkas dalam <think>...</think> tentang bagaimana susunan "
+            "gambar-gambar ini saling berkait dari segi suasana, pencahayaan, dan jalan cerita dalam "
+            "Bahasa Melayu Malaysia yang santai sebelum menulis jawapan akhir selepas </think>.)"
+        )
+    else:
+        sys_msg = f"{system_prompt.strip()}\n/no_think"
+        usr_msg = f"{user_prompt.strip()}\n/no_think"
+
+    raw_llm = llm_engine.ensure_loaded() if hasattr(llm_engine, "ensure_loaded") else (
+        getattr(llm_engine, "_llm", None) or getattr(llm_engine, "llm", None)
+    )
+
+    if raw_llm is not None and hasattr(raw_llm, "create_chat_completion"):
+        if hasattr(raw_llm, "reset"):
+            raw_llm.reset()
+        ctx_limit = raw_llm.n_ctx() if hasattr(raw_llm, "n_ctx") else 4096
+        safe_max_tokens = min(max_tokens, max(1200, int(ctx_limit) - 450))
+        call_kwargs: Dict[str, Any] = {
+            "messages": [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": usr_msg},
+            ],
+            "temperature": float(mood["temperature"]),
+            "top_p": float(mood["top_p"]),
+            "top_k": int(mood["top_k"]),
+            "repeat_penalty": float(mood["repeat_penalty"]),
+            "presence_penalty": 0.02,
+            "frequency_penalty": 0.02,
+            "max_tokens": safe_max_tokens,
+        }
+        try:
+            resp: Any = raw_llm.create_chat_completion(
+                **call_kwargs,
+                chat_template_kwargs={"enable_thinking": use_thinking},
+            )
+        except TypeError:
+            resp = raw_llm.create_chat_completion(**call_kwargs)
+
+        elapsed = round(time.perf_counter() - t0, 2)
+        raw_text = str(resp["choices"][0]["message"].get("content") or "")
+        usage = resp.get("usage") or {}
+        comp_tokens = int(usage.get("completion_tokens") or max(1, len(raw_text) // 4))
+        return {
+            "raw_text": raw_text,
+            "elapsed_sec": elapsed,
+            "completion_tokens": comp_tokens,
+            "tok_per_sec": round(comp_tokens / max(0.01, elapsed), 1),
+        }
+
+    return llm_engine.generate_chat(
+        system_prompt=sys_msg,
+        user_prompt=usr_msg,
+        temperature=float(mood["temperature"]),
+        max_tokens=max_tokens,
+    )
 
 
 def _format_unsplash_credit_line(photos: List[Dict[str, Any]]) -> str:
@@ -1207,41 +1376,45 @@ def generate_curated_unsplash_story(
     retry_feedback = ""
     last_diag: Dict[str, Any] = {}
 
-    for attempt in range(1, 4):
-        adj_temp = round(0.68 + ((attempt - 1) * 0.04), 2)
+    base_mood = random.choice(UNSPLASH_4_MOOD_PRESETS)
+    base_mood_idx = UNSPLASH_4_MOOD_PRESETS.index(base_mood)
 
-        # Prompt ringkas, santai dan bebas tanpa tekanan syarat berlapis
+    for attempt in range(1, 5):
+        active_mood = UNSPLASH_4_MOOD_PRESETS[(base_mood_idx + attempt - 1) % len(UNSPLASH_4_MOOD_PRESETS)]
+        adj_temp = float(active_mood["temperature"])
+
         system_prompt = (
-            f"Kau ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang mengendalikan halaman "
+            f"Anda ialah '{self_ref}', abang otai Malaysia berusia 35 tahun yang mengendalikan halaman "
             "Facebook 'PS2 Retro Nostalgia'.\n"
-            f"Watak hari ni: {char_obj['label']} — {char_obj['persona_guide']}\n\n"
+            f"Watak hari ni: {char_obj['label']} — {char_obj['persona_guide']}\n"
+            f"Gaya penulisan ({active_mood['label']}): {active_mood['style_directive']}\n\n"
             "Panduan menulis:\n"
             f"- Tulis 2 hingga 3 ayat cerita santai dalam Bahasa Melayu Malaysia harian (macam sembang kedai kopi) "
-            f"mengenai {photo_count} keping gambar dalam hantaran ini.\n"
+            f"yang menghubungkan keseluruhan struktur {photo_count} keping gambar dalam galeri ini.\n"
             f"- Bahasakan diri sebagai '{self_ref}' (jangan guna 'aku' atau 'saya') dan sapa pembaca sebagai 'korang' atau 'geng'.\n"
             f"- Waktu sekarang ialah {cal_ctx['period']} ({cal_ctx['allowed_cues']}).\n"
             f"- {avoid_note}\n"
-            "- Panjang teks antara 260 hingga 500 aksara, tanpa emoji, tanpa link URL atau harga RM, dan ayat mesti teratur serta lengkap."
+            "- Panjang teks antara 280 hingga 500 aksara, tanpa emoji, tanpa link URL atau harga RM, dan ayat mesti teratur serta lengkap."
         )
 
         feedback_line = f"\nNota pembetulan: {retry_feedback}\n" if retry_feedback else ""
 
         user_prompt = (
-            f"Tema gambar ({photo_count} keping): {unsplash_query}\n"
-            f"Ringkasan gambar:\n{story_brief}\n"
+            f"Tema galeri ({photo_count} keping gambar): {unsplash_query}\n"
+            f"Struktur & Susunan Gambar (OCR):\n{story_brief}\n"
             f"{feedback_line}\n"
-            f"Tulis kapsyen santai daripada '{self_ref}' (260 - 500 aksara, tanpa emoji):"
+            f"Tulis kapsyen santai daripada '{self_ref}' (280 - 500 aksara, tanpa emoji):"
         )
 
-        # Naikkan max_tokens=550 supaya model bebas menghabiskan ayat dengan kemas tanpa terpotong
-        inf = llm_engine.generate_chat(
+        inf = _invoke_stateless_thinking_call(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            temperature=adj_temp,
-            max_tokens=550,
+            mood=active_mood,
+            max_tokens=STORY_MAX_TOKENS,
         )
 
-        cleaned = clean_and_scrub_bm_story(inf["raw_text"], max_chars=CAPTION_SOFT_TRIM)
+        raw_no_think = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", str(inf["raw_text"]), flags=re.IGNORECASE).strip()
+        cleaned = clean_and_scrub_bm_story(raw_no_think, max_chars=CAPTION_SOFT_TRIM)
         cleaned = polish_unsplash_bm_phrasing(cleaned, self_ref=self_ref)
 
         if len(cleaned) < CAPTION_MIN_CHARS or len(cleaned) > CAPTION_MAX_CHARS:

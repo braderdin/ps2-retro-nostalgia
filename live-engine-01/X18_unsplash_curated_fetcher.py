@@ -264,6 +264,9 @@ STRICT_FACE_CROWD_AND_SENSITIVE_TOKENS: Set[str] = {
     "pork",
     "swine",
     "boar",
+    "eyes",
+    "looking",
+    "gazing",
 }
 
 GENERIC_HUMAN_TOKENS: Set[str] = {
@@ -293,6 +296,9 @@ BACK_SIDE_HANDS_HINTS: Set[str] = {
     "silhouette",
     "hands",
     "hand",
+    "holding",
+    "fingers",
+    "wrist",
     "pov",
     "shoulder",
 }
@@ -355,8 +361,9 @@ def is_unsplash_photo_safe_faceless_or_backview(photo_obj: Dict[str, Any]) -> bo
     alt_desc = str(photo_obj.get("alt_description") or "")
     slug = str(photo_obj.get("slug") or "")
     tags_list = [str(t.get("title", "")) for t in (photo_obj.get("tags") or []) if isinstance(t, dict)]
+    crumbs_list = [str(b.get("title", "")) for b in (photo_obj.get("breadcrumbs") or []) if isinstance(b, dict)]
 
-    combined = f"{desc} {alt_desc} {slug} {' '.join(tags_list)}".lower()
+    combined = f"{desc} {alt_desc} {slug} {' '.join(tags_list)} {' '.join(crumbs_list)}".lower()
     tokens = set(re.split(r"[^a-z0-9]+", combined))
 
     if tokens.intersection(STRICT_FACE_CROWD_AND_SENSITIVE_TOKENS):
@@ -431,7 +438,8 @@ def generate_ai_unsplash_keywords(
         "1. Each query MUST be 2 to 3 plain English words ONLY (never longer than 3 words).\n"
         "2. Focus ONLY on objects, retro hardware, lighting, moody streets, desks, audio gear, or calm scenery.\n"
         "3. NEVER include words related to faces, portraits, selfies, weddings, crowds, kids, or animals.\n"
-        "4. Return ONLY a valid JSON array of 8 strings. No markdown, no explanations."
+        "4. Return ONLY a valid JSON array of 8 strings. No markdown, no explanations.\n"
+        "/no_think"
     )
 
     user_prompt = (
@@ -439,16 +447,19 @@ def generate_ai_unsplash_keywords(
         f"Photography Mood: {cat_info.get('ai_theme_hint', '')}\n"
         f"Reference Examples (2-3 words): {seed_examples}\n"
         f"Recently Used Queries (DO NOT REPEAT): {recent_str}\n\n"
-        "Output JSON array of 8 fresh 2-3 word Unsplash queries:"
+        "Output JSON array of 8 fresh 2-3 word Unsplash queries:\n/no_think"
     )
 
     valid_ai_queries: List[str] = []
     try:
+        raw_llm = getattr(llm_engine, "_llm", None) or getattr(llm_engine, "llm", None)
+        if raw_llm is not None and hasattr(raw_llm, "reset"):
+            raw_llm.reset()
         res = llm_engine.generate_chat(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            temperature=0.75,
-            max_tokens=220,
+            temperature=0.68,
+            max_tokens=360,
             enforce_natural_bm=False,
         )
         raw_out = str(res.get("raw_text", ""))
@@ -475,7 +486,8 @@ def _is_photo_used_in_sqlite_180d(photo_id: str, file_sha256: str = "") -> bool:
         return False
 
     cutoff = int(time.time()) - PHOTO_COOLDOWN_SECONDS
-    conn = sqlite3.connect(str(UNSPLASH_HISTORY_DB_PATH))
+    ro_uri = f"file:{UNSPLASH_HISTORY_DB_PATH.resolve()}?mode=ro"
+    conn = sqlite3.connect(ro_uri, uri=True)
     try:
         cur = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='unsplash_post_history'"
@@ -677,23 +689,36 @@ def _query_and_download_unsplash_batch(
     existing_ids: Set[str],
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, int]]:
     """Menjalankan 1 permintaan Unsplash API (`per_page=30`), menapis & memuat turun gambar terbaik."""
-    resp = requests.get(
-        "https://api.unsplash.com/search/photos",
-        headers={
-            "Authorization": f"Client-ID {access_key}",
-            "Accept-Version": "v1",
-        },
-        params={
-            "query": query_str,
-            "per_page": UNSPLASH_MAX_PER_REQUEST,
-            "content_filter": "high",
-        },
-        timeout=25,
-    )
-    if resp.status_code != 200:
-        raise RuntimeError(f"Unsplash API gagal (HTTP {resp.status_code}): {resp.text[:180]}")
+    def _fetch_unsplash_page(page_no: int) -> List[Dict[str, Any]]:
+        last_err = ""
+        for attempt in range(1, 3):
+            r = requests.get(
+                "https://api.unsplash.com/search/photos",
+                headers={
+                    "Authorization": f"Client-ID {access_key}",
+                    "Accept-Version": "v1",
+                },
+                params={
+                    "query": query_str,
+                    "page": page_no,
+                    "per_page": UNSPLASH_MAX_PER_REQUEST,
+                    "content_filter": "high",
+                },
+                timeout=25,
+            )
+            if r.status_code == 200:
+                return list(r.json().get("results") or [])
+            last_err = f"HTTP {r.status_code}: {r.text[:180]}"
+            if r.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+                time.sleep(2.5)
+                continue
+            break
+        raise RuntimeError(f"Unsplash API gagal ({last_err})")
 
-    raw_results = resp.json().get("results", [])
+    chosen_page = random.choice([1, 1, 2])
+    raw_results = _fetch_unsplash_page(chosen_page)
+    if chosen_page > 1 and len(raw_results) < max(6, desired_count * 2):
+        raw_results = _fetch_unsplash_page(1)
     candidates: List[Dict[str, Any]] = []
     skipped_face = 0
     skipped_180d = 0

@@ -60,7 +60,7 @@ permissions:
 jobs:
   fb-unsplash-gallery-post:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 90
 
     env:
       TZ: Asia/Kuala_Lumpur
@@ -184,6 +184,77 @@ jobs:
           else
             echo "ℹ️ Slot jam ini dilangkau ($POST_STATUS). Laporan Telegram tidak perlu dihantar."
           fi
+
+      - name: 9B. Terbitkan Galeri Unsplash ke Bluesky (B19 - Tunggu 1 Minit Selepas Facebook)
+        id: bsky_unsplash_post
+        if: always()
+        env:
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          PS2N_UNSPLASH_APPLICATION_ID: ${{ secrets.PS2N_UNSPLASH_APPLICATION_ID }}
+          PS2N_UNSPLASH_ACCESS_KEY: ${{ secrets.PS2N_UNSPLASH_ACCESS_KEY }}
+          PS2N_UNSPLASH_SECRET_KEY: ${{ secrets.PS2N_UNSPLASH_SECRET_KEY }}
+          PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
+          PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 60 saat selepas Facebook sebelum siaran Galeri Bluesky (B19)..."
+            sleep 60
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.force }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force"
+          fi
+          if [ -n "${{ github.event.inputs.query }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --query \"${{ github.event.inputs.query }}\""
+          fi
+          if [ -n "${{ github.event.inputs.photos }}" ] && [ "${{ github.event.inputs.photos }}" != "0" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --photos ${{ github.event.inputs.photos }}"
+          fi
+          if [ -n "${{ github.event.inputs.promo_mode }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --promo-mode ${{ github.event.inputs.promo_mode }}"
+          fi
+          eval "python3 live-engine-bsky/B19_bsky_unsplash_persona_poster.py $EXTRA_ARGS"
+
+      - name: 9C. Terbitkan Galeri Unsplash ke Threads (T19 - Tunggu 1 Minit Selepas Bluesky)
+        id: threads_unsplash_post
+        if: always()
+        env:
+          B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
+          CF_WORKER_B2_PROXY_STORAGE: ${{ secrets.CF_WORKER_B2_PROXY_STORAGE }}
+          PS2N_PROXY_SECRET: ${{ secrets.PS2N_PROXY_SECRET }}
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          PS2N_UNSPLASH_APPLICATION_ID: ${{ secrets.PS2N_UNSPLASH_APPLICATION_ID }}
+          PS2N_UNSPLASH_ACCESS_KEY: ${{ secrets.PS2N_UNSPLASH_ACCESS_KEY }}
+          PS2N_UNSPLASH_SECRET_KEY: ${{ secrets.PS2N_UNSPLASH_SECRET_KEY }}
+          PS2N_THREADS_ACCESS_TOKEN: ${{ secrets.PS2N_THREADS_ACCESS_TOKEN }}
+          PS2N_THREADS_APP_ID: ${{ secrets.PS2N_THREADS_APP_ID }}
+          PS2N_THREADS_APP_SECRET: ${{ secrets.PS2N_THREADS_APP_SECRET }}
+          PS2N_THREADS_USER_ID: ${{ secrets.PS2N_THREADS_USER_ID }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 60 saat selepas Bluesky sebelum siaran Galeri Threads (T19)..."
+            sleep 60
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.force }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force"
+          fi
+          if [ -n "${{ github.event.inputs.query }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --query \"${{ github.event.inputs.query }}\""
+          fi
+          if [ -n "${{ github.event.inputs.photos }}" ] && [ "${{ github.event.inputs.photos }}" != "0" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --photos ${{ github.event.inputs.photos }}"
+          fi
+          if [ -n "${{ github.event.inputs.promo_mode }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --promo-mode ${{ github.event.inputs.promo_mode }}"
+          fi
+          eval "python3 live-engine-threads/T19_threads_unsplash_persona_poster.py $EXTRA_ARGS"
 
       - name: 10. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
         if: always()

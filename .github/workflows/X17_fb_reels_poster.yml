@@ -195,6 +195,39 @@ jobs:
           fi
           eval "python3 live-engine-bsky/B17_bsky_reels_persona_poster.py $EXTRA_ARGS"
 
+      - name: 10C. Terbitkan Video Reels Menegak ke Threads (T17 - Tunggu 1 Minit Selepas Bluesky)
+        id: threads_reels_post
+        if: always()
+        env:
+          B2_ACCOUNTS_JSON: ${{ secrets.B2_ACCOUNTS_JSON }}
+          CF_WORKER_B2_PROXY_STORAGE: ${{ secrets.CF_WORKER_B2_PROXY_STORAGE }}
+          PS2N_PROXY_SECRET: ${{ secrets.PS2N_PROXY_SECRET }}
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
+          PS2N_PEXELS_API_KEY: ${{ secrets.PS2N_PEXELS_API_KEY }}
+          PS2N_THREADS_ACCESS_TOKEN: ${{ secrets.PS2N_THREADS_ACCESS_TOKEN }}
+          PS2N_THREADS_APP_ID: ${{ secrets.PS2N_THREADS_APP_ID }}
+          PS2N_THREADS_APP_SECRET: ${{ secrets.PS2N_THREADS_APP_SECRET }}
+          PS2N_THREADS_USER_ID: ${{ secrets.PS2N_THREADS_USER_ID }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 60 saat selepas Bluesky sebelum siaran Threads Reels (T17)..."
+            sleep 60
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.force_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force"
+          fi
+          if [ -n "${{ inputs.query }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --query \"${{ inputs.query }}\""
+          fi
+          if [ -n "${{ inputs.promo_mode }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --promo-mode ${{ inputs.promo_mode }}"
+          fi
+          eval "python3 live-engine-threads/T17_threads_reels_persona_poster.py $EXTRA_ARGS"
+
       - name: 11. Auto-Commit & Sync Pangkalan Data SQLite (.db) ke GitHub (Auto-Rebase Safe)
         if: always() && inputs.dry_run != true
         run: |
