@@ -77,6 +77,7 @@ MIN_POST1_CHARS = 450
 MAX_POST1_CHARS = 850
 MIN_POST2_CHARS = 220
 MAX_POST2_CHARS = 450
+FB_MAX_TOKENS = 2500
 
 # ==============================================================================
 # 1. EMPAT MOD PENALAAN AI TERPILIH (BERGILIR-GILIR SECARA ADIL)
@@ -85,10 +86,11 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M1_FAKTA_KETAT",
         "name": "Mod 1 :: Fakta Sinopsis Ketat",
-        "temperature": 0.32,
-        "top_p": 0.80,
-        "top_k": 25,
-        "repeat_penalty": 1.12,
+        "temperature": 0.30,
+        "top_p": 0.82,
+        "top_k": 30,
+        "repeat_penalty": 1.06,
+        "enable_thinking": True,
         "style_prompt": (
             "Gaya penceritaan berfakta, jelas, dan tersusun dalam Bahasa Melayu Malaysia yang santai. "
             "Huraikan jalan cerita utama, watak, dan tarikan permainan ini berpandukan 100% sinopsis "
@@ -100,9 +102,10 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
         "code": "M2_ULASAN_KOLEKTOR",
         "name": "Mod 2 :: Ulasan Kolektor Retro",
         "temperature": 0.38,
-        "top_p": 0.84,
-        "top_k": 30,
-        "repeat_penalty": 1.13,
+        "top_p": 0.85,
+        "top_k": 35,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
         "style_prompt": (
             "Gaya ulasan santai seorang pengumpul khazanah PlayStation 2 di Malaysia. "
             "Sentuh tahun terbitan, pembangun/penerbit, genre, serta inti pati cerita permainan "
@@ -114,9 +117,10 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
         "code": "M3_PLOT_SINEMATIK",
         "name": "Mod 3 :: Hook Sinematik & Plot Utama",
         "temperature": 0.45,
-        "top_p": 0.86,
-        "top_k": 35,
-        "repeat_penalty": 1.15,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
         "style_prompt": (
             "Gaya penceritaan kemas yang memikat perhatian sejak ayat pertama. "
             "Gambarkan konflik utama atau misi mendebarkan permainan ini mengikut fakta sinopsis asal "
@@ -127,9 +131,10 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
         "code": "M4_NOSTALGIA_EKSPRESIF",
         "name": "Mod 4 :: Ekspresif & Mesra Ruang Tamu",
         "temperature": 0.52,
-        "top_p": 0.88,
-        "top_k": 40,
-        "repeat_penalty": 1.16,
+        "top_p": 0.90,
+        "top_k": 45,
+        "repeat_penalty": 1.08,
+        "enable_thinking": True,
         "style_prompt": (
             "Gaya bercerita yang mesra dan menggamit memori lepak main PS2 bersama kawan atau "
             "adik-beradik di ruang tamu era 2000-an. Terangkan keunikan plot dan gameplay permainan ini "
@@ -908,7 +913,7 @@ def load_qwen_text_engine() -> Llama:
         console.print(f"[cyan]⏳ Memuatkan model GGUF tempatan:[/cyan] {model_path.name} ...")
         return Llama(
             model_path=str(model_path),
-            n_ctx=2048,
+            n_ctx=4096,
             n_threads=4,
             n_gpu_layers=0,
             verbose=False,
@@ -920,7 +925,7 @@ def load_qwen_text_engine() -> Llama:
     return Llama.from_pretrained(
         repo_id=gguf_info["hf_repo_id"],
         filename=gguf_info["hf_model_filename"],
-        n_ctx=2048,
+        n_ctx=4096,
         n_threads=4,
         verbose=False,
     )
@@ -1041,7 +1046,7 @@ def _extract_fb_rich_game_facts(game: Dict[str, Any]) -> Dict[str, str]:
 
 def _clean_ai_output(raw_text: str) -> str:
     txt = raw_text or ""
-    txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.DOTALL | re.IGNORECASE)
+    txt = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", txt, flags=re.IGNORECASE)
     txt = re.sub(
         r"^(?:kapsyen|komen|tajuk|cerita|hasil|output|post\s*\d*)\s*:\s*",
         "",
@@ -1085,42 +1090,48 @@ def pick_next_ai_mood() -> Dict[str, Any]:
     return AI_MOOD_PRESETS[0]
 
 
-def _call_llm_stateless_no_think(
+def _call_llm_stateless_thinking(
     llm: Llama,
     system_prompt: str,
     user_prompt: str,
     mood: Dict[str, Any],
-    max_tokens: int,
+    max_tokens: int = FB_MAX_TOKENS,
 ) -> str:
     llm.reset()
-    sys_msg = f"/no_think\n{system_prompt.strip()}"
-    usr_msg = f"{user_prompt.strip()}\n/no_think"
+    use_thinking = bool(mood.get("enable_thinking", True))
+    if use_thinking:
+        sys_msg = system_prompt.strip()
+        usr_msg = (
+            f"{user_prompt.strip()}\n\n"
+            "(Fikirkan susunan idea dan pemilihan perkataan Bahasa Melayu Malaysia yang paling "
+            "semula jadi secara ringkas dalam <think>...</think> dahulu, kemudian terus tulis "
+            "jawapan akhir sahaja selepas </think>.)"
+        )
+    else:
+        sys_msg = f"/no_think\n{system_prompt.strip()}"
+        usr_msg = f"{user_prompt.strip()}\n/no_think"
+
+    call_kwargs: Dict[str, Any] = {
+        "messages": [
+            {"role": "system", "content": sys_msg},
+            {"role": "user", "content": usr_msg},
+        ],
+        "temperature": float(mood["temperature"]),
+        "top_p": float(mood["top_p"]),
+        "top_k": int(mood["top_k"]),
+        "repeat_penalty": float(mood["repeat_penalty"]),
+        "presence_penalty": 0.02,
+        "frequency_penalty": 0.02,
+        "max_tokens": max_tokens,
+    }
     try:
         resp: Any = llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": sys_msg},
-                {"role": "user", "content": usr_msg},
-            ],
-            temperature=float(mood["temperature"]),
-            top_p=float(mood["top_p"]),
-            top_k=int(mood["top_k"]),
-            repeat_penalty=float(mood["repeat_penalty"]),
-            max_tokens=max_tokens,
-            chat_template_kwargs={"enable_thinking": False},
+            **call_kwargs,
+            chat_template_kwargs={"enable_thinking": use_thinking},
         )
     except TypeError:
-        resp = llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": sys_msg},
-                {"role": "user", "content": usr_msg},
-            ],
-            temperature=float(mood["temperature"]),
-            top_p=float(mood["top_p"]),
-            top_k=int(mood["top_k"]),
-            repeat_penalty=float(mood["repeat_penalty"]),
-            max_tokens=max_tokens,
-        )
-    return str(resp["choices"][0]["message"]["content"] or "")
+        resp = llm.create_chat_completion(**call_kwargs)
+    return str(resp["choices"][0]["message"].get("content") or "")
 
 
 def generate_post1_album_caption_stateless(
@@ -1158,12 +1169,12 @@ def generate_post1_album_caption_stateless(
 
     best_caption = ""
     for attempt in range(1, 6):
-        raw = _call_llm_stateless_no_think(
+        raw = _call_llm_stateless_thinking(
             llm=llm,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             mood=mood,
-            max_tokens=480,
+            max_tokens=FB_MAX_TOKENS,
         )
         cleaned = _clean_ai_output(raw)
         trimmed = _trim_at_sentence_boundary(cleaned, MAX_POST1_CHARS, min_chars=MIN_POST1_CHARS)
@@ -1220,12 +1231,12 @@ def generate_post2_video_continuation_stateless(
     )
 
     for attempt in range(1, 6):
-        raw = _call_llm_stateless_no_think(
+        raw = _call_llm_stateless_thinking(
             llm=llm,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             mood=mood,
-            max_tokens=300,
+            max_tokens=FB_MAX_TOKENS,
         )
         cleaned = _clean_ai_output(raw)
         trimmed = _trim_at_sentence_boundary(cleaned, MAX_POST2_CHARS, min_chars=MIN_POST2_CHARS)
