@@ -22,6 +22,7 @@ from typing import Dict, List, Set, Tuple
 # Kamus utama kosa kata Indonesia -> Bahasa Melayu harian Malaysia
 INDONESIAN_TO_BM_DICT: Dict[str, str] = {
     "sore": "petang",
+    "dinosaurus": "dinosaur",
     "balapan": "perlumbaan",
     "ribet": "rumit",
     "ayo": "jom",

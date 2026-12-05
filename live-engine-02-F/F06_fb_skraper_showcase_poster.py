@@ -59,6 +59,11 @@ f02 = _load_local_module("F02_scraper_b2_proxy_client", CURRENT_DIR / "F02_scrap
 f03 = _load_local_module("F03_scraper_redis_sharded", CURRENT_DIR / "F03_scraper_redis_sharded.py")
 f04 = _load_local_module("F04_scraper_vector_sharded", CURRENT_DIR / "F04_scraper_vector_sharded.py")
 
+try:
+    t03: Any = _load_local_module("T03_threads_bm_language_guard", PROJECT_ROOT / "live-engine-threads" / "T03_threads_bm_language_guard.py")
+except Exception:
+    t03 = None
+
 ps2art_b2_proxy = f02.ps2art_b2_proxy
 ps2art_redis = f03.ps2art_redis
 ps2art_vector = f04.ps2art_vector
@@ -83,7 +88,7 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
         "temperature": 0.32,
         "top_p": 0.80,
         "top_k": 25,
-        "repeat_penalty": 1.15,
+        "repeat_penalty": 1.12,
         "style_prompt": (
             "Gaya penceritaan berfakta, jelas, dan tersusun dalam Bahasa Melayu Malaysia yang santai. "
             "Huraikan jalan cerita utama, watak, dan tarikan permainan ini berpandukan 100% sinopsis "
@@ -97,7 +102,7 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
         "temperature": 0.38,
         "top_p": 0.84,
         "top_k": 30,
-        "repeat_penalty": 1.16,
+        "repeat_penalty": 1.13,
         "style_prompt": (
             "Gaya ulasan santai seorang pengumpul khazanah PlayStation 2 di Malaysia. "
             "Sentuh tahun terbitan, pembangun/penerbit, genre, serta inti pati cerita permainan "
@@ -648,6 +653,10 @@ VIDEO_INTERACTION_TEMPLATES_50: List[Dict[str, str]] = [
 # Penapis perkataan Indonesia supaya kekal 100% Bahasa Melayu Malaysia
 INDONESIAN_REPLACEMENTS: List[Tuple[str, str]] = [
     (r"\bayo\b", "jom"),
+    (r"\bdinosaurus\b", "dinosaur"),
+    (r"\bmengendalikan\b", "mengawal"),
+    (r"\bmelaju\b", "memecut"),
+    (r"\bbalapan\b", "perlumbaan"),
     (r"\byuk\b", "jom"),
     (r"\bbisa\b", "boleh"),
     (r"\bbanget\b", "sangat"),
@@ -917,11 +926,117 @@ def load_qwen_text_engine() -> Llama:
     )
 
 
+_RE_META_REFUSAL = re.compile(
+    r"(?:\bcikgu\b|\btak\s+boleh\s+buat\b|\btidak\s+dapat\s+memenuhi\b|"
+    r"\bsyarat\s+(?:kau|anda|awak)\b|\bperaturan\s+nombor\b|\bbertentangan\b|"
+    r"\bmelanggar\b|\bsebagai\s+(?:ai|model|pembantu)\b|\bkau\s+minta\b|"
+    r"\banda\s+minta\b|\barahan\s+(?:kau|anda)\b|\bmaaf[,\s]+(?:min|saya|aku)\b)",
+    re.IGNORECASE,
+)
+
+
+def _normalize_mojibake_fb(text: str) -> str:
+    if t03 is not None and hasattr(t03, "normalize_mojibake_text"):
+        return str(t03.normalize_mojibake_text(text))
+    fixes = {
+        "â€™": "'", "â€˜": "'", "â€œ": '"', "â€\x9d": '"', "â€": '"',
+        "â€“": "-", "â€”": "-", "â€¦": "...",
+        "’": "'", "‘": "'", "“": '"', "”": '"', "—": "-", "–": "-", "…": "...",
+    }
+    out = text or ""
+    for bad, good in fixes.items():
+        out = out.replace(bad, good)
+    return re.sub(r"\s+", " ", out).strip()
+
+
 def _scrub_indonesian_to_bm_malaysia(text: str) -> str:
-    out = text
+    out = _normalize_mojibake_fb(text)
+    if t03 is not None and hasattr(t03, "scrub_indonesian_to_bm"):
+        out = str(
+            t03.scrub_indonesian_to_bm(
+                out,
+                replace_first_person=True,
+                strip_emojis=True,
+                strip_hashtags=True,
+            )
+        )
     for pattern, repl in INDONESIAN_REPLACEMENTS:
         out = re.sub(pattern, repl, out, flags=re.IGNORECASE)
     return out
+
+
+def _is_meta_refusal_or_chatter(text: str) -> Tuple[bool, str]:
+    """Mengesan dan menyekat ayat bantahan/sembang bot AI sebelum diterbitkan ke FB."""
+    if not text or len(text.strip()) < 60:
+        return True, "TERLALU_PENDEK"
+    if _RE_META_REFUSAL.search(text):
+        return True, "META_REFUSAL_AI"
+    if t03 is not None and hasattr(t03, "validate_clean_bm_text"):
+        ok_bm, reason = t03.validate_clean_bm_text(text)
+        if not ok_bm:
+            return True, reason
+    return False, "OK"
+
+
+def _extract_fb_rich_game_facts(game: Dict[str, Any]) -> Dict[str, str]:
+    title = str(game.get("title") or "").strip()
+    region = str(game.get("region") or "USA").strip()
+    year = str(game.get("release_year") or "Era PS2").strip()
+    rel_date = str(game.get("release_date") or "").strip()
+    rel_label = rel_date if len(rel_date) >= 7 else f"tahun {year}"
+
+    dev = str(game.get("developer") or "").strip() or "pembangun klasik"
+    pub = str(game.get("publisher") or "").strip() or dev
+
+    raw_genre = str(game.get("genre") or "Retro PS2").strip()
+    g_parts = list(dict.fromkeys(g.strip() for g in raw_genre.split(",") if g.strip()))
+    genre_full = ", ".join(g_parts) if g_parts else "Retro PS2"
+    genre_first = g_parts[0] if g_parts else "Retro PS2"
+
+    raw_alt = str(game.get("alt_titles") or "").strip()
+    alt_first = ""
+    if raw_alt:
+        alts = [a.strip() for a in raw_alt.split("|") if a.strip() and a.strip().lower() != title.lower()]
+        if alts:
+            alt_first = alts[0]
+
+    raw_players = str(game.get("players") or "").strip()
+    players_label = "mod solo 1 pemain" if (not raw_players or raw_players == "1") else f"mod {raw_players} pemain"
+
+    try:
+        r_val = float(game.get("rating") or 0.0)
+    except Exception:
+        r_val = 0.0
+    rating_label = f"{r_val * 10:.1f}/10" if r_val > 0.0 else "Tiada rekod"
+
+    syn_clean = _normalize_mojibake_fb(str(game.get("synopsis_en") or ""))[:750]
+    alt_line = f"- Tajuk Alternatif: {alt_first}\n" if alt_first else ""
+    rat_line = f"- Penarafan Arkib: {rating_label}\n" if rating_label != "Tiada rekod" else ""
+
+    fact_sheet = (
+        f"- Tajuk Rasmi: {title} ({region})\n"
+        f"{alt_line}"
+        f"- Tarikh / Tahun Terbitan: {rel_label}\n"
+        f"- Pembangun: {dev} | Penerbit: {pub}\n"
+        f"- Genre: {genre_full} | Bilangan Pemain: {players_label}\n"
+        f"{rat_line}"
+        f"- Sinopsis Rasmi: {syn_clean}"
+    )
+    return {
+        "title": title,
+        "alt_first": alt_first,
+        "region": region,
+        "year": year,
+        "rel_label": rel_label,
+        "developer": dev,
+        "publisher": pub,
+        "genre_full": genre_full,
+        "genre_first": genre_first,
+        "players_label": players_label,
+        "rating_label": rating_label,
+        "synopsis_clean": syn_clean,
+        "fact_sheet": fact_sheet,
+    }
 
 
 def _clean_ai_output(raw_text: str) -> str:
@@ -933,7 +1048,6 @@ def _clean_ai_output(raw_text: str) -> str:
         txt.strip(),
         flags=re.IGNORECASE,
     )
-    # Buang pembuka klise AI seperti "Hey geng, admin sini lagi..." atau "Sokong geng,..."
     txt = re.sub(
         r"^(?:hey|hai|halo|sokong)\s+geng[,!.]?\s*(?:admin\s+sini\s+lagi[^.!?]*[.!?]\s*)?",
         "",
@@ -971,72 +1085,111 @@ def pick_next_ai_mood() -> Dict[str, Any]:
     return AI_MOOD_PRESETS[0]
 
 
+def _call_llm_stateless_no_think(
+    llm: Llama,
+    system_prompt: str,
+    user_prompt: str,
+    mood: Dict[str, Any],
+    max_tokens: int,
+) -> str:
+    llm.reset()
+    sys_msg = f"/no_think\n{system_prompt.strip()}"
+    usr_msg = f"{user_prompt.strip()}\n/no_think"
+    try:
+        resp: Any = llm.create_chat_completion(
+            messages=[
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": usr_msg},
+            ],
+            temperature=float(mood["temperature"]),
+            top_p=float(mood["top_p"]),
+            top_k=int(mood["top_k"]),
+            repeat_penalty=float(mood["repeat_penalty"]),
+            max_tokens=max_tokens,
+            chat_template_kwargs={"enable_thinking": False},
+        )
+    except TypeError:
+        resp = llm.create_chat_completion(
+            messages=[
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": usr_msg},
+            ],
+            temperature=float(mood["temperature"]),
+            top_p=float(mood["top_p"]),
+            top_k=int(mood["top_k"]),
+            repeat_penalty=float(mood["repeat_penalty"]),
+            max_tokens=max_tokens,
+        )
+    return str(resp["choices"][0]["message"]["content"] or "")
+
+
 def generate_post1_album_caption_stateless(
     llm: Llama,
     mood: Dict[str, Any],
     game: Dict[str, Any],
 ) -> str:
     """
-    Panggilan AI #1 (Stateless): Menjana kapsyen Post #1 (Album 2 Foto: Box 2D +
-    Screenshot) sepanjang 450–850 aksara dalam Bahasa Melayu Malaysia berserta
-    soalan interaksi pembaca di bahagian akhir.
+    Panggilan AI #1 (Stateless + /no_think + Anti-Refusal): Menjana kapsyen Post #1
+    sepanjang 450–850 aksara berpandukan metadata penuh & sinopsis rasmi.
     """
+    facts = _extract_fb_rich_game_facts(game)
+
     system_prompt = (
-        "Anda ialah admin lelaki Malaysia berumur 35 tahun bagi halaman Facebook 'PS2 Retro Nostalgia'.\n\n"
+        "Anda ialah 'min', pengendali lelaki Malaysia berumur 35 tahun bagi halaman Facebook 'PS2 Retro Nostalgia'.\n\n"
         "CONTOH GAYA AYAT BAHASA MELAYU MALAYSIA YANG BETUL:\n"
         "\"Siapa pernah layan game ni masa zaman PS2 dulu? Keluaran tahun 2004 ni memang antara tajuk yang cukup "
         "mengasyikkan sebab jalan ceritanya padat dan kawalan permainannya kemas. Korang akan mengembara merentasi "
         "pelbagai lokasi mencabar untuk menyelesaikan misi utama sambil berdepan musuh yang semakin sukar. "
         "Min sendiri masih ingat betapa puas hatinya bila berjaya tamatkan misi akhir tanpa guna kod bantuan. "
         "Korang dulu sempat habiskan game ni sampai tamat ke?\"\n\n"
-        "PERATURAN WAJIB:\n"
-        "1. Tulis dalam Bahasa Melayu Malaysia yang semula jadi (bahasakan diri sebagai 'min' atau 'admin', sapa pembaca sebagai 'korang' atau 'geng'). DILARANG mulakan ayat dengan 'Hey geng, admin sini lagi' dan DILARANG sebut 'pagi', 'petang', atau 'malam'.\n"
-        "2. DILARANG KERAS guna perkataan Indonesia seperti 'ayo', 'bisa', 'banget', 'nggak', 'beda', 'autentik', 'nyata', 'dilewatkan', 'intens', 'keseruan', 'yuk', 'kalian', atau 'seru'.\n"
-        "3. PANJANG SASARAN: Mesti antara 520 hingga 820 aksara (had mutlak 450–850 aksara) "
-        "supaya penceritaan sempat habis dengan ayat yang lengkap.\n"
-        "4. ANTI-HALUSINASI: Gunakan HANYA fakta daripada maklumat game dan sinopsis rasmi yang dibekalkan.\n"
-        "5. INTERAKSI PEMBACA: Pada akhir perenggan terakhir, wajib sertakan satu soalan santai yang "
-        "berkait terus dengan plot atau misi game ini.\n"
-        "6. FORMAT BERSIH: Terus tulis 2 hingga 3 perenggan tanpa label 'Kapsyen:', tanpa hashtag (#), dan tanpa URL."
+        "ARAHAN PENULISAN:\n"
+        "1. Terus tulis 2 hingga 3 perenggan ulasan dalam Bahasa Melayu harian Malaysia yang santai ('min', 'korang', 'geng').\n"
+        "2. Panjang sasaran antara 520 hingga 820 aksara (had mutlak 450–850 aksara) dengan ayat lengkap.\n"
+        "3. Ceritakan plot, pembangun/penerbit, tajuk alternatif (jika ada), dan mod pemain berdasarkan maklumat rasmi sahaja.\n"
+        "4. Akhiri perenggan terakhir dengan satu soalan santai untuk pembaca di ruangan komen.\n"
+        "5. Jangan tulis tajuk, label, hashtag (#), URL, atau sebarang ulasan kepada pengguna."
     )
 
     user_prompt = (
         f"MOD GAYA PENULISAN ({mood['name']}):\n{mood['style_prompt']}\n\n"
-        f"MAKLUMAT RASMI GAME PS2:\n"
-        f"- Tajuk Rasmi: {game['title']}\n"
-        f"- Wilayah: {game['region']}\n"
-        f"- Tahun Keluaran: {game.get('release_year') or 'Era PS2'}\n"
-        f"- Pembangun: {game.get('developer') or '-'}\n"
-        f"- Penerbit: {game.get('publisher') or '-'}\n"
-        f"- Genre: {game.get('genre') or '-'}\n"
-        f"- Bilangan Pemain: {game.get('players') or '1'}\n"
-        f"- Sinopsis Rasmi: {game['synopsis_en']}\n\n"
-        "Hasilkan 1 kapsyen lengkap Bahasa Melayu Malaysia (520–820 aksara) untuk Post #1 (Gambar Kotak & Screenshot) "
-        "yang diakhiri dengan interaksi pembaca berdasarkan sinopsis di atas:"
+        f"MAKLUMAT LENGKAP KATALOG PS2:\n{facts['fact_sheet']}\n\n"
+        "Tulis 1 kapsyen lengkap Bahasa Melayu Malaysia (520–820 aksara) untuk Post #1 (Gambar Kotak & Screenshot):"
     )
 
     best_caption = ""
-    for _ in range(1, 3):
-        llm.reset()
-        resp: Any = llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=float(mood["temperature"]),
-            top_p=float(mood["top_p"]),
-            top_k=int(mood["top_k"]),
-            repeat_penalty=float(mood["repeat_penalty"]),
-            max_tokens=440,
+    for attempt in range(1, 6):
+        raw = _call_llm_stateless_no_think(
+            llm=llm,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            mood=mood,
+            max_tokens=480,
         )
-        cleaned = _clean_ai_output(str(resp["choices"][0]["message"]["content"] or ""))
+        cleaned = _clean_ai_output(raw)
         trimmed = _trim_at_sentence_boundary(cleaned, MAX_POST1_CHARS, min_chars=MIN_POST1_CHARS)
+        is_bad, bad_reason = _is_meta_refusal_or_chatter(trimmed)
+        if is_bad:
+            console.print(f"[yellow]⚠️ Cubaan Post #1 #{attempt} ditolak ({bad_reason}), menjana semula...[/yellow]")
+            continue
+
         if len(trimmed) > len(best_caption):
             best_caption = trimmed
         if MIN_POST1_CHARS <= len(trimmed) <= MAX_POST1_CHARS:
             return trimmed
 
-    return best_caption
+    if len(best_caption) >= 240:
+        return best_caption
+
+    alt_note = f" (juga dikenali sebagai {facts['alt_first']})" if facts["alt_first"] else ""
+    return (
+        f"Siapa masih ingat dengan {facts['title']}{alt_note} di konsol PlayStation 2? "
+        f"Diterbitkan oleh {facts['publisher']} dan dibangunkan oleh {facts['developer']} pada {facts['rel_label']}, "
+        f"judul {facts['genre_full']} versi {facts['region']} ini menawarkan pengalaman permainan dengan "
+        f"{facts['players_label']} yang cukup mengasyikkan pada era 2000-an.\n\n"
+        f"Bagi peminat koleksi klasik PS2, setiap misi dan rekaan dunia dalam permainan ini memang menggamit "
+        f"kenangan zaman lepak depan TV kotak selepas waktu sekolah. Korang dulu sempat layan dan tamatkan "
+        f"{facts['title']} ni kat PS2 ke?"
+    )
 
 
 def generate_post2_video_continuation_stateless(
@@ -1045,52 +1198,48 @@ def generate_post2_video_continuation_stateless(
     game: Dict[str, Any],
 ) -> str:
     """
-    Panggilan AI #2 (Stateless Berasingan): Menjana ayat sambungan untuk Post #2
-    (Video Gameplay Sahaja) yang menyambung cerita daripada Post #1 dan mengajak
-    pengikut menonton paparan gameplay sebenar dalam video ini.
+    Panggilan AI #2 (Stateless + /no_think + Anti-Refusal): Menjana ayat sambungan
+    untuk Post #2 (Video Gameplay Sahaja) sepanjang 220–450 aksara.
     """
+    facts = _extract_fb_rich_game_facts(game)
+
     system_prompt = (
-        "Anda ialah admin halaman Facebook 'PS2 Retro Nostalgia' di Malaysia.\n\n"
+        "Anda ialah 'min', pengendali halaman Facebook 'PS2 Retro Nostalgia' di Malaysia.\n\n"
         "CONTOH AYAT SAMBUNGAN BAHASA MELAYU MALAYSIA YANG BETUL:\n"
         "\"Sambungan daripada gambar tadi, ini pula sedutan video gameplay sebenar di konsol PS2. "
         "Korang boleh tengok sendiri rentak aksi dan kawalan permainannya yang cukup lancar pada zamannya.\"\n\n"
-        "PERATURAN WAJIB:\n"
-        "1. Tulis 1 hingga 2 perenggan pendek (240 hingga 420 aksara) sebagai AYAT SAMBUNGAN daripada hantaran "
-        "gambar sebelumnya untuk memperkenalkan video gameplay sebenar permainan PS2 ini.\n"
-        "2. Terangkan secara ringkas aksi atau suasana gameplay yang pengikut boleh lihat dalam video ini "
-        "berdasarkan sinopsis rasmi tanpa mereka fakta palsu.\n"
-        "3. Gunakan Bahasa Melayu Malaysia yang santai ('korang', 'geng', 'min'), DILARANG guna 'aku'/'saya', DILARANG sebut 'pagi'/'petang'/'malam', DILARANG guna perkataan Indonesia ('beda', 'nyata', 'intens', 'bisa', 'banget', 'seru', 'kalian'), "
-        "DILARANG letak hashtag (#), dan DILARANG letak sebarang link URL."
+        "ARAHAN PENULISAN:\n"
+        "1. Terus tulis 1 hingga 2 perenggan pendek (240 hingga 420 aksara) sebagai ayat sambungan daripada "
+        "hantaran gambar sebelumnya untuk memperkenalkan video gameplay sebenar permainan PS2 ini.\n"
+        "2. Huraikan aksi permainan dan mod pemain berdasarkan fakta rasmi dalam Bahasa Melayu harian Malaysia ('min', 'korang', 'geng').\n"
+        "3. Jangan tulis tajuk, label, hashtag (#), URL, atau sebarang ulasan kepada pengguna."
     )
     user_prompt = (
-        f"Tajuk Game PS2: {game['title']} ({game.get('release_year') or 'Era PS2'})\n"
-        f"Genre: {game.get('genre') or '-'}\n"
-        f"Sinopsis Rasmi: {str(game.get('synopsis_en') or '')[:550]}\n\n"
+        f"MAKLUMAT GAMEPLAY PS2:\n{facts['fact_sheet']}\n\n"
         "Tulis ayat sambungan yang menarik untuk hantaran Video Gameplay PS2 ini (240–420 aksara):"
     )
 
-    for _ in range(1, 3):
-        llm.reset()
-        resp: Any = llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=float(mood["temperature"]),
-            top_p=float(mood["top_p"]),
-            top_k=int(mood["top_k"]),
-            repeat_penalty=float(mood["repeat_penalty"]),
-            max_tokens=260,
+    for attempt in range(1, 6):
+        raw = _call_llm_stateless_no_think(
+            llm=llm,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            mood=mood,
+            max_tokens=300,
         )
-        cleaned = _clean_ai_output(str(resp["choices"][0]["message"]["content"] or ""))
+        cleaned = _clean_ai_output(raw)
         trimmed = _trim_at_sentence_boundary(cleaned, MAX_POST2_CHARS, min_chars=MIN_POST2_CHARS)
+        is_bad, bad_reason = _is_meta_refusal_or_chatter(trimmed)
+        if is_bad:
+            console.print(f"[yellow]⚠️ Cubaan Post #2 #{attempt} ditolak ({bad_reason}), menjana semula...[/yellow]")
+            continue
         if MIN_POST2_CHARS <= len(trimmed) <= MAX_POST2_CHARS:
             return trimmed
 
     return (
-        f"Sambungan daripada paparan gambar tadi—ini pula sedutan video gameplay sebenar {game['title']} "
-        f"di konsol PlayStation 2! Jom tengok sendiri rentak aksi dan suasana permainan klasik ni, "
-        f"mana tahu terus teringat balik kenangan zaman lepak main PS2 dulu."
+        f"Sambungan daripada paparan gambar tadi—ini pula sedutan video gameplay sebenar {facts['title']} "
+        f"keluaran {facts['publisher']} di konsol PlayStation 2! Jom tengok sendiri rentak aksi dengan "
+        f"{facts['players_label']} ni, mana tahu terus teringat balik kenangan zaman lepak main PS2 dulu."
     )
 
 
