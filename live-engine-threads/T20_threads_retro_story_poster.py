@@ -13,7 +13,8 @@
 # 3. Piawaian AI 4B Stateless & OCR/Visual 384px:
 #    - 4 Mood Penalaan Stabil (temp=0.30, 0.38, 0.45, 0.52) dengan llm.reset().
 #    - Pemprosesan visual/OCR tepat 1 gambar pada satu masa pada saiz 384px.
-#    - LLM hanya menjana teks tulen (0 emoji); templat emoji ditambah 100% oleh kod.
+#    - LLM hanya menjana teks BM Malaysia yang logik & bersahaja (0 emoji);
+#      templat emoji & komen pertama gaya bebenang dikendalikan oleh kod Python.
 # 4. Auto-Padam Selepas 24 Jam (`DELETE /v1.0/{media_id}`):
 #    - Mengekalkan hantaran jika ada interaksi pengikut (`PRESERVED_ENGAGED`),
 #      atau memadamkannya secara automatik selepas 24 jam (`DELETED_24H`).
@@ -119,10 +120,10 @@ VECTOR_SIMILARITY_THRESHOLD: float = 0.90
 VECTOR_EXACT_THRESHOLD: float = 0.98
 
 # Had Teks Kad & Kapsyen Threads (Had mutlak API Threads = 500 aksara)
-CARD_TEXT_MIN_CHARS: int = 70
-CARD_TEXT_MAX_CHARS: int = 175
-THREADS_NARRATIVE_MIN_CHARS: int = 190
-THREADS_NARRATIVE_MAX_CHARS: int = 310
+CARD_TEXT_MIN_CHARS: int = 65
+CARD_TEXT_MAX_CHARS: int = 165
+THREADS_NARRATIVE_MIN_CHARS: int = 175
+THREADS_NARRATIVE_MAX_CHARS: int = 290
 THREADS_SAFE_MAX_CHARS: int = 480
 THREADS_HARD_API_LIMIT: int = 500
 
@@ -140,84 +141,120 @@ DANGLING_END_WORDS: Set[str] = {
     "tentang", "macam", "seperti", "serta", "mahupun", "tetapi", "tapi",
 }
 
+# Penapis ayat puitis pelik atau tidak masuk akal daripada model 4B
+WEIRD_PHRASE_PATTERNS: List[str] = [
+    r"pelukan udara",
+    r"masuk ke perut",
+    r"bawa .{1,25} ke kedai kopi",
+    r"menari-nari",
+    r"menyapa jiwa",
+    r"membelai jiwa",
+    r"hati yang meronta",
+    r"sang mentari",
+    r"sang rembulan",
+    r"menatap langit biru",
+]
+
 # ==============================================================================
-# TEMPLAT EMOJI DETERMINISTIK DALAM KOD PYTHON (LLM DILARANG JANA EMOJI)
+# TEMPLAT EMOJI & KOMEN PERTAMA INTERAKSI PEMBACA GAYA BEBENANG (100% KOD PYTHON)
 # ==============================================================================
 CATEGORY_EMOJI_TEMPLATES: Dict[str, List[Tuple[str, str, str]]] = {
-    "GAYA_HIDUP_SANTAI": [
-        ("☕", "🫖", "✨"),
-        ("🥐", "☕", "🌿"),
-    ],
-    "SUASANA_CUACA": [
-        ("🌧️", "🎧", "🌙"),
-        ("🌦️", "🍃", "✨"),
-    ],
-    "TERAPI_MINDA": [
-        ("🛋️", "😮‍💨", "✨"),
-        ("🌿", "🧘‍♂️", "💫"),
-    ],
-    "BUDAYA_LEPAK": [
-        ("Teh Tarik & Roti Canai 🫓", "🗣️", "🔥"),
-        ("🍛", "☕", "😄"),
-    ],
-    "PERJALANAN_TENANG": [
-        ("🚗", "🛣️", "🌅"),
-        ("🌾", "🎶", "✨"),
-    ],
-    "KENANGAN_2000AN": [
-        ("📼", "🕹️", "💫"),
-        ("🏫", "🎒", "✨"),
-    ],
-    "MUZIK_ERA_2000": [
-        ("💿", "🎧", "🎶"),
-        ("📻", "🎼", "✨"),
-    ],
-    "PERSAHABATAN": [
-        ("🤝", "☕", "💫"),
-        ("💬", "🕰️", "✨"),
-    ],
-    "SUASANA_MALAM": [
-        ("🌃", "🌙", "✨"),
-        ("🌌", "🎧", "💫"),
-    ],
-    "TERAPI_HOBI": [
-        ("🎮", "🖥️", "⚡"),
-        ("🛠️", "💡", "✨"),
-    ],
-    "ALUNAN_MUZIK": [
-        ("🎶", "🎧", "🌙"),
-        ("🎹", "🎼", "✨"),
-    ],
-    "NOSTALGIA_2000AN": [
-        ("🖥️", "⌨️", "🕹️"),
-        ("💾", "📼", "✨"),
-    ],
-    "NOSTALGIA_RUMAH": [
-        ("📺", "🛋️", "✨"),
-        ("🕹️", "📺", "💫"),
-    ],
-    "NOSTALGIA_RETRO": [
-        ("🎮", "🕹️", "🔥"),
-        ("💿", "📺", "✨"),
-    ],
-    "LEPAK_RETRO": [
-        ("🕹️", "🎮", "🔥"),
-        ("👾", "🏆", "💫"),
-    ],
-    "ALAM_SEMULAJADI": [
-        ("🌿", "🍃", "☀️"),
-        ("🌳", "🌤️", "✨"),
-    ],
-    "UNDIAN_THREADS": [
-        ("⚖️", "🤔", "🔥"),
-        ("🎯", "💬", "✨"),
-    ],
+    "GAYA_HIDUP_SANTAI": [("☕", "🫖", "✨"), ("🥐", "☕", "🌿")],
+    "SUASANA_CUACA": [("🌧️", "🎧", "🌙"), ("🌦️", "🍃", "✨")],
+    "TERAPI_MINDA": [("🛋️", "😮‍💨", "✨"), ("🌿", "🧘‍♂️", "💫")],
+    "BUDAYA_LEPAK": [("🫓", "🗣️", "🔥"), ("🍛", "☕", "😄")],
+    "PERJALANAN_TENANG": [("🚗", "🛣️", "🌅"), ("🌾", "🎶", "✨")],
+    "KENANGAN_2000AN": [("📼", "🕹️", "💫"), ("🏫", "🎒", "✨")],
+    "MUZIK_ERA_2000": [("💿", "🎧", "🎶"), ("📻", "🎼", "✨")],
+    "PERSAHABATAN": [("🤝", "☕", "💫"), ("💬", "🕰️", "✨")],
+    "SUASANA_MALAM": [("🌃", "🌙", "✨"), ("🌌", "🎧", "💫")],
+    "TERAPI_HOBI": [("🎮", "🖥️", "⚡"), ("🛠️", "💡", "✨")],
+    "ALUNAN_MUZIK": [("🎶", "🎧", "🌙"), ("🎹", "🎼", "✨")],
+    "NOSTALGIA_2000AN": [("🖥️", "⌨️", "🕹️"), ("💾", "📼", "✨")],
+    "NOSTALGIA_RUMAH": [("📺", "🛋️", "✨"), ("🕹️", "📺", "💫")],
+    "NOSTALGIA_RETRO": [("🎮", "🕹️", "🔥"), ("💿", "📺", "✨")],
+    "LEPAK_RETRO": [("🕹️", "🎮", "🔥"), ("👾", "🏆", "💫")],
+    "ALAM_SEMULAJADI": [("🌿", "🍃", "☀️"), ("🌳", "🌤️", "✨")],
+    "UNDIAN_THREADS": [("⚖️", "🤔", "🔥"), ("🎯", "💬", "✨")],
 }
 
 DEFAULT_EMOJI_TEMPLATES: List[Tuple[str, str, str]] = [
     ("✨", "🎧", "💫"),
     ("☕", "🎶", "🌿"),
     ("🕹️", "💬", "🔥"),
+]
+
+# Komen pertama gaya bebenang (sentiasa aktif 100% untuk pancing balasan pembaca)
+CATEGORY_THREAD_REPLIES: Dict[str, List[str]] = {
+    "GAYA_HIDUP_SANTAI": [
+        "🧵 Admin mula dulu — kalau nak segarkan kepala yang penat, kopi o panas kurang manis memang penyelamat. Korang pula wajib order air apa?",
+        "🧵 Kadang duduk lepak 15 minit tanpa tengok jam pun dah cukup legakan badan. Korang jenis suka lepak kedai kopi luar atau bancuh sendiri kat rumah?",
+    ],
+    "SUASANA_CUACA": [
+        "🧵 Cuaca sejuk macam ni memang menguji ketahanan mata. Korang jenis terus tarik selimut atau lagi syok layan movie dengan air panas?",
+        "🧵 Bunyi hujan kat luar rumah memang terapi percuma paling mujarab. Apa aktiviti wajib korang kalau cuaca mendung macam ni?",
+    ],
+    "TERAPI_MINDA": [
+        "🧵 Lepas habis kerja, masing-masing ada cara sendiri nak 'switch off' otak. Korang biasanya buat apa dulu sebaik sahaja sampai rumah?",
+        "🧵 Kadang tak perlu keluar jauh pun untuk rehatkan fikiran. Apa satu benda kecil kat rumah yang selalu buat korang rasa tenang?",
+    ],
+    "BUDAYA_LEPAK": [
+        "🧵 Port mamak ni memang ajaib—niat asal nak minum segelas je, sekali bersembang tahu-tahu dah dua jam. Apa menu wajib korang bila lepak mamak?",
+        "🧵 Sembang santai dengan kawan lama memang tak pernah habis modal cerita. Korang masih ada geng lepak zaman sekolah yang rajin jumpa lagi ke?",
+    ],
+    "PERJALANAN_TENANG": [
+        "🧵 Memandu jauh sambil layan lagu-lagu lama memang rasa lain macam tenangnya. Apa lagu wajib dalam playlist kereta korang bila jalan jauh?",
+        "🧵 Kalau balik kampung atau jalan santai hujung minggu, korang jenis suka bertolak awal pagi atau gerak waktu malam yang lengang?",
+    ],
+    "KENANGAN_2000AN": [
+        "🧵 Zaman sekolah tahun 2000-an dulu semua benda rasa ringkas, duit belanja beberapa ringgit pun dah rasa kaya. Apa memori zaman sekolah paling korang rindu?",
+        "🧵 Kalau boleh putar masa balik ke zaman remaja dulu sehari dua, aktiviti apa yang korang paling teringin nak buat semula bersama kawan-kawan?",
+    ],
+    "MUZIK_ERA_2000": [
+        "🧵 Dulu sanggup tunggu lagu keluar kat radio semata-mata nak rakam atau catat lirik dalam buku. Siapa kat sini pernah kumpul CD-R atau kaset lagu sendiri?",
+        "🧵 Lagu era 2000-an ni sekali dengar intro terus terbayang suasana lama. Band atau penyanyi zaman tu mana yang masih ada dalam playlist korang sampai hari ni?",
+    ],
+    "PERSAHABATAN": [
+        "🧵 Makin meningkat umur ni, kawan tak ramai pun tak apa asalkan yang ada tu sentiasa sekepala. Korang jenis suka berhubung kat WhatsApp atau terus ajak jumpa depan-depan?",
+        "🧵 Kawan lama ni walaupun jarang berjumpa, sekali duduk semeja terus sambung borak macam baru semalam jumpa. Siapa kawan lama yang korang teringat hari ni?",
+    ],
+    "SUASANA_MALAM": [
+        "🧵 Waktu malam bila jalan dah lengang memang masa paling sesuai untuk tenangkan fikiran. Korang jenis tidur awal atau suka berjaga layan hobi waktu sunyi?",
+        "🧵 Suasana malam yang tenang ni kadang buat kita teringat macam-macam kenangan lama. Korang tengah buat apa santai-santai tu?",
+    ],
+    "TERAPI_HOBI": [
+        "🧵 Setiap orang wajib ada sekurang-kurangnya satu hobi untuk lepaskan stres kerja. Apa hobi yang paling banyak makan masa lapang korang sekarang?",
+        "🧵 Kadang kemas atau belek barang hobi kat meja sendiri pun dah cukup buat hati puas. Korang tengah layan hobi apa minggu ni?",
+    ],
+    "ALUNAN_MUZIK": [
+        "🧵 Muzik latar yang kena dengan mood memang boleh ubah suasana satu bilik. Korang lagi suka layan lagu bervokal atau muzik instrumental santai?",
+        "🧵 Bila kepala tengah serabut dengan kerja, pasang lagu kegemaran terus rasa ringan sikit. Genre muzik apa yang paling cepat tenangkan korang?",
+    ],
+    "NOSTALGIA_2000AN": [
+        "🧵 Bunyi kipas PC dan suasana riuh cyber cafe zaman 2000-an memang tak boleh lupa. Korang dulu selalu lepak cyber cafe lepas sekolah ke hujung minggu?",
+        "🧵 Zaman tu belum ada internet laju kat rumah, sanggup kumpul duit syiling nak sambung masa sejam lagi. Apa kenangan paling kelakar korang kat cyber cafe dulu?",
+    ],
+    "NOSTALGIA_RUMAH": [
+        "🧵 TV kotak ruang tamu dulu memang jadi rebutan satu keluarga bila waktu petang dan malam. Korang masih ingat lagi TV jenama apa yang ada kat rumah masa kecil?",
+        "🧵 Duduk bersila depan TV kotak sambil pegang controller atau alat kawalan jauh memang memori klasik. Apa rancangan atau game wajib korang kat TV dulu?",
+    ],
+    "NOSTALGIA_RETRO": [
+        "🧵 Bunyi skrin permulaan PlayStation 2 tu sampai sekarang masih terngiang kat telinga. Game PS2 pertama apa yang korang main dulu?",
+        "🧵 Konsol klasik era 2000-an ni memang banyak berjasa meriahkan ruang tamu. Korang masih simpan lagi konsol lama kat rumah sampai sekarang?",
+    ],
+    "LEPAK_RETRO": [
+        "🧵 Main game berdua sebelah-sebelah kat satu skrin TV memang jauh lebih kecoh daripada main online. Siapa kawan atau adik-beradik yang selalu jadi lawan tetap korang dulu?",
+        "🧵 Dulu kalau kalah main berdua mesti bagi alasan controller rosak atau butang ketat. Korang pernah guna alasan tu tak?",
+    ],
+    "ALAM_SEMULAJADI": [
+        "🧵 Sekali-sekala dapat tengok pemandangan hijau dan hirup udara luar memang segar mata lepas lama hadap skrin. Korang lagi suka suasana pantai atau bukit yang sejuk?",
+        "🧵 Pemandangan alam yang tenang ni memang cara paling mudah nak 'reset' mood. Kat mana port santai alam semula jadi kegemaran korang di Malaysia?",
+    ],
+}
+
+DEFAULT_THREAD_REPLIES: List[str] = [
+    "🧵 Admin dah kongsi cerita kat atas—sekarang giliran korang pula! Apa satu benda ringkas hari ni yang buat korang rasa lega atau tersenyum?",
+    "🧵 Sembang santai kat Threads ni paling seronok bila baca pengalaman masing-masing. Korang tengah santai buat apa tu?",
 ]
 
 # ==============================================================================
@@ -231,7 +268,7 @@ STORY_PERSONA_MOODS: List[Dict[str, Any]] = [
         "top_p": 0.80,
         "top_k": 25,
         "repeat_penalty": 1.15,
-        "instruction": "Tulis dua ayat cerita harian yang kemas, bersahaja, padat makna, dan terus kepada suasana tanpa ayat berbunga.",
+        "instruction": "Tulis dua ayat cerita harian yang logik, bersahaja, jelas, dan terus kepada suasana tanpa ayat berbunga atau kiasan pelik.",
     },
     {
         "mood_id": "M2_REFLEKSI_HARIAN",
@@ -240,16 +277,16 @@ STORY_PERSONA_MOODS: List[Dict[str, Any]] = [
         "top_p": 0.84,
         "top_k": 30,
         "repeat_penalty": 1.16,
-        "instruction": "Gaya renungan matang lelaki Malaysia berusia 35 tahun tentang nikmat berehat, ketenangan jiwa, dan menghargai detik kecil hari ini.",
+        "instruction": "Gaya renungan matang lelaki Malaysia berusia 35 tahun tentang nikmat berehat, ketenangan fikiran, dan menghargai masa santai harian.",
     },
     {
         "mood_id": "M3_SEMBANG_KOMUNITI",
-        "label": "Mood 3 :: Sembang Threads & Pancing Balasan",
+        "label": "Mood 3 :: Sembang Threads & Borak Santai",
         "temperature": 0.45,
         "top_p": 0.86,
         "top_k": 35,
         "repeat_penalty": 1.15,
-        "instruction": "Gaya borak mesra macam kawan lama di kedai kopi yang suka berkongsi pengalaman dan menanya pendapat pembaca di Threads.",
+        "instruction": "Gaya borak mesra macam kawan lama di kedai kopi yang berkongsi pengalaman harian dengan ayat mudah difahami.",
     },
     {
         "mood_id": "M4_NOSTALGIA_HIDUP",
@@ -258,7 +295,7 @@ STORY_PERSONA_MOODS: List[Dict[str, Any]] = [
         "top_p": 0.88,
         "top_k": 40,
         "repeat_penalty": 1.16,
-        "instruction": "Gaya penceritaan hidup yang menggamit kenangan zaman remaja, sekolah, lepak bersama kawan, dan suasana klasik era 2000-an di Malaysia.",
+        "instruction": "Gaya penceritaan ringkas yang menggamit kenangan zaman sekolah, remaja, dan suasana santai era 2000-an di Malaysia.",
     },
 ]
 
@@ -270,23 +307,23 @@ FREE_STORY_TOPICS: List[Dict[str, Any]] = [
         "topic_id": "LIFE_KOPI_REHAT",
         "category": "GAYA_HIDUP_SANTAI",
         "topic_tag": "#KopiMalaysia",
-        "prompt_angle": "Nikmat secawan kopi panas atau teh tarik kaw waktu rehat untuk segarkan semula kepala yang penat menghadap kerja.",
-        "facts": "Secawan kopi panas atau teh tarik di kedai kopi tempatan sering menjadi terapi ringkas di tengah kesibukan hari.",
+        "prompt_angle": "Singgah kedai kopi atau bancuh teh tarik panas waktu rehat untuk segarkan semula kepala yang penat menghadap kerja.",
+        "facts": "Secawan kopi panas atau teh tarik di kedai kopi tempatan sering menjadi cara paling ringkas untuk berehat seketika.",
         "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK"],
     },
     {
         "topic_id": "LIFE_HUJAN_TENANG",
         "category": "SUASANA_CUACA",
         "topic_tag": "#HujanMalaysia",
-        "prompt_angle": "Suasana hujan renyai di luar rumah yang menyejukkan udara, ditemani bunyi rintik air dan alunan muzik perlahan.",
-        "facts": "Bunyi hujan turun memberikan ketenangan semula jadi dan membuatkan suasana rehat di rumah terasa lebih damai.",
+        "prompt_angle": "Suasana hujan renyai di luar rumah yang menyejukkan udara sambil duduk berehat tenang di ruang tamu.",
+        "facts": "Bunyi hujan turun di luar rumah memberikan suasana nyaman dan membuatkan waktu rehat terasa lebih damai.",
         "unsplash_categories": ["UNSPLASH_RAINY_NIGHT_MOOD", "UNSPLASH_NATURE_SERENITY"],
     },
     {
         "topic_id": "LIFE_LEPAS_KERJA",
         "category": "TERAPI_MINDA",
         "topic_tag": "#LepasKerja",
-        "prompt_angle": "Perasaan lega bila tamat waktu kerja, sampai rumah dan dapat duduk menyandar sekejap tanpa memikirkan tugasan.",
+        "prompt_angle": "Perasaan lega bila tamat waktu kerja, sampai rumah dan dapat duduk menyandar sekejap tanpa memikirkan tugasan pejabat.",
         "facts": "Selepas seharian bekerja keras, ruang rehat yang tenang di rumah sangat penting untuk memulihkan tenaga mental.",
         "unsplash_categories": ["UNSPLASH_COZY_COFFEE_DESK", "UNSPLASH_CYBER_NEON_CITY"],
     },
@@ -911,13 +948,13 @@ def analyze_single_image_384px(image_path: Path) -> str:
             messages=[
                 {
                     "role": "system",
-                    "content": "Periksa 1 gambar (384px) ini dan nyatakan suasana utama serta sebarang teks OCR jika ada dalam 1 ayat ringkas.",
+                    "content": "Periksa 1 gambar (384px) ini dan nyatakan objek utama serta sebarang teks OCR jika ada dalam 1 ayat ringkas.",
                 },
                 {
                     "role": "user",
                     "content": [
                         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}},
-                        {"type": "text", "text": "Huraikan suasana gambar ini dalam 1 ayat pendek."},
+                        {"type": "text", "text": "Nyatakan objek utama dalam gambar ini dalam 1 ayat pendek."},
                     ],
                 },
             ],
@@ -925,11 +962,11 @@ def analyze_single_image_384px(image_path: Path) -> str:
             top_p=0.80,
             top_k=25,
             repeat_penalty=1.15,
-            max_tokens=70,
+            max_tokens=60,
         )
         obs = str(resp["choices"][0]["message"]["content"] or "")
         obs = re.sub(r"<think>.*?</think>", "", obs, flags=re.DOTALL | re.IGNORECASE).strip()
-        return obs[:140]
+        return obs[:120]
     except Exception:
         return ""
 
@@ -988,7 +1025,7 @@ def fetch_clean_unsplash_photo(
 
 
 # ==============================================================================
-# 6. PENJANA NARATIF STATELESS MODEL 4B (TEKS SAHAJA + TEMPLAT EMOJI KOD)
+# 6. PENJANA NARATIF STATELESS MODEL 4B (LOGIK, BERSAHAJA & ANTI-AYAT PENING)
 # ==============================================================================
 def _invoke_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, Any]) -> Dict[str, Any]:
     t0 = time.perf_counter()
@@ -1019,7 +1056,7 @@ def _invoke_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, 
             top_p=top_p,
             top_k=top_k,
             repeat_penalty=rep_pen,
-            max_tokens=280,
+            max_tokens=200,
         )
         raw_text = str(resp["choices"][0]["message"]["content"] or "")
         usage = resp.get("usage") or {}
@@ -1036,7 +1073,7 @@ def _invoke_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, 
         "system_prompt": system_prompt,
         "user_prompt": user_prompt,
         "temperature": temp,
-        "max_tokens": 280,
+        "max_tokens": 200,
     }
     if "top_p" in sig.parameters:
         kwargs["top_p"] = top_p
@@ -1049,7 +1086,7 @@ def _invoke_stateless_llm(system_prompt: str, user_prompt: str, mood: Dict[str, 
 
 def _clean_bm_narrative(raw_text: str, self_ref: str) -> str:
     text = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL | re.IGNORECASE)
-    text = clean_and_scrub_bm_story(text, max_chars=380)
+    text = clean_and_scrub_bm_story(text, max_chars=360)
     text = re.sub(r"^(?:story|nota|kapsyen|status|hasil|output|admin|min)[,\s:!]+", "", text, flags=re.IGNORECASE).strip()
     text = re.sub(r"^(?:halo\s+|hai\s+)?geng[,!.\s]+", "", text, flags=re.IGNORECASE).strip()
     if text and text[0].islower():
@@ -1058,12 +1095,22 @@ def _clean_bm_narrative(raw_text: str, self_ref: str) -> str:
     for pattern, repl in INDONESIAN_REPLACEMENTS:
         text = re.sub(pattern, repl, text, flags=re.IGNORECASE)
 
-    text = re.sub(r"\b(aku|saya)\b", self_ref, text, flags=re.IGNORECASE)
+    # Gantikan ganti nama diri pelik/puitis ("aku", "saya", "ku") kepada "admin"/"min"
+    text = re.sub(r"\b(aku|saya|ku)\b", self_ref, text, flags=re.IGNORECASE)
+    text = re.sub(r"\b(diriku|hatiku|jiwaku)\b", "diri", text, flags=re.IGNORECASE)
     text = re.sub(rf"(^|[.!?]\s+){self_ref}\b", lambda m: f"{m.group(1)}{self_ref.capitalize()}", text)
     text = re.sub(r"#\w+", "", text)
     # Buang sebarang emoji dari output LLM kerana emoji dimasukkan 100% melalui templat kod Python
     text = re.sub(r"[^\x20-\x7E]", "", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _has_weird_or_illogical_phrasing(text: str) -> bool:
+    low = text.lower()
+    for pat in WEIRD_PHRASE_PATTERNS:
+        if re.search(pat, low):
+            return True
+    return False
 
 
 def _is_grammatically_complete_sentence(sentence: str) -> bool:
@@ -1081,27 +1128,28 @@ def _is_grammatically_complete_sentence(sentence: str) -> bool:
 
 
 def _extract_complete_card_quote(narrative: str) -> Optional[str]:
-    """
-    Memastikan teks di atas kad 1080x1920 sentiasa ayat lengkap bertanda noktah/seru/soal
-    dan TIDAK PERNAH terpotong di tengah ayat atau selepas kata hubung.
-    """
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", narrative.strip()) if s.strip()]
     if not sentences:
         return None
 
     first = sentences[0]
     if _is_grammatically_complete_sentence(first):
-        if len(first) < 95 and len(sentences) > 1:
+        if len(first) < 90 and len(sentences) > 1:
             combined = f"{first} {sentences[1]}"
             if _is_grammatically_complete_sentence(combined):
                 return combined
         return first
 
-    # Jika ayat kedua sendiri lengkap dan muat dalam had kad
     if len(sentences) > 1 and _is_grammatically_complete_sentence(sentences[1]):
         return sentences[1]
 
     return None
+
+
+def _pick_thread_first_reply(category: str) -> str:
+    """Memilih komen pertama interaksi pembaca gaya bebenang (100% aktif untuk setiap siaran)."""
+    pool = CATEGORY_THREAD_REPLIES.get(category) or DEFAULT_THREAD_REPLIES
+    return random.choice(pool)
 
 
 def _format_caption_with_code_emoji_template(
@@ -1111,10 +1159,6 @@ def _format_caption_with_code_emoji_template(
     photog_name: str,
     topic_tag: str,
 ) -> str:
-    """
-    Menggabungkan teks bersih LLM dengan templat emoji Python secara deterministik
-    supaya penceritaan Threads lebih hidup dan kekal di bawah 500 aksara.
-    """
     pool = CATEGORY_EMOJI_TEMPLATES.get(category) or DEFAULT_EMOJI_TEMPLATES
     em_open, em_mid, em_end = random.choice(pool)
 
@@ -1139,7 +1183,6 @@ def _format_caption_with_code_emoji_template(
     if len(full_caption) <= THREADS_SAFE_MAX_CHARS:
         return full_caption
 
-    # Versi padat jika hampir mencapai had 500 aksara Threads
     compact_caption = f"{em_open} {narrative_text} {em_end}\n\n{footer_block}"
     if len(compact_caption) <= THREADS_HARD_API_LIMIT:
         return compact_caption
@@ -1155,7 +1198,7 @@ def generate_threads_story_content(
     music_info: Dict[str, Any],
     cal_ctx: Dict[str, Any],
     chosen_mood: Dict[str, Any],
-) -> Tuple[str, str, Optional[str], str, Dict[str, Any]]:
+) -> Tuple[str, str, str, str, Dict[str, Any]]:
     photog_name = str(bg_photo.get("photographer_name") or "").strip() if bg_photo else ""
     topic_tag = topic_obj.get("topic_tag", "#PS2Malaysia")
 
@@ -1170,7 +1213,10 @@ def generate_threads_story_content(
             f"🎵 {music_info['title']} • {music_info['music_mood']}\n"
             f"{topic_tag}"
         )[:THREADS_SAFE_MAX_CHARS]
-        reply_prompt = "Admin mula dulu — memang susah nak pilih sebab dua-dua ada kenangan tersendiri. Korang pula macam mana?"
+        reply_prompt = (
+            f"🧵 Admin mula dulu — kalau diberi pilihan antara {versus_obj['option_a'].title()} dengan "
+            f"{versus_obj['option_b'].title()}, memang susah nak buat keputusan. Korang pula pilih mana satu?"
+        )
         return q_text, post_caption, reply_prompt, q_hash, {
             "source": "VERSUS_POLL",
             "mood_id": chosen_mood["mood_id"],
@@ -1178,28 +1224,25 @@ def generate_threads_story_content(
         }
 
     self_ref = random.choice(["admin", "min"])
-    photo_desc = str(bg_photo.get("vlm_384px_note") or bg_photo.get("description") or "")[:120] if bg_photo else ""
-    photo_hint = f"\nSuasana gambar latar: {photo_desc}" if photo_desc else ""
 
     system_prompt = (
-        f"Anda ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang matang, peramah, dan suka berkongsi cerita santai di Threads.\n"
+        f"Anda ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang santai, matang, dan bercakap secara semula jadi.\n"
         f"MOOD ({chosen_mood['label']}): {chosen_mood['instruction']}\n\n"
-        "CONTOH GAYA BAHASA MELAYU MALAYSIA YANG BETUL:\n"
-        "\"Kadang-kadang tak perlu rancangan besar pun untuk tenangkan kepala lepas seharian kerja. Cukup secawan kopi panas di sudut ruang tamu sambil layan alunan muzik perlahan, terus rasa lega satu badan.\"\n\n"
+        "CONTOH AYAT BAHASA MELAYU MALAYSIA YANG LOGIK & BERSAHAJA:\n"
+        "Contoh 1: \"Lepas seharian menghadap kerja, dapat duduk rehat sambil pekena kopi panas kat kedai memang terus rasa lega kepala. Kadang-kadang benda ringkas macam ni pun sudah cukup untuk pulihkan semula tenaga.\"\n"
+        "Contoh 2: \"Zaman balik sekolah tahun 2000-an dulu, singgah kedai runcit beli jajan dengan kawan-kawan sudah cukup buat petang rasa meriah. Waktu tu fikiran langsung tak serabut macam sekarang.\"\n\n"
         "PERATURAN WAJIB:\n"
-        "1. Tulis 2 hingga 3 ayat Bahasa Melayu Malaysia sepanjang 190 hingga 300 aksara.\n"
-        "2. Ayat PERTAMA mesti satu ayat lengkap yang padat (85 hingga 145 aksara) dan tamat dengan noktah (.).\n"
-        "3. DILARANG memulakan ayat dengan 'Geng,', 'Hai geng', 'Malam ni', atau 'Pagi ni'. Terus masuk ke isi cerita.\n"
-        f"4. Guna kosa kata Malaysia semula jadi ('korang', '{self_ref}', 'lepak', 'layan'). DILARANG perkataan Indonesia ('ayo', 'bisa', 'banget', 'nggak', 'yuk', 'kalian', 'seru', 'keren').\n"
+        "1. Tulis TEPAT 2 ayat Bahasa Melayu Malaysia yang masuk akal dan mudah difahami (jumlah 180 hingga 280 aksara).\n"
+        "2. Ayat PERTAMA mesti 75 hingga 135 aksara dan tamat dengan noktah (.).\n"
+        "3. DILARANG bahasa puitis pelik, metafora melalut, atau perkara tidak logik (contoh salah: 'pelukan udara', 'bawa teh tarik dari rumah ke kedai kopi', 'masuk ke perut').\n"
+        "4. DILARANG perkataan 'aku', 'saya', 'ku', atau perkataan Indonesia ('ayo', 'bisa', 'banget', 'nggak', 'yuk', 'kalian', 'seru', 'keren').\n"
         f"5. Sekarang waktu {cal_ctx['period']}; elakkan sapaan waktu yang bercanggah.\n"
         "6. SIFAR emoji, tanpa hashtag, dan tanpa URL."
     )
     user_prompt = (
-        f"Kategori: {topic_obj['category']}\n"
-        f"Sudut Cerita: {topic_obj['prompt_angle']}\n"
-        f"Konteks Tambahan: {topic_obj['facts']}{photo_hint}\n"
-        f"Mood & Vibe Lagu Latar: {music_info['music_mood']} — {music_info['vibe']}\n\n"
-        "Tulis 2-3 ayat cerita santai Bahasa Melayu Malaysia (190 - 300 aksara, ayat pertama <= 145 aksara, tanpa emoji):"
+        f"Topik Cerita: {topic_obj['prompt_angle']}\n"
+        f"Fakta Latar: {topic_obj['facts']}\n\n"
+        "Tulis 2 ayat cerita harian Bahasa Melayu Malaysia yang logik & santai (180 - 280 aksara, tanpa emoji):"
     )
 
     narrative_text = ""
@@ -1219,6 +1262,8 @@ def generate_threads_story_content(
         if THREADS_NARRATIVE_MIN_CHARS <= len(cleaned) <= THREADS_NARRATIVE_MAX_CHARS and cleaned[-1] in ".!?":
             low = cleaned.lower()
             if re.search(cal_ctx["forbidden_regex"], low):
+                continue
+            if _has_weird_or_illogical_phrasing(cleaned):
                 continue
 
             candidate_card = _extract_complete_card_quote(cleaned)
@@ -1254,10 +1299,10 @@ def generate_threads_story_content(
 
     if not narrative_text or not card_text:
         card_text = (
-            f"Kadang-kadang kita cuma perlukan masa sekejap untuk tarik nafas dan layan alunan {music_info['title']}."
+            "Lepas seharian sibuk dengan urusan kerja, dapat duduk rehat sekejap memang terus rasa lega kepala."
         )
         narrative_text = (
-            f"{card_text} Bila kepala dapat ruang rehat dari kesibukan harian, barulah semangat nak teruskan urusan esok kembali segar."
+            f"{card_text} Kadang-kadang kita cuma perlukan masa santai yang tenang sebelum sambung semula tugasan esok."
         )
 
     s_hash = hashlib.sha256(narrative_text.lower().encode("utf-8")).hexdigest()
@@ -1269,11 +1314,8 @@ def generate_threads_story_content(
         topic_tag=topic_tag,
     )
 
-    reply_prompt = (
-        "Apa rutin santai wajib korang bila nak rehatkan fikiran lepas seharian sibuk? Kongsi kat bawah!"
-        if chosen_mood["mood_id"] == "M3_SEMBANG_KOMUNITI"
-        else None
-    )
+    # Komen pertama interaksi pembaca gaya bebenang SENTIASA aktif (100%)
+    reply_prompt = _pick_thread_first_reply(topic_obj["category"])
 
     meta["narrative_chars"] = len(narrative_text)
     meta["card_chars"] = len(card_text)
@@ -1390,7 +1432,6 @@ def render_story_card_png(
     font_sub = _load_font(32, bold=False)
     font_vs = _load_font(42, bold=True)
 
-    # Bar Masa & Salam MYT (1 baris kemas tanpa jatuh baris)
     draw.rounded_rectangle([(84, 130), (996, 222)], radius=28, fill=card_bg, outline=accent, width=3)
     _draw_wrapped(draw, f"{cal_ctx['badge']}  •  {cal_ctx['short_header']}", font_pill, STORY_WIDTH // 2, 162, 54, accent)
 
@@ -1403,7 +1444,6 @@ def render_story_card_png(
         _draw_wrapped(draw, f"Lagu: {music_info['title']}", font_sub, STORY_WIDTH // 2, 1280, 38, accent)
         _draw_wrapped(draw, music_info["vibe"], font_header, STORY_WIDTH // 2, 1330, 46, (220, 232, 248))
 
-        # Kredit Jurugambar Unsplash pada Kad Visual
         photog = str(bg_photo.get("photographer_name") or "Unsplash Creator").strip()
         draw.rounded_rectangle([(190, 1510), (890, 1575)], radius=22, fill=(10, 14, 24), outline=accent, width=2)
         _draw_wrapped(draw, f"Foto Latar: {photog} / Unsplash", font_credit, STORY_WIDTH // 2, 1528, 46, (255, 255, 255))
@@ -1495,7 +1535,7 @@ def render_15s_story_mp4(card_png: Path, out_mp4: Path, music_info: Dict[str, An
 
 
 # ==============================================================================
-# 8. KLIEN THREADS GRAPH API (TERBIT VIDEO + AUTO-PADAM SELEPAS 24 JAM)
+# 8. KLIEN THREADS GRAPH API (TERBIT VIDEO + KOMEN BEBENANG + AUTO-PADAM 24 JAM)
 # ==============================================================================
 class ThreadsStoryPublisher:
     def __init__(self, creds: Any) -> None:
@@ -1601,7 +1641,7 @@ class ThreadsStoryPublisher:
         self,
         video_url: str,
         caption: str,
-        reply_text: Optional[str] = None,
+        reply_text: str,
     ) -> Dict[str, str]:
         if len(caption) > THREADS_HARD_API_LIMIT:
             raise ValueError(f"Kapsyen Threads melebihi 500 aksara ({len(caption)}).")
@@ -1656,31 +1696,35 @@ class ThreadsStoryPublisher:
         if lk_resp.status_code == 200:
             permalink = str(lk_resp.json().get("permalink") or "-")
 
+        # Hantar komen pertama interaksi pembaca gaya bebenang (reply_to_id)
         reply_media_id = ""
-        if reply_text:
-            try:
-                rc_resp = requests.post(
-                    f"{THREADS_GRAPH_BASE}/{self.user_id}/threads",
-                    data={
-                        "media_type": "TEXT",
-                        "text": reply_text[:THREADS_HARD_API_LIMIT],
-                        "reply_to_id": media_id,
-                        "access_token": self.access_token,
-                    },
-                    timeout=25,
-                )
-                rc_data = rc_resp.json()
-                if rc_resp.status_code == 200 and "id" in rc_data:
-                    time.sleep(2.0)
-                    rp_resp = requests.post(
-                        f"{THREADS_GRAPH_BASE}/{self.user_id}/threads_publish",
-                        data={"creation_id": str(rc_data["id"]), "access_token": self.access_token},
+        if reply_text.strip():
+            for _rep_try in range(1, 3):
+                try:
+                    time.sleep(2.5)
+                    rc_resp = requests.post(
+                        f"{THREADS_GRAPH_BASE}/{self.user_id}/threads",
+                        data={
+                            "media_type": "TEXT",
+                            "text": reply_text.strip()[:THREADS_HARD_API_LIMIT],
+                            "reply_to_id": media_id,
+                            "access_token": self.access_token,
+                        },
                         timeout=25,
                     )
-                    if rp_resp.status_code == 200:
-                        reply_media_id = str(rp_resp.json().get("id") or "")
-            except Exception:
-                pass
+                    rc_data = rc_resp.json()
+                    if rc_resp.status_code == 200 and "id" in rc_data:
+                        time.sleep(2.0)
+                        rp_resp = requests.post(
+                            f"{THREADS_GRAPH_BASE}/{self.user_id}/threads_publish",
+                            data={"creation_id": str(rc_data["id"]), "access_token": self.access_token},
+                            timeout=25,
+                        )
+                        if rp_resp.status_code == 200:
+                            reply_media_id = str(rp_resp.json().get("id") or "")
+                            break
+                except Exception:
+                    continue
 
         return {
             "media_id": media_id,
@@ -1801,7 +1845,7 @@ def main() -> None:
 
         music_info = brain.pick_fair_music_track()
 
-        # 5. Jana Naratif Lengkap + Templat Emoji Python
+        # 5. Jana Naratif Logik + Templat Emoji + Komen Pertama Bebenang (100% Aktif)
         card_text, post_caption, reply_prompt, story_hash, gen_meta = generate_threads_story_content(
             visual_style=chosen_style,
             topic_obj=topic_obj,
@@ -1846,15 +1890,16 @@ def main() -> None:
         if bg_photo is not None and photog_name:
             tbl.add_row("Kredit Unsplash", f"{photog_name} (ID: {bg_photo.get('id', '-')})")
         tbl.add_row("Teks Kad (1080x1920)", f"{card_text} ({len(card_text)} aksara — ayat lengkap)")
-        tbl.add_row("Kapsyen Threads", f"{post_caption}\n[dim]({len(post_caption)}/500 aksara)[/dim]")
+        tbl.add_row("Kapsyen Threads (1/2)", f"{post_caption}\n[dim]({len(post_caption)}/500 aksara)[/dim]")
+        tbl.add_row("Komen Pertama (2/2)", f"{reply_prompt}\n[dim]({len(reply_prompt)}/500 aksara — wajib aktif)[/dim]")
         console.print(tbl)
 
         # 7. Muat Naik Sementara ke B2 Proxy -> Terbit ke Threads -> Padam Fail B2
         post_uid = f"t20_{cal_ctx['now_epoch']}_{story_hash[:10]}"
-        pub_res = {"media_id": "DRY_RUN", "reply_id": "", "permalink": "DRY_RUN"}
+        pub_res = {"media_id": "DRY_RUN", "reply_id": "DRY_RUN_REPLY", "permalink": "DRY_RUN"}
 
         if not args.dry_run:
-            with console.status("[bold cyan]Memuat naik video sementara ke B2 & menerbitkan ke Threads...[/bold cyan]"):
+            with console.status("[bold cyan]Memuat naik video sementara ke B2 & menerbitkan bebenang ke Threads...[/bold cyan]"):
                 up_ok, up_info, up_msg = b2_proxy.upload_file(
                     local_file=str(out_mp4),
                     remote_path=f"threads_stories_temp/{post_uid}.mp4",
@@ -1869,8 +1914,8 @@ def main() -> None:
                     reply_text=reply_prompt,
                 )
             console.print(
-                f"[bold green]🚀 BERJAYA TERBIT STORY KE THREADS![/bold green] "
-                f"Permalink: [underline]{pub_res['permalink']}[/underline]"
+                f"[bold green]🚀 BERJAYA TERBIT STORY + KOMEN BEBENANG KE THREADS![/bold green] "
+                f"Permalink: [underline]{pub_res['permalink']}[/underline] | Reply ID: {pub_res['reply_id'] or '-'}"
             )
 
         final_record = {
@@ -1885,13 +1930,14 @@ def main() -> None:
             "topic_id": topic_obj["topic_id"],
             "card_text": card_text,
             "post_caption": post_caption,
+            "reply_caption": reply_prompt,
             "caption_chars": len(post_caption),
             "story_hash": story_hash,
             "music_filename": music_info["filename"],
             "music_title": music_info["title"],
             "music_bpm": music_info["bpm"],
             "music_vibe": music_info["vibe"],
-            "unsplash_photo_id": str(bg_photo["id"]) if bg_photo else "",
+            "unsplash_photo_id": str(bg_photo["id"]) if bg_photo is not None else "",
             "unsplash_photographer": photog_name,
             "threads_media_id": pub_res["media_id"],
             "threads_reply_id": pub_res["reply_id"],
