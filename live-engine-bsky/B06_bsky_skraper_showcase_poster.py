@@ -111,6 +111,7 @@ BSKY_APP_PASSWORD: str = os.getenv("PS2N_BLUESKY_APP_PASSWORD", "").strip()
 BSKY_SAFE_MAX_GRAPHEMES: int = 285
 BSKY_HARD_PROTOCOL_LIMIT: int = 300
 BSKY_MAX_IMAGE_BYTES: int = 930_000  # Had Bluesky 1,000,000 bytes
+BSKY_MAX_TOKENS: int = 2500
 
 # ==============================================================================
 # 1. EMPAT MOOD PENALAAN STABIL UNTUK MODEL 4B (STATELESS)
@@ -119,10 +120,11 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M1_FAKTA_KETAT",
         "name": "Mod 1 :: Fakta Sinopsis Ketat",
-        "temperature": 0.35,
+        "temperature": 0.30,
         "top_p": 0.82,
         "top_k": 30,
-        "repeat_penalty": 1.15,
+        "repeat_penalty": 1.06,
+        "enable_thinking": True,
         "style": (
             "Gaya ringkas, padat, dan berfakta tepat berdasarkan sinopsis rasmi tanpa menambah cerita rekaan."
         ),
@@ -130,10 +132,11 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M2_ULASAN_KOLEKTOR",
         "name": "Mod 2 :: Ulasan Kolektor Retro",
-        "temperature": 0.45,
+        "temperature": 0.38,
         "top_p": 0.85,
         "top_k": 35,
-        "repeat_penalty": 1.16,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
         "style": (
             "Gaya santai seorang pengumpul khazanah PS2 berusia 35 tahun di Malaysia yang mengulas keunikan "
             "tajuk dan tahun keluaran permainan ini."
@@ -142,10 +145,11 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M3_PLOT_SINEMATIK",
         "name": "Mod 3 :: Hook Plot & Misi Utama",
-        "temperature": 0.52,
+        "temperature": 0.45,
         "top_p": 0.88,
         "top_k": 40,
-        "repeat_penalty": 1.15,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
         "style": (
             "Gaya penceritaan menarik yang menonjolkan misi atau konflik utama permainan ini dalam Bahasa "
             "Melayu Malaysia semula jadi."
@@ -154,10 +158,11 @@ AI_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "code": "M4_NOSTALGIA_EKSPRESIF",
         "name": "Mod 4 :: Nostalgia Ruang Tamu 2000-an",
-        "temperature": 0.55,
-        "top_p": 0.88,
-        "top_k": 40,
-        "repeat_penalty": 1.16,
+        "temperature": 0.52,
+        "top_p": 0.90,
+        "top_k": 45,
+        "repeat_penalty": 1.08,
+        "enable_thinking": True,
         "style": (
             "Gaya mesra yang menggamit kenangan lepak main PS2 di ruang tamu era 2000-an berpandukan fakta game."
         ),
@@ -624,7 +629,7 @@ def load_qwen_llm() -> Llama:
         console.print(f"[cyan]⏳ Memuatkan model GGUF tempatan:[/cyan] {model_path.name} ...")
         return Llama(
             model_path=str(model_path),
-            n_ctx=2048,
+            n_ctx=4096,
             n_threads=4,
             n_gpu_layers=0,
             verbose=False,
@@ -633,14 +638,14 @@ def load_qwen_llm() -> Llama:
     return Llama.from_pretrained(
         repo_id=gguf_info["hf_repo_id"],
         filename=gguf_info["hf_model_filename"],
-        n_ctx=2048,
+        n_ctx=4096,
         n_threads=4,
         verbose=False,
     )
 
 
 def _scrub_bm_malaysia(raw_text: str) -> str:
-    txt = re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL | re.IGNORECASE)
+    txt = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", raw_text or "", flags=re.IGNORECASE)
     txt = txt.strip().strip('"').strip("'")
     txt = re.sub(
         r"^(?:kapsyen|cerita|hasil|output|post|ayat|admin|min)\s*[:\-]\s*",
@@ -681,6 +686,51 @@ def _fit_complete_sentence_under_budget(text: str, max_g: int) -> Optional[str]:
     return None
 
 
+def _call_llm_stateless_thinking(
+    llm: Llama,
+    system_prompt: str,
+    user_prompt: str,
+    mood: Dict[str, Any],
+    max_tokens: int = BSKY_MAX_TOKENS,
+) -> str:
+    """Menjalankan 1 panggilan inferens teks secara terasing (stateless) dalam mod THINKING dengan llm.reset()."""
+    llm.reset()
+    use_thinking = bool(mood.get("enable_thinking", True))
+    if use_thinking:
+        sys_msg = system_prompt.strip()
+        usr_msg = (
+            f"{user_prompt.strip()}\n\n"
+            "(Fikirkan susunan idea dan pemilihan perkataan Bahasa Melayu Malaysia yang paling "
+            "semula jadi secara ringkas dalam <think>...</think> dahulu, kemudian terus tulis "
+            "jawapan akhir sahaja selepas </think>.)"
+        )
+    else:
+        sys_msg = f"/no_think\n{system_prompt.strip()}"
+        usr_msg = f"{user_prompt.strip()}\n/no_think"
+
+    call_kwargs: Dict[str, Any] = {
+        "messages": [
+            {"role": "system", "content": sys_msg},
+            {"role": "user", "content": usr_msg},
+        ],
+        "temperature": float(mood["temperature"]),
+        "top_p": float(mood["top_p"]),
+        "top_k": int(mood["top_k"]),
+        "repeat_penalty": float(mood["repeat_penalty"]),
+        "presence_penalty": 0.02,
+        "frequency_penalty": 0.02,
+        "max_tokens": max_tokens,
+    }
+    try:
+        resp: Any = llm.create_chat_completion(
+            **call_kwargs,
+            chat_template_kwargs={"enable_thinking": use_thinking},
+        )
+    except TypeError:
+        resp = llm.create_chat_completion(**call_kwargs)
+    return str(resp["choices"][0]["message"].get("content") or "")
+
+
 def generate_bluesky_showcase_captions(
     llm: Llama,
     mood: Dict[str, Any],
@@ -715,17 +765,15 @@ def generate_bluesky_showcase_captions(
     )
 
     post1_body = ""
-    for _ in range(1, 4):
-        llm.reset()
-        r1: Any = llm.create_chat_completion(
-            messages=[{"role": "system", "content": sys_p1}, {"role": "user", "content": usr_p1}],
-            temperature=float(mood["temperature"]),
-            top_p=float(mood["top_p"]),
-            top_k=int(mood["top_k"]),
-            repeat_penalty=float(mood["repeat_penalty"]),
-            max_tokens=180,
+    for _ in range(1, 6):
+        raw1 = _call_llm_stateless_thinking(
+            llm=llm,
+            system_prompt=sys_p1,
+            user_prompt=usr_p1,
+            mood=mood,
+            max_tokens=BSKY_MAX_TOKENS,
         )
-        cleaned1 = _scrub_bm_malaysia(str(r1["choices"][0]["message"]["content"] or ""))
+        cleaned1 = _scrub_bm_malaysia(raw1)
         fitted1 = _fit_complete_sentence_under_budget(cleaned1, max_g=max_body_p1)
         if fitted1:
             post1_body = fitted1
@@ -762,17 +810,15 @@ def generate_bluesky_showcase_captions(
     )
 
     post2_body = ""
-    for _ in range(1, 4):
-        llm.reset()
-        r2: Any = llm.create_chat_completion(
-            messages=[{"role": "system", "content": sys_p2}, {"role": "user", "content": usr_p2}],
-            temperature=float(mood["temperature"]),
-            top_p=float(mood["top_p"]),
-            top_k=int(mood["top_k"]),
-            repeat_penalty=float(mood["repeat_penalty"]),
-            max_tokens=180,
+    for _ in range(1, 6):
+        raw2 = _call_llm_stateless_thinking(
+            llm=llm,
+            system_prompt=sys_p2,
+            user_prompt=usr_p2,
+            mood=mood,
+            max_tokens=BSKY_MAX_TOKENS,
         )
-        cleaned2 = _scrub_bm_malaysia(str(r2["choices"][0]["message"]["content"] or ""))
+        cleaned2 = _scrub_bm_malaysia(raw2)
         fitted2 = _fit_complete_sentence_under_budget(cleaned2, max_g=max_body_p2)
         if fitted2:
             post2_body = fitted2
