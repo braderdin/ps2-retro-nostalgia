@@ -93,6 +93,7 @@ LAST_OUTPUT_JSON: Path = TEMP_DIR / "t06_last_threads_showcase.json"
 THREADS_MIN_CHARS: int = 450
 THREADS_MAX_CHARS: int = 490
 THREADS_HARD_LIMIT: int = 500
+THREADS_MAX_TOKENS: int = 2500
 
 # ==============================================================================
 # 1. EMPAT MOOD PENALAAN STABIL UNTUK MODEL 4B (temp=0.30 hingga 0.52)
@@ -102,9 +103,10 @@ STABILIZED_4_MOODS: List[Dict[str, Any]] = [
         "code": "M1_FAKTA_KETAT",
         "name": "Mod 1 :: Fakta Sinopsis Ketat",
         "temperature": 0.30,
-        "top_p": 0.80,
-        "top_k": 25,
-        "repeat_penalty": 1.12,
+        "top_p": 0.82,
+        "top_k": 30,
+        "repeat_penalty": 1.06,
+        "enable_thinking": True,
         "style": (
             "Gaya penceritaan berfakta, kemas, dan terus terang berpandukan sinopsis rasmi, "
             "pembangun, penerbit, serta tahun terbitan tanpa menambah rekaan luar."
@@ -114,9 +116,10 @@ STABILIZED_4_MOODS: List[Dict[str, Any]] = [
         "code": "M2_ULASAN_KOLEKTOR",
         "name": "Mod 2 :: Ulasan Kolektor Retro",
         "temperature": 0.38,
-        "top_p": 0.84,
-        "top_k": 30,
-        "repeat_penalty": 1.13,
+        "top_p": 0.85,
+        "top_k": 35,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
         "style": (
             "Gaya renungan matang pengumpul konsol PS2 di Malaysia yang menghargai sejarah terbitan, "
             "studio pembangun, mod pemain, dan keunikan permainan ini."
@@ -126,9 +129,10 @@ STABILIZED_4_MOODS: List[Dict[str, Any]] = [
         "code": "M3_SEMBANG_KOMUNITI",
         "name": "Mod 3 :: Hook Plot & Sembang Santai",
         "temperature": 0.45,
-        "top_p": 0.86,
-        "top_k": 35,
-        "repeat_penalty": 1.14,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.07,
+        "enable_thinking": True,
         "style": (
             "Gaya borak kedai kopi yang menyerlahkan misi utama serta cabaran gameplay dalam Bahasa "
             "Melayu Malaysia semula jadi."
@@ -138,9 +142,10 @@ STABILIZED_4_MOODS: List[Dict[str, Any]] = [
         "code": "M4_NOSTALGIA_2000AN",
         "name": "Mod 4 :: Nostalgia Era 2000-an",
         "temperature": 0.52,
-        "top_p": 0.88,
-        "top_k": 40,
-        "repeat_penalty": 1.15,
+        "top_p": 0.90,
+        "top_k": 45,
+        "repeat_penalty": 1.08,
+        "enable_thinking": True,
         "style": (
             "Gaya mesra yang mengimbau suasana ruang tamu dan kedai sewa PS2 era 2000-an berpandukan "
             "fakta sinopsis asal."
@@ -654,6 +659,72 @@ def _assemble_strict_450_to_490(
     return assembled
 
 
+def _invoke_stateless_thinking_call(
+    llm: Any,
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float,
+    top_p: float,
+    top_k: int,
+    repeat_penalty: float,
+    max_tokens: int = THREADS_MAX_TOKENS,
+    enable_thinking: bool = True,
+) -> Dict[str, Any]:
+    """Menjalankan 1 panggilan inferens teks secara terasing (stateless) dalam mod THINKING dengan llm.reset()."""
+    if hasattr(llm, "reset"):
+        llm.reset()
+
+    if enable_thinking:
+        sys_msg = system_prompt.strip()
+        usr_msg = (
+            f"{user_prompt.strip()}\n\n"
+            "(Fikirkan susunan idea dan pemilihan perkataan Bahasa Melayu Malaysia yang paling "
+            "semula jadi secara ringkas dalam <think>...</think> dahulu, kemudian terus tulis "
+            "jawapan akhir sahaja selepas </think>.)"
+        )
+    else:
+        sys_msg = f"{system_prompt.strip()}\n/no_think"
+        usr_msg = f"{user_prompt.strip()}\n/no_think"
+
+    if llm is not None and hasattr(llm, "create_chat_completion"):
+        call_kwargs: Dict[str, Any] = {
+            "messages": [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": usr_msg},
+            ],
+            "temperature": temperature,
+            "top_p": top_p,
+            "top_k": top_k,
+            "repeat_penalty": repeat_penalty,
+            "presence_penalty": 0.02,
+            "frequency_penalty": 0.02,
+            "max_tokens": max_tokens,
+        }
+        try:
+            resp: Any = llm.create_chat_completion(
+                **call_kwargs,
+                chat_template_kwargs={"enable_thinking": enable_thinking},
+            )
+        except TypeError:
+            resp = llm.create_chat_completion(**call_kwargs)
+
+        raw_text = str(resp["choices"][0]["message"].get("content") or "")
+        return {"raw_text": raw_text}
+
+    return x06.llm_engine.generate_chat(
+        system_prompt=sys_msg,
+        user_prompt=usr_msg,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        top_p=top_p,
+        top_k=top_k,
+        repeat_penalty=repeat_penalty,
+        presence_penalty=0.02,
+        frequency_penalty=0.02,
+        enforce_natural_bm=False,
+    )
+
+
 def generate_threads_showcase_bundle(
     mood: Dict[str, Any],
     game: Dict[str, Any],
@@ -728,19 +799,16 @@ def generate_threads_showcase_bundle(
 
         raw_body_p1 = ""
         for _ in range(1, 6):
-            if hasattr(llm, "reset"):
-                llm.reset()
-            inf1 = x06.llm_engine.generate_chat(
+            inf1 = _invoke_stateless_thinking_call(
+                llm=llm,
                 system_prompt=sys_p1,
                 user_prompt=usr_p1,
                 temperature=float(mood["temperature"]),
-                max_tokens=420,
                 top_p=float(mood["top_p"]),
                 top_k=int(mood["top_k"]),
                 repeat_penalty=float(mood["repeat_penalty"]),
-                presence_penalty=0.06,
-                frequency_penalty=0.06,
-                enforce_natural_bm=False,
+                max_tokens=THREADS_MAX_TOKENS,
+                enable_thinking=bool(mood.get("enable_thinking", True)),
             )
             cleaned1 = _clean_narrative_with_t03(inf1["raw_text"])
             ok_bm1, _ = t03.validate_clean_bm_text(cleaned1)
@@ -790,19 +858,16 @@ def generate_threads_showcase_bundle(
 
         raw_body_p2 = ""
         for _ in range(1, 6):
-            if hasattr(llm, "reset"):
-                llm.reset()
-            inf2 = x06.llm_engine.generate_chat(
+            inf2 = _invoke_stateless_thinking_call(
+                llm=llm,
                 system_prompt=sys_p2,
                 user_prompt=usr_p2,
                 temperature=float(mood["temperature"]),
-                max_tokens=420,
                 top_p=float(mood["top_p"]),
                 top_k=int(mood["top_k"]),
                 repeat_penalty=float(mood["repeat_penalty"]),
-                presence_penalty=0.06,
-                frequency_penalty=0.06,
-                enforce_natural_bm=False,
+                max_tokens=THREADS_MAX_TOKENS,
+                enable_thinking=bool(mood.get("enable_thinking", True)),
             )
             cleaned2 = _clean_narrative_with_t03(inf2["raw_text"])
             ok_bm2, _ = t03.validate_clean_bm_text(cleaned2)
@@ -861,19 +926,16 @@ def generate_threads_showcase_bundle(
 
         raw_body_r2 = ""
         for _ in range(1, 6):
-            if hasattr(llm, "reset"):
-                llm.reset()
-            inf3 = x06.llm_engine.generate_chat(
+            inf3 = _invoke_stateless_thinking_call(
+                llm=llm,
                 system_prompt=sys_r2,
                 user_prompt=usr_r2,
                 temperature=0.38,
-                max_tokens=360,
-                top_p=0.84,
-                top_k=30,
-                repeat_penalty=1.13,
-                presence_penalty=0.06,
-                frequency_penalty=0.06,
-                enforce_natural_bm=False,
+                top_p=0.85,
+                top_k=35,
+                repeat_penalty=1.07,
+                max_tokens=THREADS_MAX_TOKENS,
+                enable_thinking=True,
             )
             cleaned3 = _clean_narrative_with_t03(inf3["raw_text"])
             ok_bm3, _ = t03.validate_clean_bm_text(cleaned3)
