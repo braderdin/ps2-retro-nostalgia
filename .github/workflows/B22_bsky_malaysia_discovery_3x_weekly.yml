@@ -1,14 +1,22 @@
 name: B22 - Penemuan Organik Komuniti Malaysia Bluesky (3x Seminggu 4:10 Pagi MYT)
 
 on:
-  schedule:
-   # Setiap hari (2 kali sehari) pada jam 02:10 pagi dan 04:10 pagi MYT
-   # 02:10 MYT (UTC+8) = 18:10 UTC hari sebelumnya
-   # 04:10 MYT (UTC+8) = 20:10 UTC hari sebelumnya
-    - cron: "10 18,20 * * *"
+  # schedule:
+  #   # Setiap hari (2 kali sehari) pada jam 02:10 pagi dan 04:10 pagi MYT
+  #   # 02:10 MYT (UTC+8) = 18:10 UTC hari sebelumnya
+  #   # 04:10 MYT (UTC+8) = 20:10 UTC hari sebelumnya
+  #   - cron: "10 18,20 * * *"
 
   workflow_dispatch:
     inputs:
+      trigger_source:
+        description: "Sumber pencetus (biarkan 'manual' jika klik sendiri di GitHub)"
+        required: false
+        default: "manual"
+        type: choice
+        options:
+          - manual
+          - qstash
       dry_run:
         description: "Mod Simulasi Sahaja Tanpa Follow/Like (true/false)"
         required: false
@@ -52,6 +60,60 @@ jobs:
       TZ: Asia/Kuala_Lumpur
 
     steps:
+      - name: 0. Semak Kuota Harian QStash (Maksimum 2x Sehari MYT — Abaikan Larian Manual)
+        id: check_daily_quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          FORCE_RUN: ${{ inputs.force_run }}
+          TRIGGER_SOURCE: ${{ inputs.trigger_source }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, json
+          from datetime import datetime, timezone, timedelta
+
+          trigger_src = str(os.getenv("TRIGGER_SOURCE", "manual")).strip().lower()
+          force_run = str(os.getenv("FORCE_RUN", "false")).strip().lower() == "true"
+
+          if trigger_src != "qstash" or force_run:
+              mode_txt = "FORCE_RUN" if force_run else "MANUAL (Klik Sendiri di GitHub)"
+              print(f"Mod Larian: {mode_txt} -> Bebas ujian, kuota QStash 2/2 tidak dikira.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                  f.write("allow_run=true\n")
+              raise SystemExit(0)
+
+          myt = timezone(timedelta(hours=8))
+          today_myt = datetime.now(myt).strftime("%Y-%m-%d")
+          current_run_id = int(os.getenv("RUN_ID", "0"))
+          url = "https://api.github.com/repos/braderdin/ps2-retro-nostalgia/actions/workflows/B22_bsky_malaysia_discovery_3x_weekly.yml/runs?event=workflow_dispatch&per_page=30"
+          req = urllib.request.Request(url, headers={
+              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+              "Accept": "application/vnd.github+json",
+          })
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          qstash_runs_today = []
+          for r in data.get("workflow_runs", []):
+              rid = int(r.get("id", 0))
+              if rid == current_run_id:
+                  continue
+              if r.get("conclusion") in ("cancelled", "startup_failure"):
+                  continue
+              run_label = f"{r.get('name', '')} {r.get('display_title', '')}"
+              if "[QSTASH]" not in run_label:
+                  continue
+              created_utc = datetime.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+              if created_utc.astimezone(myt).strftime("%Y-%m-%d") == today_myt:
+                  qstash_runs_today.append(rid)
+
+          count_today = len(qstash_runs_today)
+          print(f"Tarikh MYT: {today_myt} | Larian QStash sahaja hari ini: {count_today}/2 (Larian manual diabaikan)")
+          allow = "true" if count_today < 2 else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"allow_run={allow}\n")
+          PY
+
       - name: 1. Nyahsekat DNS Runner (Cloudflare 1.1.1.1 & Google 8.8.8.8)
         run: |
           sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
