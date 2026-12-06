@@ -11,8 +11,6 @@
 # 2. Penapis Keselamatan Visual (`is_safe_to_reply`):
 #    - Mengesan dan menolak gambar berunsur kemalangan, kecederaan/hospital,
 #      kematian/jenazah, politik, jenayah, peperangan, atau kandungan lucah/judi.
-#    - Jika mana-mana gambar tidak selamat, keseluruhan pos terus ditanda tidak
-#      layak dibalas supaya B24 sentiasa santai dan bebas topik sensitif.
 # 3. Pengkelasan Visual Komuniti Harian Malaysia:
 #    - Mengenal pasti objek utama, teks pada gambar (`visible_text`), dan
 #      ringkasan fakta 1 ayat dalam Bahasa Melayu Malaysia (`scene_summary_bm`).
@@ -26,7 +24,6 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import sys
 import time
 from io import BytesIO
@@ -36,6 +33,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import requests
 from PIL import Image
 
+# ==============================================================================
+# KONFIGURASI LALUAN & MODUL SOKONGAN B07
+# ==============================================================================
 CURRENT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = CURRENT_DIR.parent
 LIVE_ENGINE_01_DIR = PROJECT_ROOT / "live-engine-01"
@@ -95,7 +95,6 @@ VALID_B07_CATEGORIES = {
     "suasana_harian",
 }
 
-# Kata kunci visual sensitif yang wajib ditolak jika dikesan oleh VLM/OCR
 _RE_UNSAFE_VISUAL_TERMS = re.compile(
     r"\b(?:"
     r"accident|crash|wreck|collision|ambulance|hospital|ward|blood|injury|injured|corpse|funeral|grave|cemetery|"
@@ -118,6 +117,9 @@ HTTP_IMAGE_HEADERS: Dict[str, str] = {
 }
 
 
+# ==============================================================================
+# PEMUAT MODEL GGUF & PEMAMPAT IMEJ 384PX
+# ==============================================================================
 def _resolve_b07_model_files() -> Tuple[str, str, str]:
     if _x07 is not None and hasattr(_x07, "resolve_vision_model_files"):
         return _x07.resolve_vision_model_files()
@@ -265,9 +267,10 @@ def _load_vision_handler(mmproj_path: str) -> Tuple[Any, str]:
     raise RuntimeError("Tiada vision chat handler serasi ditemui.")
 
 
+# ==============================================================================
+# PENGHURAI JSON 3-LAPISAN & PENORMALAN HASIL OCR B07
+# ==============================================================================
 def _parse_single_image_json(cleaned: str) -> Dict[str, Any]:
-    """Huraian JSON 3-lapisan untuk hasil analisis 1 gambar komuniti."""
-    # Lapisan 1: JSON penuh sah
     m = re.search(r"\{[\s\S]*\}", cleaned)
     if m:
         try:
@@ -279,7 +282,6 @@ def _parse_single_image_json(cleaned: str) -> Dict[str, Any]:
         except Exception:
             pass
 
-    # Lapisan 2: Baiki kurungan terpotong
     s_idx = cleaned.find("{")
     if s_idx != -1:
         frag = cleaned[s_idx:].rstrip().rstrip(",")
@@ -291,7 +293,6 @@ def _parse_single_image_json(cleaned: str) -> Dict[str, Any]:
             except Exception:
                 continue
 
-    # Lapisan 3: Penyelamat medan regex
     safe_m = re.search(r'"is_safe_to_reply"\s*:\s*(true|false)', cleaned, re.I)
     reason_m = re.search(r'"safety_reason"\s*:\s*"([^"]*)"', cleaned)
     cat_m = re.search(r'"visual_category"\s*:\s*"([^"]+)"', cleaned)
@@ -326,7 +327,7 @@ def _normalize_single_result(raw_obj: Dict[str, Any], comp_meta: Dict[str, Any],
     vis_text = str(raw_obj.get("visible_text") or raw_obj.get("ocr_text") or "None").strip()
     if "," in vis_text:
         vis_text = ", ".join(list(dict.fromkeys(p.strip() for p in vis_text.split(",") if p.strip()))[:8])
-    vis_text = vis_text[:100] if vis_text else "None"
+    vis_text = vis_text[:120] if vis_text else "None"
 
     cat = str(raw_obj.get("visual_category") or "suasana_harian").strip().lower()
     if cat not in VALID_B07_CATEGORIES:
@@ -366,19 +367,16 @@ def _normalize_single_result(raw_obj: Dict[str, Any], comp_meta: Dict[str, Any],
         "visual_category": cat,
         "detected_objects": objs,
         "visible_text": vis_text,
-        "scene_summary_bm": summary_bm[:160],
+        "scene_summary_bm": summary_bm[:200],
         "compressed_kb": comp_meta.get("compressed_kb", 0.0),
         "dimensions": comp_meta.get("dimensions", "384x384"),
     }
 
 
+# ==============================================================================
+# KELAS ENJIN OCR KOMUNITI BLUESKY (1 GAMBAR = 1 PANGGILAN STATELESS + RESET)
+# ==============================================================================
 class BlueskyCommunityVisionOCR:
-    """
-    Enjin Vision & OCR khas untuk B24:
-    - Memproses 1 gambar per panggilan VLM (`llm.reset()` sebelum setiap gambar).
-    - Resolusi 384px (< 30 KB), max_tokens=1000, mod pantas tanpa thinking (`/no_think`).
-    """
-
     def __init__(self) -> None:
         self._llm: Any = None
         self._chat_handler: Any = None
@@ -443,10 +441,6 @@ class BlueskyCommunityVisionOCR:
         post_caption_hint: str = "",
         save_compressed_path: Optional[Union[str, Path]] = None,
     ) -> Tuple[bool, Dict[str, Any]]:
-        """
-        Menganalisis tepat 1 gambar secara stateless (`llm.reset()`) pada 384px,
-        max_tokens=1000, tanpa mod thinking (`/no_think`).
-        """
         c_ok, comp_meta = _compress_single_image_384px(
             source=image_source,
             save_path=save_compressed_path,
@@ -459,7 +453,7 @@ class BlueskyCommunityVisionOCR:
             llm.reset()
 
         cap_line = (
-            f"Author Post Caption Context: {post_caption_hint.strip()[:160]}\n"
+            f"Author Post Caption Context: {post_caption_hint.strip()[:300]}\n"
             if post_caption_hint.strip()
             else ""
         )
@@ -474,8 +468,8 @@ class BlueskyCommunityVisionOCR:
             "- visual_category (one of: 'makanan_minuman', 'gaming_retro', 'parcel_shopping', 'kucing_haiwan', "
             "'automotif_gajet', 'sukan_riadah', 'suasana_harian')\n"
             "- detected_objects (list of up to 4 UNIQUE main objects visible)\n"
-            "- visible_text (concise string under 90 chars of any readable sign, food name, brand, or title; 'None' if none)\n"
-            "- scene_summary_bm (1 short factual sentence in Bahasa Melayu Malaysia under 20 words describing what is shown)\n"
+            "- visible_text (concise string under 110 chars of any readable sign, food name, brand, or title; 'None' if none)\n"
+            "- scene_summary_bm (1 clear factual sentence in Bahasa Melayu Malaysia under 24 words describing what is shown)\n"
             "Output valid JSON immediately without markdown fences or thinking.\n/no_think"
         )
 
@@ -531,11 +525,6 @@ class BlueskyCommunityVisionOCR:
         temp_work_dir: Optional[Path] = None,
         auto_unload: bool = False,
     ) -> Dict[str, Any]:
-        """
-        Memproses maksimum 2 gambar bagi 1 pos secara berasingan (1 gambar per panggilan
-        VLM @ 384px, 1000 token, `llm.reset()`). Jika mana-mana gambar tidak selamat,
-        terus menghentikan semakan gambar seterusnya dan memulangkan `is_safe_to_reply=False`.
-        """
         capped = list(image_sources)[:B07_MAX_IMAGES_PER_POST]
         if not capped:
             return {
@@ -583,7 +572,7 @@ class BlueskyCommunityVisionOCR:
                 if v_txt and v_txt.lower() != "none":
                     parts.append(f"Teks: '{v_txt}'")
                 if s_bm:
-                    parts.append(s_bm)
+                    parts.append(f"Ulasan: {s_bm}")
                 if parts:
                     notes.append(f"Gambar {idx} [{res['visual_category']}]: " + " | ".join(parts))
 
@@ -603,14 +592,4 @@ bsky_community_ocr = BlueskyCommunityVisionOCR()
 
 
 if __name__ == "__main__":
-    sample_dir = PROJECT_ROOT / "temp" / "test_media_pool_50" / "raw"
-    samples = sorted(sample_dir.glob("*.jpg"))[:2] if sample_dir.exists() else []
-    if samples:
-        out = bsky_community_ocr.analyze_post_images_up_to_2(
-            image_sources=samples,
-            post_caption_hint="Koleksi konsol retro dan permainan klasik",
-            auto_unload=True,
-        )
-        print(json.dumps(out, indent=2, ensure_ascii=False))
-    else:
-        print("B07_bsky_community_vision_ocr sedia digunakan oleh B24.")
+    print("B07_bsky_community_vision_ocr sedia digunakan oleh B24.")

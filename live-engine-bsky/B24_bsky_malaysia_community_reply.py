@@ -5,18 +5,21 @@
 #
 # FUNGSI UTAMA:
 # 1. Carian Komuniti Berkualiti Malaysia (<= 7 Hari Terkini, Bacaan Penuh 300 Aksara):
-#    - Merangkumi komuniti PC Gaming, PC Master Race, Hardware PS/Konsol,
-#      Teknologi & Dunia LLM AI, Retro Gaming, Affiliate Shopee/Lazada/TikTok,
-#      Peniaga Kecil/Preloved/Bundle, Sukan, Makanan/Kopi & Sembang Harian MY.
+#    - Merangkumi PC Gaming, Hardware PS/Konsol, Retro Gaming, Teknologi & LLM AI,
+#      Seller Affiliate Shopee/Lazada/TikTok, Peniaga Kecil, Sukan, Makanan/Kopi
+#      & Sembang Harian MY.
+#    - Jika kolam kurang untuk 20 balasan, menyertakan pos Bahasa Inggeris dari
+#      Malaysia serta akaun rasmi gergasi teknologi (Google, NVIDIA, AMD, dll.).
 #    - Menggugurkan terus pos/gambar sensitif (kemalangan, kematian, tragedi,
-#      politik, jenayah, kesihatan peribadi/emosi berat, bahasa asing & luar MY).
+#      politik, jenayah, perdebatan agama sensitif, kesihatan/emosi berat, NSFW/judi).
 # 2. Modul OCR Khusus B07 (`B07_bsky_community_vision_ocr.py`):
-#    - Memproses maksimum 2 gambar pada resolusi 384px (1 gambar per panggilan
-#      VLM stateless `llm.reset()`, `max_tokens=1000`, tanpa thinking `/no_think`).
+#    - Maksimum 2 gambar @ 384px (1 gambar per panggilan VLM stateless `llm.reset()`,
+#      `max_tokens=1000`, tanpa thinking `/no_think`), dengan paparan ulasan penuh
+#      di terminal.
 # 3. Pengesanan Jantina Penulis (`LELAKI` / `WANITA` / `NEUTRAL`) & Persona
 #    Lelaki Malaysia 35 Tahun (`"saya"` / `"min"` sahaja di komen orang lain).
-# 4. Konteks Waktu/Musim Berhemah + 4 Mood Penalaan Stabil (`temp=0.30` - `0.52`)
-#    + `THINKING` 2500 Token (`llm.reset()` setiap panggilan) + T03.
+# 4. 4 Mood Penalaan Stabil (`temp=0.30` - `0.52`, termasuk `M3_LEMBUT_BEREMPATI`
+#    tanpa mengkritik) + `THINKING` 2500 Token (`llm.reset()` setiap panggilan).
 # 5. Rekod Eksklusif: Baca & tulis hanya pada `data/ps2_bsky_community_replies.db`.
 # ==============================================================================
 
@@ -43,6 +46,9 @@ from rich.table import Table
 
 console = Console()
 
+# ==============================================================================
+# KONFIGURASI LALUAN, PERSEKITARAN & PEMUATAN MODUL B24
+# ==============================================================================
 CURRENT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = CURRENT_DIR.parent
 LIVE_ENGINE_01_DIR = PROJECT_ROOT / "live-engine-01"
@@ -100,7 +106,6 @@ try:
 except Exception:
     t03 = None
 
-# Pastikan modul lain tidak menulis ke ps2_sqlite_ledger.db
 for _mod_name in ("X04_redis_sharded", "X05_vector_sharded"):
     try:
         _m = _load_module(_mod_name, LIVE_ENGINE_01_DIR / f"{_mod_name}.py")
@@ -182,16 +187,16 @@ B24_4_MOOD_PRESETS: List[Dict[str, Any]] = [
         ),
     },
     {
-        "mood_id": "M3_SEMBANG_KEDAI_KOPI",
-        "label": "Mood 3 :: Borak Santai Kedai Kopi",
+        "mood_id": "M3_LEMBUT_BEREMPATI",
+        "label": "Mood 3 :: Lembut, Ramah & Berempati",
         "temperature": 0.45,
         "top_p": 0.86,
         "top_k": 35,
         "repeat_penalty": 1.15,
         "enable_thinking": True,
         "instruction": (
-            "Gaya borak santai petang di kedai kopi Malaysia—ringkas, mesra, semula jadi, "
-            "dan tidak kedengaran macam skrip terjemahan atau khidmat pelanggan."
+            "Gaya rakan sekopi yang lembut, ramah, dan penuh empati ringan. Sentiasa menyokong "
+            "dan memahami dengan sopan—DILARANG sama sekali mengkritik, menyalahkan, atau menegur orang."
         ),
     },
     {
@@ -210,7 +215,7 @@ B24_4_MOOD_PRESETS: List[Dict[str, Any]] = [
 ]
 
 # ==============================================================================
-# 2. BANK CARIAN KOMUNITI MALAYSIA (PC GAMING, PS HARDWARE, AI/LLM, SELLER & HARIAN)
+# 2. BANK CARIAN KOMUNITI MALAYSIA & GERGASI TEKNOLOGI RASMI
 # ==============================================================================
 MALAYSIA_COMMUNITY_SEARCH_QUERIES: List[Tuple[str, str]] = [
     # PC Gaming, PC Master Race & Game PC
@@ -285,7 +290,6 @@ MALAYSIA_COMMUNITY_SEARCH_QUERIES: List[Tuple[str, str]] = [
     ("pasar malam", "MAKANAN_KOPI_MY"),
     # Automotif, Kucing, Kampus & Harian MY
     ("myvi", "AUTOMOTIF_MY"),
-    ("proton", "AUTOMOTIF_MY"),
     ("perodua", "AUTOMOTIF_MY"),
     ("kapcai", "AUTOMOTIF_MY"),
     ("kucing", "KUCING_KAMPUS_MY"),
@@ -296,6 +300,26 @@ MALAYSIA_COMMUNITY_SEARCH_QUERIES: List[Tuple[str, str]] = [
     ("balik kerja", "SEMBANG_HARIAN_MY"),
     ("hujung minggu", "SEMBANG_HARIAN_MY"),
 ]
+
+# Carian sandaran apabila kolam masih belum mencukupi 20 balasan (EN Malaysia + Gergasi Tech Rasmi)
+FALLBACK_MY_EN_AND_BIGTECH_QUERIES: List[Tuple[str, str]] = [
+    ("malaysia gaming", "PC_GAMING_MY"),
+    ("malaysia tech", "TECH_LLM_AI_MY"),
+    ("malaysia coffee", "MAKANAN_KOPI_MY"),
+    ("kuala lumpur food", "MAKANAN_KOPI_MY"),
+    ("nvidia", "BIGTECH_OFFICIAL"),
+    ("google ai", "BIGTECH_OFFICIAL"),
+    ("amd ryzen", "BIGTECH_OFFICIAL"),
+    ("steam deck", "BIGTECH_OFFICIAL"),
+    ("huggingface", "BIGTECH_OFFICIAL"),
+    ("anthropic", "BIGTECH_OFFICIAL"),
+]
+
+BIGTECH_OFFICIAL_HANDLES: Tuple[str, ...] = (
+    "google.com", "google.bsky.social", "nvidia.com", "nvidia.bsky.social",
+    "amd.com", "microsoft.com", "openai.com", "anthropic.com", "huggingface.co",
+    "linux.org", "steampowered.com", "playstation.com",
+)
 
 MALAY_SWEEP_TERMS: Tuple[str, ...] = (
     "aku", "tak", "nak", "dah", "korang", "weh", "macam", "kena",
@@ -330,16 +354,18 @@ MY_LOCATION_CULTURE_SIGNALS: Tuple[str, ...] = (
     "bangi", "puchong", "ipoh", "kuantan", "kuching", "kota kinabalu",
     "ringgit", "myr", "nasi lemak", "teh tarik", "roti canai", "mamak",
     "nasi kandar", "harimau malaya", "jdt", "myvi", "bezza", "axia",
-    "proton", "perodua", "korang", "geng", "kena sidai", "balik kerja",
+    "perodua", "korang", "geng", "kena sidai", "balik kerja",
     "duitnow", "touch n go", "shopee malaysia", "lazada malaysia",
 )
 
+# ==============================================================================
+# PENAPIS BAHASA ASING & ISU SENSITIF (GUGUR TERUS JIKA DIKESAN)
+# ==============================================================================
 _RE_ENGLISH_FUNCTION_WORDS = re.compile(
     r"\b(?:the|and|with|for|from|this|that|these|those|have|has|had|was|were|are|you|your|their|our|just|like|what|when|where|how|why|into|about|which)\b",
     re.IGNORECASE,
 )
 
-# Penanda kata penyambung & istilah bahasa asing Eropah (Sepanyol, Perancis, Portugis, Jerman, dll.)
 _RE_ROMANCE_EURO_WORDS = re.compile(
     r"\b(?:"
     r"correo|seguro|cifrado|para|empresas|guía|guia|leer|hola|gracias|buenos|noches|tardes|usted|quiero|tengo|cuando|donde|"
@@ -350,9 +376,6 @@ _RE_ROMANCE_EURO_WORDS = re.compile(
     re.IGNORECASE,
 )
 
-# ==============================================================================
-# PENAPIS KETAT ISU & PERKATAAN SENSITIF (GUGUR TERUS JIKA DIKESAN)
-# ==============================================================================
 _RE_SENSITIVE_TOPICS = re.compile(
     r"\b(?:"
     # Kemalangan, bencana & kecemasan
@@ -373,13 +396,19 @@ _RE_SENSITIVE_TOPICS = re.compile(
     r"jenayah|polis|pdrm|mahkamah|hakim|peguam|pendakwa|rasuah|sprm|dadah|ganja|syabu|"
     r"rompak|samun|curi|pencuri|rogol|cabul|liwat|penjara|siasatan|ditahan|tangkapan|suspek|"
     r"kes\s+bunuh|kes\s+rogol|scam|scammer|tipu|penipuan|pukul|gaduh|pergaduhan|buli|"
-    # Peperangan, konflik antarabangsa & isu 3R sensitif
+    # Peperangan, konflik antarabangsa & perdebatan agama sensitif
     r"gaza|palestin|israel|hamas|idf|ukraine|rusia|russia|perang|peperangan|bom|letupan|"
     r"serangan|keganasan|pengganas|bunuh\s+diri|perkauman|rasis|racist|fitnah|murtad|sesat|kafir|"
+    r"kristian|christian|jesus|bible|gereja|church|yahudi|jewish|hindu|buddha|syiah|wahabi|debat\s+agama|"
     # Kandungan dewasa / NSFW & perjudian
     r"nsfw|18\+|porn|porno|lucah|bogel|colmek|tetek|puki|pantat|kongkek|seks|pelacur|"
     r"slot|gacor|rtp|toto|parlay|judi|perjudian|kasino|along|pinjaman\s+wang"
     r")\b",
+    re.IGNORECASE,
+)
+
+_RE_RELIGIOUS_SHARING = re.compile(
+    r"\b(?:solat|doa|ibadah|zikir|mengaji|quran|al-quran|masjid|surau|tuhan|allah|nabi|rasul|syukur|berkat|amalan)\b",
     re.IGNORECASE,
 )
 
@@ -394,9 +423,9 @@ _RE_FOREIGN_SCRIPTS = re.compile(
 )
 
 _RE_ID_AND_FOREIGN_BLOCK = re.compile(
-    r"(?:(?:\.id|idn|-id)\b|\b(?:"
+    r"(?:(?:\.id|idn|-id|sepdum|jodat|dutogo)\b|\b(?:"
     r"indonesia|jakarta|bandung|surabaya|yogyakarta|jogja|medan|makassar|semarang|padang|"
-    r"palembang|bali|kalimantan|sulawesi|papua|sumatera|kendal|riau|pekanbaru|rupiah|wib|wita|wit|"
+    r"palembang|bali|kalimantan|sulawesi|papua|sumatera|kendal|riau|pekanbaru|dumai|kemaren|bangetssss|semuanyaaa|rupiah|wib|wita|wit|"
     r"gue|gw|lo|lu|banget|nggak|bgt|rp\s?\d|yuk|kalo|gak|bisa|sih|nih|deh|dong|"
     r"gimana|kayak|doang|aja|udah|beneran|keren|seru|bikin|cobain|cocok|kalian|"
     r"wkwkwk|anjir|anjay|cuan|gabut|mager|baper|julid|ongkir|emak|sapi|sosis|kecap|"
@@ -413,7 +442,9 @@ _RE_BOT_OR_NEWS_HANDLE = re.compile(
 _RE_MALAY_CORE = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in MALAY_CORE_WORDS) + r")\b", re.IGNORECASE)
 _RE_MY_SIG = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in MY_LOCATION_CULTURE_SIGNALS) + r")\b", re.IGNORECASE)
 
-# Kamus pengesanan jantina penulis (Malaysia)
+# ==============================================================================
+# PENGESANAN JANTINA PENULIS & PEMBERSIH AYAT BALASAN
+# ==============================================================================
 MALE_INDICATORS: Tuple[str, ...] = (
     "muhammad", "mohd", "muhd", "ahmad", "amir", "amirul", "hafiz", "hafizul",
     "syafiq", "azlan", "faiz", "faizal", "haziq", "irfan", "rizal", "zulkifli",
@@ -450,10 +481,12 @@ _RE_SYCOPHANTIC_OPENERS = re.compile(
     re.IGNORECASE,
 )
 
-_RE_TOXIC_OR_AWKWARD_OUTPUT = re.compile(
+_RE_JUDGMENT_OR_COMMAND_OUTPUT = re.compile(
     r"\b(?:"
     r"senget|bodoh|gila\s+betul|cari\s+rezeki\s+sebenar\s+gila|kuat-kuat\s+nak\s+keluar|"
-    r"air\s+mata\s+keluar|kekeliruan|topik|kategori|sakit\s+hati|tak\s+payah\s+nak\s+nangis"
+    r"air\s+mata\s+keluar|kekeliruan|topik|kategori|sakit\s+hati|tak\s+payah\s+nak\s+nangis|"
+    r"lebih\s+baik\s+(?:kita\s+)?elakkan|elakkan\s+link|link\s+shopee|sila\s+baca|jangan\s+(?:lupa\s+)?(?:letak|guna|buat)|"
+    r"terlalu\s+provokatif|tidak\s+sesuai\s+untuk\s+dibincang|menyakitkan"
     r")\b",
     re.IGNORECASE,
 )
@@ -466,10 +499,9 @@ DANGLING_END_WORDS: Tuple[str, ...] = (
 
 
 # ==============================================================================
-# 3. KONTEKS MASA, BULAN, TAHUN & MUSIM MALAYSIA (SEBAGAI LATAR BELAKANG)
+# KONTEKS MASA, BULAN, TAHUN & MUSIM MALAYSIA (SEBAGAI LATAR BELAKANG)
 # ==============================================================================
 def build_malaysia_temporal_context(now_myt: datetime) -> str:
-    """Membina rujukan masa, bulan, tahun & musim semasa di Malaysia untuk AI."""
     day_name = MALAY_DAYS_MAP.get(now_myt.weekday(), "")
     month_name = MALAY_MONTHS_MAP.get(now_myt.month, "")
     dom = now_myt.day
@@ -486,7 +518,7 @@ def build_malaysia_temporal_context(now_myt: datetime) -> str:
 
 
 # ==============================================================================
-# 4. PENGIRA GRAPHEME & PEMBINA FACETS UTF-8 BLUESKY
+# PENGIRA GRAPHEME, PEMBINA FACETS UTF-8 & PENGESAN JANTINA
 # ==============================================================================
 def split_graphemes(text: str) -> List[str]:
     clusters: List[str] = []
@@ -548,7 +580,6 @@ def detect_author_gender(
     bio: str,
     post_text: str,
 ) -> str:
-    """Mengesan jantina penulis ('LELAKI', 'WANITA', atau 'NEUTRAL') secara ringan."""
     name_blob = f"{display_name} {handle.split('.')[0]}".lower()
     full_blob = f"{display_name} {bio} {post_text}".lower()
 
@@ -569,8 +600,13 @@ def detect_author_gender(
     return "NEUTRAL"
 
 
+def is_bigtech_official_account(handle: str, display_name: str = "") -> bool:
+    blob = f"{handle or ''} {display_name or ''}".lower()
+    return any(tok in blob for tok in BIGTECH_OFFICIAL_HANDLES)
+
+
 # ==============================================================================
-# 5. PANGKALAN DATA EKSKLUSIF B24 (`data/ps2_bsky_community_replies.db`)
+# PANGKALAN DATA EKSKLUSIF B24 (`data/ps2_bsky_community_replies.db`)
 # ==============================================================================
 def _clean_wal(db_path: Path) -> None:
     if not db_path.exists():
@@ -648,7 +684,6 @@ class BskyCommunityReplyStore:
             conn.close()
 
     def get_seed_malaysian_dids_readonly(self, limit: int = 65) -> List[str]:
-        """Membaca DID akaun Malaysia aktif daripada DB B22 secara READ-ONLY (?mode=ro)."""
         if not DISCOVERY_DB_READONLY_PATH.exists():
             return []
         uri = f"file:{DISCOVERY_DB_READONLY_PATH.resolve()}?mode=ro"
@@ -716,7 +751,7 @@ class BskyCommunityReplyStore:
 
 
 # ==============================================================================
-# 6. PENGEKSTRAK IMEJ BLUESKY & PEMANGGIL MODUL OCR KHUSUS B07
+# PENGEKSTRAK IMEJ BLUESKY & PEMANGGIL MODUL OCR KHUSUS B07
 # ==============================================================================
 def _extract_post_image_urls(post_view: Dict[str, Any], max_images: int = 2) -> List[str]:
     embed = post_view.get("embed") or {}
@@ -741,11 +776,6 @@ def run_b07_ocr_and_filter_candidates(
     candidates: List[Dict[str, Any]],
     max_posts_to_scan: int,
 ) -> Tuple[List[Dict[str, Any]], int, int]:
-    """
-    Menjalankan modul OCR B07 (384px, 1000 token, tanpa thinking, 1 gambar per panggilan,
-    maksimum 2 gambar per pos) dengan konteks penuh 300 aksara dan menggugurkan
-    mana-mana pos yang mempunyai gambar sensitif.
-    """
     OCR_WORK_DIR.mkdir(parents=True, exist_ok=True)
     safe_candidates: List[Dict[str, Any]] = []
     total_vlm_calls = 0
@@ -780,8 +810,8 @@ def run_b07_ocr_and_filter_candidates(
             if ocr_sum:
                 item["ocr_summary"] = ocr_sum
                 console.print(
-                    f"  [cyan]🖼️ B07 OCR @{item['author_handle']} ({ocr_out.get('vlm_calls')} gambar @ 384px):[/cyan] "
-                    f"[dim]{ocr_sum[:95]}...[/dim]"
+                    f"  [cyan]🖼️ Ulasan Penuh B07 OCR @{item['author_handle']} ({ocr_out.get('vlm_calls')} gambar @ 384px):[/cyan]\n"
+                    f"     [white]{ocr_sum}[/white]"
                 )
             safe_candidates.append(item)
     finally:
@@ -795,7 +825,7 @@ def run_b07_ocr_and_filter_candidates(
 
 
 # ==============================================================================
-# 7. PENAPIS POS MALAYSIA SELAMAT & PENJANA BALASAN PERSONA 35 TAHUN (300 AKSARA)
+# PENAPIS POS MALAYSIA & GERGASI TECH + PENJANA BALASAN PERSONA 35 TAHUN
 # ==============================================================================
 def _parse_iso_age_days(iso_str: str, now_utc: datetime) -> Optional[float]:
     if not iso_str:
@@ -810,19 +840,13 @@ def _parse_iso_age_days(iso_str: str, now_utc: datetime) -> Optional[float]:
         return None
 
 
-def is_eligible_malaysia_human_post(
+def is_eligible_community_post(
     text: str,
     author_handle: str,
     display_name: str = "",
     has_images: bool = False,
+    allow_fallback_en_or_bigtech: bool = False,
 ) -> bool:
-    """
-    Menapis hantaran individu Malaysia yang positif & santai:
-    - Menggugurkan terus sebarang isu/perkataan sensitif (kemalangan, kematian,
-      politik, jenayah, tragedi, kesihatan peribadi/emosi berat, peperangan, NSFW/judi).
-    - Menolak portal berita/bot, bahasa asing Eropah/Indonesia, dan akaun luar
-      negara yang menulis istilah gaming/AI dalam Bahasa Inggeris tulen.
-    """
     if not text:
         return False
     min_len = 8 if has_images else 14
@@ -847,9 +871,16 @@ def is_eligible_malaysia_human_post(
     en_hits = len(_RE_ENGLISH_FUNCTION_WORDS.findall(no_hashtags))
     identity_blob = f"{author_handle} {display_name} {cleaned}"
     has_my = bool(_RE_MY_SIG.search(identity_blob)) or (".my" in (author_handle or "").lower())
+    is_bigtech = is_bigtech_official_account(author_handle, display_name)
 
     if euro_hits >= 1 and not has_my:
         return False
+
+    if allow_fallback_en_or_bigtech:
+        if has_my or is_bigtech or malay_hits >= 1:
+            return True
+        return False
+
     if en_hits >= 3 and malay_hits == 0 and not has_my:
         return False
     if en_hits >= 4 and malay_hits <= 1 and not has_my:
@@ -916,7 +947,7 @@ def _clean_casual_malaysian_reply(raw_text: str, self_ref: str, gender: str) -> 
 
 
 def _fit_reply_length(text: str) -> Optional[str]:
-    if not text or _RE_TOXIC_OR_AWKWARD_OUTPUT.search(text) or _RE_SENSITIVE_TOPICS.search(text):
+    if not text or _RE_JUDGMENT_OR_COMMAND_OUTPUT.search(text) or _RE_SENSITIVE_TOPICS.search(text):
         return None
     sliced = text[:REPLY_MAX_CHARS]
     stops = [m.end() for m in re.finditer(r"[.!?]", sliced)]
@@ -937,23 +968,23 @@ def _fit_reply_length(text: str) -> Optional[str]:
 
 def _build_contextual_casual_fallback(post_text: str, self_ref: str, gender: str) -> str:
     low = post_text.lower()
-    if any(k in low for k in ("pc", "gpu", "rtx", "ryzen", "steam", "rakit", "llm", "ai", "ollama", "gguf")):
+    if any(k in low for k in ("solat", "doa", "ibadah", "syukur", "berkat", "amalan")):
+        return f"Tenang rasanya baca perkongsian ni, {self_ref} tumpang mendoakan yang baik-baik untuk hari ini. Semoga sentiasa dipermudahkan urusan ya."
+    if any(k in low for k in ("pc", "gpu", "rtx", "ryzen", "steam", "rakit", "llm", "ai", "ollama", "gguf", "nvidia", "google")):
         if gender == "LELAKI":
-            return f"Padu setup ni bro, memang puas hati bila dapat tala ikut spec sendiri. {self_ref} pun minat layan setup macam ni, guna GPU apa sekarang?"
-        return f"Menarik perkongsian tentang setup ni, nampak kemas dan lancar. {self_ref} selalu guna untuk kerja atau gaming?"
+            return f"Menarik perkongsian tentang setup dan teknologi ni bro, {self_ref} pun suka ikuti perkembangan macam ni. Guna spesifikasi apa sekarang?"
+        return f"Menarik perkongsian tentang teknologi dan setup ni, {self_ref} pun suka ikuti perkembangan semasa. Selalu guna untuk tugasan apa tu?"
     if any(k in low for k in ("makan", "nasi", "roti", "mamak", "kopi", "teh", "lapar", "sedap")):
         if gender == "WANITA":
-            return f"Nampak menyelerakan betul menu tu! Kat kawasan mana tu sis, {self_ref} pun suka cari port makan santai macam ni."
-        return f"Menarik sungguh menu ni, {self_ref} pun rasa terliur bila tengok. Kat port mana tu, berbaloi singgah tak?"
-    if any(k in low for k in ("shopee", "lazada", "tiktok", "parcel", "j&t", "pos laju", "preloved", "bundle", "order")):
-        return f"Memang puas hati bila barang yang ditunggu sampai dalam keadaan elok. {self_ref} pun kadang-kadang cari barang kat online, selalu beli kat mana?"
+            return f"Nampak menyelerakan betul menu tu! Kat kawasan mana tu sis, {self_ref} pun suka tengok menu santai macam ni."
+        return f"Menarik sungguh menu ni, {self_ref} pun rasa terliur bila tengok. Kat kawasan mana tu, sesuai sangat untuk lepak santai?"
     if any(k in low for k in ("ps5", "ps4", "ps3", "ps2", "ps1", "psp", "retro", "game", "konsol", "anbernic", "miyoo")):
         if gender == "LELAKI":
-            return f"Menggamit memori zaman sekolah dulu bro! {self_ref} pun suka layan game klasik ni, tajuk mana yang paling selalu main sekarang?"
-        return f"Seronok tengok koleksi gaming macam ni, terus teringat zaman dulu. {self_ref} pun layan juga, tajuk mana yang paling best?"
+            return f"Menggamit memori zaman dulu bro! {self_ref} pun suka layan game klasik macam ni, tajuk mana yang paling selalu dimainkan?"
+        return f"Seronok tengok koleksi gaming macam ni, terus teringat zaman dulu. {self_ref} pun minat layan juga, tajuk mana yang paling seronok?"
     if gender == "WANITA":
-        return f"Setuju dengan perkongsian ni, memang kena dengan suasana harian kita. {self_ref} doakan hari ni berjalan lancar ya!"
-    return f"Betul tu, {self_ref} pun kadang-kadang rasa macam tu bila hari sibuk. Macam mana hujung minggu ni, ada plan santai ke?"
+        return f"Setuju dengan perkongsian ni, memang kena dengan suasana harian kita. {self_ref} tumpang gembira tengok perkongsian yang santai ni!"
+    return f"Betul tu, {self_ref} pun kadang-kadang rasa macam tu bila hari sibuk. Macam mana suasana hujung minggu ni, ada aktiviti santai ke?"
 
 
 def generate_casual_malaysian_reply_stateless(
@@ -962,17 +993,12 @@ def generate_casual_malaysian_reply_stateless(
     post_item: Dict[str, Any],
     temporal_context: str = "",
 ) -> Tuple[str, str]:
-    """
-    Menjana 1 balasan bertegur sapa oleh persona lelaki Malaysia 35 tahun
-    ('saya' atau 'min' sahaja) melalui 1 panggilan stateless (`llm.reset()`),
-    membaca keseluruhan teks pos penuh (300 aksara) + butiran gambar B07 OCR +
-    konteks masa/musim secara berhemah dalam mod THINKING aktif (`max_tokens=2500`).
-    """
     self_ref = random.choice(["saya", "min"])
     gender = str(post_item.get("gender") or "NEUTRAL")
     post_text = str(post_item.get("text") or "")[:FULL_POST_READ_CHARS]
     ocr_summary = str(post_item.get("ocr_summary") or "").strip()
     topic_cat = str(post_item.get("topic_group") or "SEMBANG_HARIAN_MY")
+    is_religious_gentle = bool(_RE_RELIGIOUS_SHARING.search(f"{post_text} {ocr_summary}"))
 
     if gender == "LELAKI":
         gender_guide = (
@@ -990,6 +1016,13 @@ def generate_casual_malaysian_reply_stateless(
             "(tanpa panggilan 'bro', 'sis', atau 'cikgu')."
         )
 
+    religion_guide = (
+        "6. Hantaran ini menyentuh nilai ibadah/syukur/keagamaan: balas dengan bahasa yang SANGAT LEMBUT, sopan, "
+        "tenang, dan menghormati (seperti mendoakan kebaikan atau menghargai ketenangan secara beradab) tanpa menghakimi.\n"
+        if is_religious_gentle
+        else ""
+    )
+
     system_prompt = (
         "Anda ialah lelaki Malaysia berumur 35 tahun yang mengendalikan akaun Bluesky 'PS2 Retro Nostalgia'.\n"
         f"GAYA ({mood['label']}): {mood['instruction']}\n"
@@ -1002,10 +1035,12 @@ def generate_casual_malaysian_reply_stateless(
         "serta tutup dengan satu soalan ringan yang bersesuaian.\n"
         "3. Maklumat masa/bulan/tahun/musim hanya sebagai rujukan latar belakang—JANGAN paksa menyebut masa, bulan, "
         "tahun, atau musim jika pos atau gambar tidak berkaitan dengan waktu/musim.\n"
-        "4. Jika melibatkan isu semasa (sukan, teknologi, gajet, komuniti), beri pandangan yang matang, neutral, dan berfakta.\n"
+        "4. DILARANG sama sekali menghukum, menegur secara kasar, mengkritik, memberi arahan kepada orang lain "
+        "('sila baca', 'lebih baik elakkan', 'jangan'), atau menyebut isu 'link Shopee'.\n"
         "5. DILARANG ayat mengampu atau skema ('Salam sejahtera', 'Terima kasih telah berkongsi', 'Sungguh menarik melihat', "
         "'kawan!', '@username'), JANGAN panggil penulis sebagai 'Min', dan JANGAN sebut perkataan 'topik'/'kategori'/'kekeliruan'.\n"
-        "6. DILARANG menyentuh isu sensitif (politik, kemalangan, kematian, jenayah, penyakit/emosi berat), perkataan Indonesia, hashtag (#), atau URL."
+        f"{religion_guide}"
+        "7. DILARANG menyentuh isu sensitif (politik, kemalangan, kematian, jenayah, penyakit/emosi berat), perkataan Indonesia, hashtag (#), atau URL."
     )
 
     time_line = f"Konteks Masa & Musim Latar (rujuk hanya jika relevan): {temporal_context}\n" if temporal_context else ""
@@ -1014,9 +1049,9 @@ def generate_casual_malaysian_reply_stateless(
         f"{time_line}"
         f"Kategori Komuniti: {topic_cat} | Jantina Penulis: {gender}\n"
         f"Hantaran Penuh Penulis (300 aksara): \"{post_text}\"{ocr_block}\n\n"
-        f"Dalam <think>...</think>, analisis dahulu maksud sebenar pos dan gambar (jika ada), tentukan sama ada "
-        f"konteks masa/musim/isu semasa patut disentuh atau tidak, dan susun balasan neutral & berjiwa sebagai "
-        f"lelaki Malaysia 35 tahun ('{self_ref}'). Kemudian tulis 1-2 ayat balasan ({REPLY_MIN_CHARS}-{REPLY_MAX_CHARS} aksara):"
+        f"Dalam <think>...</think>, fahami dahulu keseluruhan konteks pos dan gambar (jika ada) serta isu semasa yang "
+        f"berkaitan, pastikan tiada teguran menghukum atau arahan kepada penulis, dan susun balasan neutral & berjiwa "
+        f"sebagai lelaki Malaysia 35 tahun ('{self_ref}'). Kemudian tulis 1-2 ayat balasan ({REPLY_MIN_CHARS}-{REPLY_MAX_CHARS} aksara):"
     )
 
     for _ in range(1, 5):
@@ -1052,7 +1087,7 @@ def generate_casual_malaysian_reply_stateless(
 
 
 # ==============================================================================
-# 8. KLIEN BLUESKY AT PROTOCOL (CARIAN POSITIF <= 7 HARI + POS PENUH 300 AKSARA)
+# KLIEN BLUESKY AT PROTOCOL (CARIAN POSITIF <= 7 HARI + SANDARAN EN MY/BIGTECH)
 # ==============================================================================
 class BlueskyCommunityReplyClient:
     def __init__(self, handle: str, app_password: str) -> None:
@@ -1120,7 +1155,12 @@ class BlueskyCommunityReplyClient:
         seen_uris: Set[str] = set()
         seen_authors_in_pool: Set[str] = set()
 
-        def _try_ingest_post(post_view: Dict[str, Any], topic_group: str, kw_label: str) -> None:
+        def _try_ingest_post(
+            post_view: Dict[str, Any],
+            topic_group: str,
+            kw_label: str,
+            allow_fallback_en_bigtech: bool = False,
+        ) -> None:
             p_uri = str(post_view.get("uri") or "")
             p_cid = str(post_view.get("cid") or "")
             if not p_uri or not p_cid or p_uri in replied_uris or p_uri in seen_uris:
@@ -1144,11 +1184,12 @@ class BlueskyCommunityReplyClient:
 
             img_urls = _extract_post_image_urls(post_view, max_images=2)
             txt = re.sub(r"\s+", " ", str(rec.get("text") or "")).strip()
-            if not is_eligible_malaysia_human_post(
+            if not is_eligible_community_post(
                 txt,
                 ahandle,
                 display_name=disp_name,
                 has_images=bool(img_urls),
+                allow_fallback_en_or_bigtech=allow_fallback_en_bigtech,
             ):
                 return
 
@@ -1175,7 +1216,7 @@ class BlueskyCommunityReplyClient:
                 }
             )
 
-        # 1. Carian pelbagai kategori komuniti Malaysia (PC Gaming, PS, AI/LLM, Seller & Harian)
+        # 1. Carian pelbagai kategori komuniti Malaysia
         queries_shuffled = list(MALAYSIA_COMMUNITY_SEARCH_QUERIES)
         random.shuffle(queries_shuffled)
         for kw, topic_group in queries_shuffled:
@@ -1194,12 +1235,12 @@ class BlueskyCommunityReplyClient:
                     )
                     if resp.status_code == 200:
                         for post in resp.json().get("posts") or []:
-                            _try_ingest_post(post, topic_group, kw)
+                            _try_ingest_post(post, topic_group, kw, allow_fallback_en_bigtech=False)
                 except Exception:
                     continue
                 time.sleep(0.10)
 
-        # 2. Sapuan kata tugas teras BM (`lang="ms"`) jika kolam masih belum penuh
+        # 2. Sapuan kata tugas teras BM (`lang="ms"`)
         if len(pool) < target_pool_size:
             sweep_sample = random.sample(list(MALAY_SWEEP_TERMS), min(18, len(MALAY_SWEEP_TERMS)))
             for term in sweep_sample:
@@ -1214,12 +1255,12 @@ class BlueskyCommunityReplyClient:
                     )
                     if resp.status_code == 200:
                         for post in resp.json().get("posts") or []:
-                            _try_ingest_post(post, "SEMBANG_HARIAN_MY", f"ms:{term}")
+                            _try_ingest_post(post, "SEMBANG_HARIAN_MY", f"ms:{term}", allow_fallback_en_bigtech=False)
                 except Exception:
                     continue
                 time.sleep(0.09)
 
-        # 3. Semak pos terkini akaun individu Malaysia daripada rekod baca-sahaja B22
+        # 3. Semak pos terkini akaun Malaysia aktif daripada rekod baca-sahaja B22
         if len(pool) < target_pool_size and seed_author_dids:
             for sdid in seed_author_dids:
                 if len(pool) >= target_pool_size:
@@ -1238,10 +1279,31 @@ class BlueskyCommunityReplyClient:
                             if f_item.get("reason"):
                                 continue
                             p_obj = f_item.get("post") or {}
-                            _try_ingest_post(p_obj, "KOMUNITI_AKTIF_MY", "seed_my")
+                            _try_ingest_post(p_obj, "KOMUNITI_AKTIF_MY", "seed_my", allow_fallback_en_bigtech=False)
                 except Exception:
                     continue
                 time.sleep(0.09)
+
+        # 4. Sandaran pos EN dari Malaysia & akaun rasmi gergasi teknologi jika kolam masih kurang
+        if len(pool) < max(35, target_pool_size // 2):
+            fb_queries = list(FALLBACK_MY_EN_AND_BIGTECH_QUERIES)
+            random.shuffle(fb_queries)
+            for kw, topic_group in fb_queries:
+                if len(pool) >= max(45, target_pool_size // 2):
+                    break
+                try:
+                    resp = requests.get(
+                        f"{self.user_pds}/xrpc/app.bsky.feed.searchPosts",
+                        headers=self._headers(),
+                        params={"q": kw, "limit": 30, "sort": "latest"},
+                        timeout=20,
+                    )
+                    if resp.status_code == 200:
+                        for post in resp.json().get("posts") or []:
+                            _try_ingest_post(post, topic_group, f"fb:{kw}", allow_fallback_en_bigtech=True)
+                except Exception:
+                    continue
+                time.sleep(0.10)
 
         random.shuffle(pool)
         pool.sort(key=lambda x: (x["age_days"] > 3.0, x["age_days"]))
@@ -1309,7 +1371,7 @@ class BlueskyCommunityReplyClient:
 
 
 # ==============================================================================
-# 9. ORKESTRATOR UTAMA CLI (`B24`)
+# ORKESTRATOR UTAMA CLI (`B24`)
 # ==============================================================================
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -1353,7 +1415,7 @@ def main() -> int:
         )
 
     console.print(
-        f"[cyan]🔎 Ditemui [bold]{len(raw_candidates)}[/bold] pos asal individu Malaysia layak (<= 7 hari) sebelum semakan visual B07.[/cyan]"
+        f"[cyan]🔎 Ditemui [bold]{len(raw_candidates)}[/bold] pos asal layak (<= 7 hari) sebelum semakan visual B07.[/cyan]"
     )
 
     candidates, ocr_calls, dropped_visual = run_b07_ocr_and_filter_candidates(
