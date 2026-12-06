@@ -15,8 +15,8 @@
 #      VLM stateless `llm.reset()`, `max_tokens=1000`, tanpa thinking `/no_think`).
 # 3. Pengesanan Jantina Penulis (`LELAKI` / `WANITA` / `NEUTRAL`) & Persona
 #    Lelaki Malaysia 35 Tahun (`"saya"` / `"min"` sahaja di komen orang lain).
-# 4. 4 Mood Penalaan Stabil (`temp=0.30` hingga `0.52`) + `THINKING` 2500 Token:
-#    - Setiap panggilan LLM dilaksanakan secara stateless (`llm.reset()`) + T03.
+# 4. Konteks Waktu/Musim Berhemah + 4 Mood Penalaan Stabil (`temp=0.30` - `0.52`)
+#    + `THINKING` 2500 Token (`llm.reset()` setiap panggilan) + T03.
 # 5. Rekod Eksklusif: Baca & tulis hanya pada `data/ps2_bsky_community_replies.db`.
 # ==============================================================================
 
@@ -139,6 +139,17 @@ REPLY_MAX_CHARS = 210
 BSKY_SAFE_MAX_GRAPHEMES = 285
 BSKY_HARD_PROTOCOL_LIMIT = 300
 REPLY_MAX_TOKENS = 2500
+
+MALAY_MONTHS_MAP: Dict[int, str] = {
+    1: "Januari", 2: "Februari", 3: "Mac", 4: "April",
+    5: "Mei", 6: "Jun", 7: "Julai", 8: "Ogos",
+    9: "September", 10: "Oktober", 11: "November", 12: "Disember",
+}
+
+MALAY_DAYS_MAP: Dict[int, str] = {
+    0: "Isnin", 1: "Selasa", 2: "Rabu", 3: "Khamis",
+    4: "Jumaat", 5: "Sabtu", 6: "Ahad",
+}
 
 # ==============================================================================
 # 1. EMPAT (4) MOOD PENALAAN STABIL UNTUK TEXT-ONLY (THINKING AKTIF, 2500 TOKEN)
@@ -328,9 +339,14 @@ _RE_ENGLISH_FUNCTION_WORDS = re.compile(
     re.IGNORECASE,
 )
 
-# Penanda perkataan bahasa asing Eropah (Sepanyol, Perancis, Portugis, Jerman, dll.)
+# Penanda kata penyambung & istilah bahasa asing Eropah (Sepanyol, Perancis, Portugis, Jerman, dll.)
 _RE_ROMANCE_EURO_WORDS = re.compile(
-    r"\b(?:correo|seguro|cifrado|para|empresas|guía|guia|leer|hola|gracias|buenos|noches|tardes|usted|quiero|tengo|cuando|donde|você|não|muito|obrigado|entrega|frete|promoção|cupom|desconto|também|melhor|bonjour|merci|avec|pour|dans|sur|les|des|une|est|sont|vous|nous|fait|bien|tout|plus|mais|ou|avec)\b",
+    r"\b(?:"
+    r"correo|seguro|cifrado|para|empresas|guía|guia|leer|hola|gracias|buenos|noches|tardes|usted|quiero|tengo|cuando|donde|"
+    r"letras|escolhidas|foram|você|não|muito|obrigado|entrega|frete|promoção|cupom|desconto|também|melhor|los|las|con|por|este|esta|"
+    r"bonjour|merci|avec|pour|dans|sur|les|des|une|est|sont|vous|nous|fait|bien|tout|plus|mais|ou|joueur|visite|"
+    r"das|die|der|und|für|fur|mit|uhr|bereit|wochenende|schaltet|ein|unter|nacht|schwärmer|schwarmer"
+    r")\b",
     re.IGNORECASE,
 )
 
@@ -435,7 +451,10 @@ _RE_SYCOPHANTIC_OPENERS = re.compile(
 )
 
 _RE_TOXIC_OR_AWKWARD_OUTPUT = re.compile(
-    r"\b(?:senget|bodoh|gila\s+betul|cari\s+rezeki\s+sebenar\s+gila|kuat-kuat\s+nak\s+keluar|air\s+mata\s+keluar|kekeliruan|topik|kategori)\b",
+    r"\b(?:"
+    r"senget|bodoh|gila\s+betul|cari\s+rezeki\s+sebenar\s+gila|kuat-kuat\s+nak\s+keluar|"
+    r"air\s+mata\s+keluar|kekeliruan|topik|kategori|sakit\s+hati|tak\s+payah\s+nak\s+nangis"
+    r")\b",
     re.IGNORECASE,
 )
 
@@ -447,7 +466,27 @@ DANGLING_END_WORDS: Tuple[str, ...] = (
 
 
 # ==============================================================================
-# 3. PENGIRA GRAPHEME & PEMBINA FACETS UTF-8 BLUESKY
+# 3. KONTEKS MASA, BULAN, TAHUN & MUSIM MALAYSIA (SEBAGAI LATAR BELAKANG)
+# ==============================================================================
+def build_malaysia_temporal_context(now_myt: datetime) -> str:
+    """Membina rujukan masa, bulan, tahun & musim semasa di Malaysia untuk AI."""
+    day_name = MALAY_DAYS_MAP.get(now_myt.weekday(), "")
+    month_name = MALAY_MONTHS_MAP.get(now_myt.month, "")
+    dom = now_myt.day
+    period_label = "awal bulan" if dom <= 10 else ("pertengahan bulan" if dom <= 20 else "akhir bulan")
+    season_label = (
+        "musim monsun timur laut / hujan petang & akhir tahun"
+        if now_myt.month in (11, 12, 1)
+        else ("musim panas & cuaca kering" if now_myt.month in (2, 3, 4) else "suasana cuaca tropika biasa")
+    )
+    return (
+        f"{day_name}, {dom} {month_name} {now_myt.year} ({now_myt.strftime('%H:%M')} waktu Malaysia) | "
+        f"Fasa: {period_label} | Musim: {season_label}"
+    )
+
+
+# ==============================================================================
+# 4. PENGIRA GRAPHEME & PEMBINA FACETS UTF-8 BLUESKY
 # ==============================================================================
 def split_graphemes(text: str) -> List[str]:
     clusters: List[str] = []
@@ -531,7 +570,7 @@ def detect_author_gender(
 
 
 # ==============================================================================
-# 4. PANGKALAN DATA EKSKLUSIF B24 (`data/ps2_bsky_community_replies.db`)
+# 5. PANGKALAN DATA EKSKLUSIF B24 (`data/ps2_bsky_community_replies.db`)
 # ==============================================================================
 def _clean_wal(db_path: Path) -> None:
     if not db_path.exists():
@@ -677,7 +716,7 @@ class BskyCommunityReplyStore:
 
 
 # ==============================================================================
-# 5. PENGEKSTRAK IMEJ BLUESKY & PEMANGGIL MODUL OCR KHUSUS B07
+# 6. PENGEKSTRAK IMEJ BLUESKY & PEMANGGIL MODUL OCR KHUSUS B07
 # ==============================================================================
 def _extract_post_image_urls(post_view: Dict[str, Any], max_images: int = 2) -> List[str]:
     embed = post_view.get("embed") or {}
@@ -756,7 +795,7 @@ def run_b07_ocr_and_filter_candidates(
 
 
 # ==============================================================================
-# 6. PENAPIS POS MALAYSIA SELAMAT & PENJANA BALASAN PERSONA 35 TAHUN (300 AKSARA)
+# 7. PENAPIS POS MALAYSIA SELAMAT & PENJANA BALASAN PERSONA 35 TAHUN (300 AKSARA)
 # ==============================================================================
 def _parse_iso_age_days(iso_str: str, now_utc: datetime) -> Optional[float]:
     if not iso_str:
@@ -809,7 +848,7 @@ def is_eligible_malaysia_human_post(
     identity_blob = f"{author_handle} {display_name} {cleaned}"
     has_my = bool(_RE_MY_SIG.search(identity_blob)) or (".my" in (author_handle or "").lower())
 
-    if euro_hits >= 2 and not has_my:
+    if euro_hits >= 1 and not has_my:
         return False
     if en_hits >= 3 and malay_hits == 0 and not has_my:
         return False
@@ -905,12 +944,12 @@ def _build_contextual_casual_fallback(post_text: str, self_ref: str, gender: str
     if any(k in low for k in ("makan", "nasi", "roti", "mamak", "kopi", "teh", "lapar", "sedap")):
         if gender == "WANITA":
             return f"Nampak menyelerakan betul menu tu! Kat kawasan mana tu sis, {self_ref} pun suka cari port makan santai macam ni."
-        return f"Fuh, baca pasal ni terus {self_ref} rasa terliur pulak bro! Kat port mana tu, berbaloi singgah tak?"
+        return f"Menarik sungguh menu ni, {self_ref} pun rasa terliur bila tengok. Kat port mana tu, berbaloi singgah tak?"
     if any(k in low for k in ("shopee", "lazada", "tiktok", "parcel", "j&t", "pos laju", "preloved", "bundle", "order")):
         return f"Memang puas hati bila barang yang ditunggu sampai dalam keadaan elok. {self_ref} pun kadang-kadang cari barang kat online, selalu beli kat mana?"
     if any(k in low for k in ("ps5", "ps4", "ps3", "ps2", "ps1", "psp", "retro", "game", "konsol", "anbernic", "miyoo")):
         if gender == "LELAKI":
-            return f"Memang menggamit memori zaman sekolah dulu bro! {self_ref} pun suka layan game klasik ni, tajuk mana yang paling selalu main sekarang?"
+            return f"Menggamit memori zaman sekolah dulu bro! {self_ref} pun suka layan game klasik ni, tajuk mana yang paling selalu main sekarang?"
         return f"Seronok tengok koleksi gaming macam ni, terus teringat zaman dulu. {self_ref} pun layan juga, tajuk mana yang paling best?"
     if gender == "WANITA":
         return f"Setuju dengan perkongsian ni, memang kena dengan suasana harian kita. {self_ref} doakan hari ni berjalan lancar ya!"
@@ -921,12 +960,13 @@ def generate_casual_malaysian_reply_stateless(
     llm: Any,
     mood: Dict[str, Any],
     post_item: Dict[str, Any],
+    temporal_context: str = "",
 ) -> Tuple[str, str]:
     """
     Menjana 1 balasan bertegur sapa oleh persona lelaki Malaysia 35 tahun
     ('saya' atau 'min' sahaja) melalui 1 panggilan stateless (`llm.reset()`),
-    membaca keseluruhan teks pos penuh (300 aksara) dalam mod THINKING aktif
-    (`max_tokens=2500`), disesuaikan mengikut jantina penulis dan OCR B07.
+    membaca keseluruhan teks pos penuh (300 aksara) + butiran gambar B07 OCR +
+    konteks masa/musim secara berhemah dalam mod THINKING aktif (`max_tokens=2500`).
     """
     self_ref = random.choice(["saya", "min"])
     gender = str(post_item.get("gender") or "NEUTRAL")
@@ -957,21 +997,26 @@ def generate_casual_malaysian_reply_stateless(
         "PERATURAN WAJIB:\n"
         f"1. Apabila membalas di komen orang lain, bahasakan diri sendiri sebagai '{self_ref}' SAHAJA "
         "(DILARANG guna 'admin', 'aku', 'gue', 'gw').\n"
-        "2. Baca keseluruhan pos penuh (300 aksara) dan tulis 1 hingga 2 ayat reaksi yang neutral, berjiwa, matang, "
-        f"dan bersahaja (panjang sasaran {REPLY_MIN_CHARS} hingga {REPLY_MAX_CHARS} aksara) serta tutup dengan satu soalan ringan.\n"
-        "3. Jika ada maklumat gambar (OCR B07), kaitkan secara semula jadi dengan apa yang kelihatan dalam gambar.\n"
-        "4. DILARANG ayat mengampu atau skema ('Salam sejahtera', 'Terima kasih telah berkongsi', 'Sungguh menarik melihat', "
+        "2. Fahami sepenuhnya maksud pos penuh (300 aksara) dan isi gambar (OCR B07 jika ada) sebelum membalas. "
+        f"Tulis 1 hingga 2 ayat yang neutral, berjiwa, matang, dan santai ({REPLY_MIN_CHARS} hingga {REPLY_MAX_CHARS} aksara) "
+        "serta tutup dengan satu soalan ringan yang bersesuaian.\n"
+        "3. Maklumat masa/bulan/tahun/musim hanya sebagai rujukan latar belakang—JANGAN paksa menyebut masa, bulan, "
+        "tahun, atau musim jika pos atau gambar tidak berkaitan dengan waktu/musim.\n"
+        "4. Jika melibatkan isu semasa (sukan, teknologi, gajet, komuniti), beri pandangan yang matang, neutral, dan berfakta.\n"
+        "5. DILARANG ayat mengampu atau skema ('Salam sejahtera', 'Terima kasih telah berkongsi', 'Sungguh menarik melihat', "
         "'kawan!', '@username'), JANGAN panggil penulis sebagai 'Min', dan JANGAN sebut perkataan 'topik'/'kategori'/'kekeliruan'.\n"
-        "5. DILARANG menyentuh isu sensitif (politik, kemalangan, kematian, jenayah, penyakit/emosi berat), perkataan Indonesia, hashtag (#), atau URL."
+        "6. DILARANG menyentuh isu sensitif (politik, kemalangan, kematian, jenayah, penyakit/emosi berat), perkataan Indonesia, hashtag (#), atau URL."
     )
 
-    ocr_block = f"\nMaklumat Gambar Pos (OCR B07): {ocr_summary}" if ocr_summary else ""
+    time_line = f"Konteks Masa & Musim Latar (rujuk hanya jika relevan): {temporal_context}\n" if temporal_context else ""
+    ocr_block = f"\nButiran Gambar Pos (OCR B07): {ocr_summary}" if ocr_summary else "\nButiran Gambar Pos: Tiada lampiran gambar."
     user_prompt = (
+        f"{time_line}"
         f"Kategori Komuniti: {topic_cat} | Jantina Penulis: {gender}\n"
         f"Hantaran Penuh Penulis (300 aksara): \"{post_text}\"{ocr_block}\n\n"
-        f"Fikirkan dahulu dalam <think>...</think> tentang keseluruhan maksud pos ini supaya balasan anda betul-betul "
-        f"neutral, berjiwa, dan santai sebagai lelaki Malaysia 35 tahun yang bahasakan diri '{self_ref}', kemudian tulis "
-        f"1-2 ayat balasan ({REPLY_MIN_CHARS}-{REPLY_MAX_CHARS} aksara):"
+        f"Dalam <think>...</think>, analisis dahulu maksud sebenar pos dan gambar (jika ada), tentukan sama ada "
+        f"konteks masa/musim/isu semasa patut disentuh atau tidak, dan susun balasan neutral & berjiwa sebagai "
+        f"lelaki Malaysia 35 tahun ('{self_ref}'). Kemudian tulis 1-2 ayat balasan ({REPLY_MIN_CHARS}-{REPLY_MAX_CHARS} aksara):"
     )
 
     for _ in range(1, 5):
@@ -1007,7 +1052,7 @@ def generate_casual_malaysian_reply_stateless(
 
 
 # ==============================================================================
-# 7. KLIEN BLUESKY AT PROTOCOL (CARIAN POSITIF <= 7 HARI + POS PENUH 300 AKSARA)
+# 8. KLIEN BLUESKY AT PROTOCOL (CARIAN POSITIF <= 7 HARI + POS PENUH 300 AKSARA)
 # ==============================================================================
 class BlueskyCommunityReplyClient:
     def __init__(self, handle: str, app_password: str) -> None:
@@ -1264,11 +1309,11 @@ class BlueskyCommunityReplyClient:
 
 
 # ==============================================================================
-# 8. ORKESTRATOR UTAMA CLI (`B24`)
+# 9. ORKESTRATOR UTAMA CLI (`B24`)
 # ==============================================================================
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="B24: Enjin Sembang Balas Santai Komuniti Malaysia di Bluesky (B07 OCR + Pos Penuh 300 Aksara)"
+        description="B24: Enjin Sembang Balas Santai Komuniti Malaysia di Bluesky (B07 OCR + Konteks Masa/Topik)"
     )
     parser.add_argument("--dry-run", action="store_true", help="Jana pratonton balasan tanpa menghantar ke Bluesky.")
     parser.add_argument("--limit", type=int, default=DEFAULT_REPLY_LIMIT, help="Bilangan balasan maksimum per run (1-60, lalai: 20).")
@@ -1278,6 +1323,7 @@ def main() -> int:
     target_replies = max(1, min(MAX_CLI_REPLY_LIMIT, int(args.limit)))
     now_myt = datetime.now(tz=MYT)
     now_epoch = int(now_myt.timestamp())
+    temporal_ctx = build_malaysia_temporal_context(now_myt)
     run_env = "GITHUB_ACTIONS" if os.getenv("GITHUB_ACTIONS", "").lower() == "true" else "LOCAL_WSL"
 
     store = BskyCommunityReplyStore(REPLIES_DB_PATH)
@@ -1347,6 +1393,7 @@ def main() -> int:
                 llm=llm,
                 mood=chosen_mood,
                 post_item=item,
+                temporal_context=temporal_ctx,
             )
             if not reply_txt:
                 continue
@@ -1431,6 +1478,7 @@ def main() -> int:
     report = {
         "status": "DRY_RUN" if args.dry_run else "COMPLETED",
         "run_at_iso": now_myt.isoformat(),
+        "temporal_context": temporal_ctx,
         "run_env": run_env,
         "target_replies": target_replies,
         "sent_count": len(sent_rows),
