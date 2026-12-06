@@ -1,11 +1,11 @@
 name: B24 - Bluesky Malaysia Community Reply (2x Daily MYT)
 
 on:
-  schedule:
+#  schedule:
     # 01:30 MYT (17:30 UTC hari sebelumnya)
-    - cron: "30 17 * * *"
+#    - cron: "30 17 * * *"
     # 03:30 MYT (19:30 UTC hari sebelumnya)
-    - cron: "30 19 * * *"
+#    - cron: "30 19 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
