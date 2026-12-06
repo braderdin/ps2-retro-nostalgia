@@ -4,21 +4,15 @@
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-bsky/B22_bsky_malaysia_community_discovery.py
 #
 # JADUAL & KEUPAYAAN:
-# 1. Berjalan automatik 3x seminggu (Isnin, Rabu, Jumaat jam 4:10 pagi MYT) atau
-#    secara manual bila-bila masa di terminal WSL.
-# 2. Enjin Kata Kunci AI Dinamik (70% AI : 30% Templat Kurasi):
-#    - 1x pemuatan model GGUF Qwen3.5-4B + 8 panggilan mikro pantas stateless
-#      (`llm.reset()`, 3-4 kata kunci per panggilan) berpandukan 48 Sudut Tema
-#      Pelbagai Kategori Malaysia tanpa contoh literal berulang.
-#    - Rujukan sementara disimpan di `temp/b22_ai_keywords_session.json`.
-#    - Penapis Anti-Ulangan 3 Lapisan: SQLite + Upstash Redis (`X04`) + Upstash Vector (`X05`).
-# 3. Peluasan Kolam 400 Calon & Sasaran 25/25 Follow:
-#    - Sapuan kata tugas teras Bahasa Melayu (`lang="ms"`), lombong pengulas pos
-#      viral Malaysia (`getPostThread`), serta rangkaian pengikut/kenalan akaun MY.
-#    - Fasa 1: Like 25 pos segar (<= 45 hari, utamakan penulis belum di-follow) +
-#      Follow sehingga 15 akaun aktif MY (akaun Indonesia kekal Like sahaja).
-#    - Fasa 2 + 3x Auto Follow Top-Up (Like & Follow): Lengkapkan baki follower
-#      sehingga cukup 25/25 dengan perlindungan sifar unfollow/re-follow.
+# 1. Sasaran Per Run: 25 Follow (15 via Like + 10 via Kolam, dengan fallback
+#    Follow dari Like semula jika kolam belum cukup 25) & 40 Like organik.
+# 2. Pangkalan Data Super-Ringan (`data/ps2_bsky_malaysia_discovery.db`):
+#    - Hanya menyimpan 3 jadual teras (`followed_accounts`, `liked_posts` dengan
+#      `post_uri` + `post_sha256`, dan `keyword_history`) supaya saiz fail kekal
+#      kecil dan tidak membengkak di GitHub.
+# 3. Enjin Kata Kunci AI Dinamik (70% AI : 30% Templat Kurasi) merentasi
+#    16 Kategori Malaysia & 64 Sudut Tema dengan tempoh bertenang 2.5 hari
+#    (60 jam) supaya kata kunci segar dan boleh digunakan semula selang 2-3 hari.
 # ==============================================================================
 
 import argparse
@@ -74,6 +68,9 @@ PS2VectorShardedManager: Any = None
 try:
     _x04_mod: Any = _load_engine01_module("X04_redis_sharded")
     PS2RedisShardedManager = getattr(_x04_mod, "PS2RedisShardedManager", None)
+    _ledger_obj = getattr(_x04_mod, "ledger_db", None)
+    if _ledger_obj is not None and hasattr(_ledger_obj, "record_account_activity"):
+        _ledger_obj.record_account_activity = lambda *a, **kw: None
 except Exception as _exc_x04:
     console.print(f"[yellow]⚠️ Amaran import X04_redis_sharded: {_exc_x04}[/yellow]")
 
@@ -81,15 +78,17 @@ try:
     _x05_mod: Any = _load_engine01_module("X05_vector_sharded")
     PS2VectorShardedManager = getattr(_x05_mod, "PS2VectorShardedManager", None)
     compute_local_cosine_similarity = getattr(_x05_mod, "compute_local_cosine_similarity")
+    _v_ledger = getattr(_x05_mod, "ledger_db", None)
+    if _v_ledger is not None and hasattr(_v_ledger, "record_account_activity"):
+        _v_ledger.record_account_activity = lambda *a, **kw: None
 except Exception as _exc_x05:
     console.print(f"[yellow]⚠️ Amaran import X05_vector_sharded: {_exc_x05}[/yellow]")
 
     def compute_local_cosine_similarity(text_a: str, text_b: str, dimension: int = 512) -> float:
         return 0.0
 
-# Fail Pangkalan Data Eksklusif B22 & Fail Rujukan Sementara
+# Fail Pangkalan Data Eksklusif B22 (Super-Ringan) & Fail Rujukan Sementara
 DISCOVERY_DB_PATH = DATA_DIR / "ps2_bsky_malaysia_discovery.db"
-LEDGER_DB_PATH = DATA_DIR / "ps2n_ledger_001.db"
 LAST_REPORT_JSON = TEMP_DIR / "b22_last_discovery_report.json"
 AI_SESSION_JSON = TEMP_DIR / "b22_ai_keywords_session.json"
 
@@ -99,27 +98,28 @@ BSKY_PDS_DEFAULT = cfg.get_env("PS2N_BLUESKY_PDS_URL", "https://bsky.social").rs
 BSKY_HANDLE = cfg.get_env("PS2N_BLUESKY_HANDLE")
 BSKY_APP_PASSWORD = cfg.get_env("PS2N_BLUESKY_APP_PASSWORD")
 
-MAX_INACTIVE_DAYS = 60          # Tolak akaun yang tidak aktif melebihi 60 hari
-MAX_LIKE_POST_AGE_DAYS = 45     # Pos untuk Like wajib segar (<= 45 hari) supaya penulis aktif
-MIN_POSTS_REQUIRED = 3          # Tolak akaun kosong / kurang 3 pos
+MAX_INACTIVE_DAYS = 60            # Tolak akaun yang tidak aktif melebihi 60 hari
+MAX_LIKE_POST_AGE_DAYS = 45       # Pos untuk Like wajib segar (<= 45 hari)
+MIN_POSTS_REQUIRED = 3            # Tolak akaun kosong / kurang 3 pos
+KEYWORD_REUSE_HOURS = 60          # 2.5 hari (selang 2-3 hari boleh guna semula kata kunci)
+LIKED_POSTS_RETENTION_DAYS = 90   # Auto-bersih rekod like > 90 hari supaya DB kekal ramping
 
-# Nisbah baharu: 70% AI (panggilan mikro pantas 3-4 kata kunci) : 30% Templat Kurasi
+# Nisbah: 70% AI : 30% Templat Kurasi
 AI_KEYWORD_RATIO = 0.70
-ROUND1_KEYWORD_BUDGET = 40      # 28 AI (8 panggilan x 3-4) + 12 Templat
-ROUND2_KEYWORD_BUDGET = 20      # 14 AI (4 panggilan x 3-4) + 6 Templat
-MAX_QUALIFIED_CANDIDATES = 400  # Kolam calon layak maksimum sehingga 400
-MIN_QUALIFIED_POOL_TARGET = 120 # Sasaran minimum kolam calon layak (>100/400)
-LIKE_TO_FOLLOW_SHARE = 0.60     # 60% sasaran follow (cth: 15/25) dijana daripada pos yang di-like
-MAX_TOPUP_ROUNDS = 3            # 3x pusingan Auto Follow Top-Up (Like & Follow)
+ROUND1_KEYWORD_BUDGET = 44        # ~31 AI + ~13 Templat merentasi 16 kategori
+ROUND2_KEYWORD_BUDGET = 24        # ~17 AI + ~7 Templat
+MAX_QUALIFIED_CANDIDATES = 400
+MIN_QUALIFIED_POOL_TARGET = 120
+LIKE_TO_FOLLOW_SHARE = 0.60       # 60% daripada 25 follow = 15 via Like + 10 via Kolam
+MAX_TOPUP_ROUNDS = 4              # Pusingan tambahan termasuk fallback Follow dari Like semula
 
-# Kata tugas teras Bahasa Melayu untuk sapuan suapan segar `lang="ms"`
 MALAY_CORE_SWEEP_TERMS: Tuple[str, ...] = (
     "aku", "tak", "nak", "dah", "korang", "weh", "macam", "kena",
     "buat", "balik", "kerja", "makan", "hari", "orang", "memang", "sangat",
     "rumah", "duit", "beli", "layan", "sembang", "hujan", "pagi", "malam",
+    "sedap", "penat", "syok", "padu", "geng", "lepak",
 )
 
-# Singleton Model GGUF (Dimuatkan sekali sahaja per larian)
 _B22_LLM_INSTANCE: Any = None
 _B22_LLM_FAILED: bool = False
 
@@ -173,7 +173,7 @@ def _get_or_load_b22_llm() -> Any:
 
 
 # ==============================================================================
-# 1. BANK KATA KUNCI KURASI (30%) & 48 SUDUT TEMA PELBAGAI KATEGORI MALAYSIA (70% AI)
+# 1. 16 KATEGORI MALAYSIA (30% KURASI) & 64 SUDUT TEMA DINAMIK (70% AI)
 # ==============================================================================
 MALAYSIA_CURATED_CATEGORIES: Dict[str, Dict[str, Any]] = {
     "AFFILIATE_SHOPEE_PARCEL_MY": {
@@ -236,11 +236,10 @@ MALAYSIA_CURATED_CATEGORIES: Dict[str, Dict[str, Any]] = {
         "label": "Cerita Rakyat, Luahan & Kisah Viral Malaysia",
         "keywords": [
             "cerita", "kisah", "luahan", "seram", "lawak",
-            "viral", "netizen", "warganet", "uitm", "ukm",
-            "upm", "utm", "kahwin", "kenduri", "gaji",
+            "viral", "netizen", "warganet", "kahwin", "kenduri",
             "cerita malaysia", "kisah benar", "pengalaman kerja", "luahan hati",
             "cerita seram", "lawak malaysia", "viral malaysia", "warganet malaysia",
-            "tip kewangan", "simpanan emas", "rumah pertama", "beli rumah",
+            "ragam manusia", "kisah hidup", "pengalaman seram", "memori lama",
         ],
     },
     "BAHASA_PASAR_HARIAN_MY": {
@@ -248,21 +247,31 @@ MALAYSIA_CURATED_CATEGORIES: Dict[str, Dict[str, Any]] = {
         "keywords": [
             "korang", "geng", "sidai", "jem", "lepak",
             "padu", "syok", "ngantuk", "penat", "hujan",
-            "rezeki", "alhamdulillah", "sembang", "kopi", "sarapan",
-            "gaji masuk", "tengah bulan", "hujung bulan", "kena sidai",
-            "balik kerja", "lepas kerja", "jalan jem", "hujan lebat",
-            "panas terik", "tak larat", "ngantuk gila", "alhamdulillah rezeki",
+            "rezeki", "alhamdulillah", "sembang", "sarapan",
+            "kena sidai", "balik kerja", "lepas kerja", "jalan jem",
+            "hujan lebat", "panas terik", "tak larat", "ngantuk gila",
+            "alhamdulillah rezeki", "hari isnin", "malam minggu", "hujung minggu",
         ],
     },
     "MAKANAN_LEPAK_MY": {
-        "label": "Makanan, Minuman & Budaya Lepak Malaysia",
+        "label": "Makanan, Warung & Budaya Lepak Malaysia",
         "keywords": [
-            "nasi lemak", "teh tarik", "roti canai", "mamak", "nasi kandar",
-            "kuey teow", "ayam gepuk", "kopi ais", "satay", "rendang",
-            "laksa", "nasi kerabu", "milo ais", "pisang goreng", "pasar malam",
-            "kedai mamak", "bazar ramadan", "makan tengah hari", "lapar gila",
-            "nasi goreng kampung", "mee goreng mamak", "teh o ais", "char kuey teow",
-            "lemang ketupat", "laksa penang", "ayam gunting", "port makan",
+            "nasi lemak", "roti canai", "mamak", "nasi kandar", "kuey teow",
+            "ayam gepuk", "satay", "rendang", "laksa", "nasi kerabu",
+            "pisang goreng", "pasar malam", "kedai mamak", "bazar ramadan",
+            "makan tengah hari", "lapar gila", "nasi goreng kampung", "mee goreng mamak",
+            "char kuey teow", "lemang ketupat", "laksa penang", "ayam gunting",
+            "port makan", "apam balik", "keropok lekor", "masak lemak",
+        ],
+    },
+    "KOPI_KAFE_DESSERT_MY": {
+        "label": "Kopi Lokal, Kafe & Pencuci Mulut Malaysia",
+        "keywords": [
+            "teh tarik", "kopi ais", "milo ais", "teh o ais", "kopi o",
+            "kopitiam", "kafe", "matcha", "cendol", "ais kacang",
+            "roti bakar", "kuih muih", "kafe malaysia", "kopi lokal",
+            "port kopi", "pencuci mulut", "kek coklat", "croissant",
+            "teh ais", "nescafe ais", "air balang", "karipap",
         ],
     },
     "NEGERI_BANDAR_TRANSIT_MY": {
@@ -299,27 +308,57 @@ MALAYSIA_CURATED_CATEGORIES: Dict[str, Dict[str, Any]] = {
         ],
     },
     "ISU_TEKNOLOGI_AUTOMOTIF_MY": {
-        "label": "Cuaca, Teknologi, Gajet & Kereta Tempatan",
+        "label": "Kereta Nasional, Motor Kapcai, Gajet & Cuaca MY",
         "keywords": [
             "myvi", "proton", "perodua", "bezza", "axia",
             "kapcai", "banjir", "puspakom", "roadtax", "gajet",
             "kereta myvi", "proton saga", "perodua bezza", "motor kapcai",
-            "kos sara hidup", "harga barang", "subsidi minyak", "banjir kilat",
-            "gajet malaysia", "proton x50", "perodua axia", "amaran hujan",
+            "servis kereta", "banjir kilat", "gajet malaysia", "proton x50",
+            "perodua axia", "amaran hujan", "konvoi motor", "telefon pintar",
+        ],
+    },
+    "KEWANGAN_HARTANAH_KERJAYA_MY": {
+        "label": "Kewangan, Simpanan, Hartanah & Kerjaya MY",
+        "keywords": [
+            "gaji", "gaji masuk", "tengah bulan", "hujung bulan", "simpanan",
+            "emas", "asb", "rumah pertama", "beli rumah", "rumah sewa",
+            "temuduga", "kerja kosong", "tip kewangan", "simpanan emas",
+            "bajet bulanan", "kos sara hidup", "kerja pejabat", "kerja sambilan",
+            "duit simpanan", "harga rumah", "pelaburan", "pencen",
+        ],
+    },
+    "KELUARGA_KAMPUS_KUCING_MY": {
+        "label": "Keluarga, Kehidupan Kampus & Pencinta Kucing MY",
+        "keywords": [
+            "uitm", "ukm", "upm", "utm", "usm",
+            "pelajar", "konvokesyen", "anak sekolah", "tadika", "kucing",
+            "oyen", "anak bulus", "klinik haiwan", "makanan kucing",
+            "kehidupan kampus", "budak universiti", "urusan keluarga", "bekal anak",
+            "cuti sekolah", "kucing comel", "tugasan kuliah", "asrama",
+        ],
+    },
+    "PELANCONGAN_RIADAH_MY": {
+        "label": "Pelancongan Dalam Negara, Camping & Riadah MY",
+        "keywords": [
+            "cameron highlands", "langkawi", "port dickson", "pulau redang", "pulau perhentian",
+            "genting", "bukit bendera", "kundasang", "semporna", "camping",
+            "hiking", "joging", "cuti malaysia", "jalan jalan",
+            "percutian bajet", "healing", "taman awam", "pantai",
+            "air terjun", "berkelah", "hotel bajet", "homestay",
         ],
     },
 }
 
-# 48 Sudut Tema Pelbagai Kategori Malaysia untuk AI (70% bajet kata kunci)
-MALAYSIA_48_DYNAMIC_ANGLES: List[Dict[str, str]] = [
-    {"id": "ANG_01", "category": "MAKANAN_LEPAK_MY", "angle": "Juadah pasar malam dan gerai tepi jalan Malaysia seperti apam balik, murtabak, air balang dan keropok lekor"},
-    {"id": "ANG_02", "category": "MAKANAN_LEPAK_MY", "angle": "Sarapan pagi di warung dan kopitiam Malaysia seperti roti bakar, mee kari, lontong dan nasi berlauk"},
+# 64 Sudut Tema Pelbagai Kategori Malaysia untuk AI (70% bajet kata kunci)
+MALAYSIA_64_DYNAMIC_ANGLES: List[Dict[str, str]] = [
+    {"id": "ANG_01", "category": "MAKANAN_LEPAK_MY", "angle": "Juadah pasar malam dan gerai tepi jalan Malaysia seperti apam balik, murtabak dan keropok lekor"},
+    {"id": "ANG_02", "category": "MAKANAN_LEPAK_MY", "angle": "Sarapan pagi di warung Malaysia seperti nasi berlauk, mee kari, lontong dan nasi kerabu"},
     {"id": "ANG_03", "category": "MAKANAN_LEPAK_MY", "angle": "Masakan kampung Melayu, resepi dapur rumah, sambal belacan, masak lemak cili api dan ikan bakar"},
-    {"id": "ANG_04", "category": "MAKANAN_LEPAK_MY", "angle": "Budaya lepak kedai mamak tengah malam, teh ais ikat tepi dan menu goreng-goreng mamak"},
-    {"id": "ANG_05", "category": "MAKANAN_LEPAK_MY", "angle": "Pencuci mulut tempatan, cendol pulut, ais kacang, kuih muih petang dan pisang goreng cheese"},
-    {"id": "ANG_06", "category": "MAKANAN_LEPAK_MY", "angle": "Kafe kopi lokal, matcha tempatan, kedai kek dan port makan viral hujung minggu"},
+    {"id": "ANG_04", "category": "MAKANAN_LEPAK_MY", "angle": "Budaya lepak kedai mamak tengah malam, roti canai banjir dan menu goreng-goreng mamak"},
+    {"id": "ANG_05", "category": "KOPI_KAFE_DESSERT_MY", "angle": "Kopi lokal, kopitiam klasik, roti bakar kaya dan teh tarik kaw waktu pagi"},
+    {"id": "ANG_06", "category": "KOPI_KAFE_DESSERT_MY", "angle": "Kafe hipster tempatan, matcha ais, pencuci mulut cendol pulut dan kuih muih petang"},
     {"id": "ANG_07", "category": "AFFILIATE_SHOPEE_PARCEL_MY", "angle": "Pengalaman tunggu abang kurier hantar parcel, unboxing barang rumah dan ulasan beli-belah online"},
-    {"id": "ANG_08", "category": "AFFILIATE_SHOPEE_PARCEL_MY", "angle": "Buru baucar diskaun, jualan gaji masuk, barangan dapur murah dan cadangan gajet bajet"},
+    {"id": "ANG_08", "category": "AFFILIATE_SHOPEE_PARCEL_MY", "angle": "Buru baucar diskaun, jualan hari gaji, barangan dapur murah dan cadangan gajet bajet"},
     {"id": "ANG_09", "category": "PENIAGA_KECIL_BISNES_MY", "angle": "Peniaga kecil jual pakaian bundle, kasut terpakai, beg preloved dan jualan bonet kereta"},
     {"id": "ANG_10", "category": "PENIAGA_KECIL_BISNES_MY", "angle": "Usahawan makanan homemade, kek coklat, biskut raya, sambal botol dan tempahan COD kawasan perumahan"},
     {"id": "ANG_11", "category": "GAMER_RETRO_HANDHELD_MY", "angle": "Nostalgia kedai sewa konsol PS2, cyber cafe era 2000-an, memory card 8MB dan CD game klasik"},
@@ -327,16 +366,16 @@ MALAYSIA_48_DYNAMIC_ANGLES: List[Dict[str, str]] = [
     {"id": "ANG_13", "category": "HIBURAN_NOSTALGIA_MY", "angle": "Drama Melayu tempatan, telefilem raya, filem box office Malaysia dan pelakon tempatan"},
     {"id": "ANG_14", "category": "HIBURAN_NOSTALGIA_MY", "angle": "Muzik tempatan, lagu balada Melayu, konsert indie hujung minggu dan lagu karaoke popular"},
     {"id": "ANG_15", "category": "HIBURAN_NOSTALGIA_MY", "angle": "Kenangan zaman sekolah di Malaysia seperti kantin sekolah, hari sukan, rombongan sekolah dan asrama"},
-    {"id": "ANG_16", "category": "HIBURAN_NOSTALGIA_MY", "angle": "Buku cerita Melayu, novel cinta/seram tempatan, kedai buku dan komik majalah lama"},
+    {"id": "ANG_16", "category": "HIBURAN_NOSTALGIA_MY", "angle": "Buku cerita Melayu, novel cinta atau seram tempatan, kedai buku dan majalah lama"},
     {"id": "ANG_17", "category": "SUKAN_MALAYSIA_MY", "angle": "Main badminton malam di dewan, gelanggang futsal, larian santai dan sukan riadah hujung minggu"},
     {"id": "ANG_18", "category": "SUKAN_MALAYSIA_MY", "angle": "Penyokong bola sepak tempatan, perlawanan stadium, pemain kebangsaan dan kejohanan sukan Malaysia"},
-    {"id": "ANG_19", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Kewangan peribadi rakyat Malaysia, simpanan ASB, Tabung Haji, bajet gaji bulanan dan tip jimat"},
-    {"id": "ANG_20", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Pengalaman kerja pejabat, temuduga kerja, kerja syif, ragam rakan sekerja dan cuti tahunan"},
-    {"id": "ANG_21", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Kehidupan pelajar universiti, kolej kediaman, tugasan akhir, elaun pelajar dan hari konvokesyen"},
-    {"id": "ANG_22", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Urusan rumah sewa, beli rumah pertama, ubah suai dapur dan hiasan dalaman rumah bajet"},
+    {"id": "ANG_19", "category": "KEWANGAN_HARTANAH_KERJAYA_MY", "angle": "Kewangan peribadi rakyat Malaysia, simpanan ASB, Tabung Haji, bajet gaji bulanan dan tip jimat"},
+    {"id": "ANG_20", "category": "KEWANGAN_HARTANAH_KERJAYA_MY", "angle": "Pengalaman kerja pejabat, temuduga kerja, kerja syif, ragam rakan sekerja dan cuti tahunan"},
+    {"id": "ANG_21", "category": "KELUARGA_KAMPUS_KUCING_MY", "angle": "Kehidupan pelajar universiti, kolej kediaman, tugasan akhir, elaun pelajar dan hari konvokesyen"},
+    {"id": "ANG_22", "category": "KEWANGAN_HARTANAH_KERJAYA_MY", "angle": "Urusan rumah sewa, beli rumah pertama, ubah suai dapur dan hiasan dalaman rumah bajet"},
     {"id": "ANG_23", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Suasana kenduri kahwin kampung, hantaran, cuti sekolah dan perjalanan balik kampung"},
-    {"id": "ANG_24", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Komuniti pencinta kucing oyen, anak bulus, makanan kucing dan klinik haiwan Malaysia"},
-    {"id": "ANG_25", "category": "NEGERI_BANDAR_TRANSIT_MY", "angle": "Pengangkutan awam Lembah Klang, tren komuter, bas perantara dan hentian R&R lebuhraya"},
+    {"id": "ANG_24", "category": "KELUARGA_KAMPUS_KUCING_MY", "angle": "Komuniti pencinta kucing oyen, anak bulus, makanan kucing dan klinik haiwan Malaysia"},
+    {"id": "ANG_25", "category": "NEGERI_BANDAR_TRANSIT_MY", "angle": "Pengangkutan awam Lembah Klang, tren komuter, MRT, LRT dan hentian R&R lebuhraya"},
     {"id": "ANG_26", "category": "NEGERI_BANDAR_TRANSIT_MY", "angle": "Suasana harian di Lembah Klang seperti Bangi, Kajang, Shah Alam, Subang dan Kuala Lumpur"},
     {"id": "ANG_27", "category": "NEGERI_BANDAR_TRANSIT_MY", "angle": "Kehidupan dan makanan Pantai Timur di Kelantan, Terengganu dan Pahang"},
     {"id": "ANG_28", "category": "NEGERI_BANDAR_TRANSIT_MY", "angle": "Kehidupan dan makanan Utara Semenanjung di Kedah, Pulau Pinang dan Perlis"},
@@ -345,24 +384,39 @@ MALAYSIA_48_DYNAMIC_ANGLES: List[Dict[str, str]] = [
     {"id": "ANG_31", "category": "ISU_TEKNOLOGI_AUTOMOTIF_MY", "angle": "Penjagaan kereta tempatan, servis minyak hitam, tukar tayar, bengkel dan aksesori kereta"},
     {"id": "ANG_32", "category": "ISU_TEKNOLOGI_AUTOMOTIF_MY", "angle": "Komuniti penunggang motosikal, konvoi hujung minggu, baju hujan dan bengkel motor"},
     {"id": "ANG_33", "category": "ISU_TEKNOLOGI_AUTOMOTIF_MY", "angle": "Cuaca ribut petir waktu petang, hujan lebat, jemur kain dan cuaca panas terik"},
-    {"id": "ANG_34", "category": "ISU_TEKNOLOGI_AUTOMOTIF_MY", "angle": "Perbincangan teknologi, AI, telefon pintar baharu, pelan internet dan perbankan digital"},
+    {"id": "ANG_34", "category": "ISU_TEKNOLOGI_AUTOMOTIF_MY", "angle": "Perbincangan teknologi, telefon pintar baharu, pelan internet rumah dan perbankan digital"},
     {"id": "ANG_35", "category": "BERITA_SEMASA_MY", "angle": "Urusan harian di pejabat pos, pusat UTC, pembaharuan lesen memandu dan klinik kesihatan"},
     {"id": "ANG_36", "category": "BAHASA_PASAR_HARIAN_MY", "angle": "Sembang santai warga Malaysia waktu malam, susah tidur, lapar tengah malam dan rancangan hujung minggu"},
-    {"id": "ANG_37", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Kehidupan berkeluarga, urusan anak sekolah, tadika, bekalan anak dan hujung minggu bersama keluarga"},
-    {"id": "ANG_38", "category": "ISU_TEKNOLOGI_AUTOMOTIF_MY", "angle": "Gaya hidup sihat, senaman ringan, joging taman awam, diet suku suku separuh dan tidur cukup"},
-    {"id": "ANG_39", "category": "NEGERI_BANDAR_TRANSIT_MY", "angle": "Percutian bajet dalam negara seperti Cameron Highlands, Langkawi, Port Dickson dan Melaka"},
+    {"id": "ANG_37", "category": "KELUARGA_KAMPUS_KUCING_MY", "angle": "Kehidupan berkeluarga, urusan anak sekolah, tadika, bekalan anak dan hujung minggu bersama keluarga"},
+    {"id": "ANG_38", "category": "PELANCONGAN_RIADAH_MY", "angle": "Gaya hidup sihat, senaman ringan, joging taman awam, hiking bukit dan riadah pagi"},
+    {"id": "ANG_39", "category": "PELANCONGAN_RIADAH_MY", "angle": "Percutian bajet dalam negara seperti Cameron Highlands, Langkawi, Port Dickson dan Melaka"},
     {"id": "ANG_40", "category": "PENIAGA_KECIL_BISNES_MY", "angle": "Kerja sambilan, berniaga kecil-kecilan dari rumah, affiliate digital dan cari rezeki halal"},
     {"id": "ANG_41", "category": "HIBURAN_NOSTALGIA_MY", "angle": "Fotografi jalanan, kamera digital lama, suntingan gambar dan hobi kreatif anak muda Malaysia"},
-    {"id": "ANG_42", "category": "BAHASA_PASAR_HARIAN_MY", "angle": "Perbualan harian tentang trafik sesak pagi Isnin, hari Jumaat penghulu segala hari dan rehat hujung minggu"},
+    {"id": "ANG_42", "category": "BAHASA_PASAR_HARIAN_MY", "angle": "Perbualan harian tentang trafik sesak pagi Isnin, hari Jumaat dan rehat hujung minggu"},
     {"id": "ANG_43", "category": "MAKANAN_LEPAK_MY", "angle": "Buah-buahan tempatan bermusim seperti durian kampung, manggis, rambutan dan cempedak goreng"},
     {"id": "ANG_44", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Hobi berkebun di halaman rumah, tanam pokok cili, pokok bunga dan landskap mini rumah"},
     {"id": "ANG_45", "category": "GAMER_RETRO_HANDHELD_MY", "angle": "Koleksi mainan lama, kad permainan, figura koleksi dan hobi nostalgia zaman kanak-kanak 90-an"},
-    {"id": "ANG_46", "category": "BERITA_SEMASA_MY", "angle": "Perbincangan pendidikan, peperiksaan sekolah, cikgu sekolah dan suasana hari pertama persekolahan"},
+    {"id": "ANG_46", "category": "BERITA_SEMASA_MY", "angle": "Perbincangan pendidikan, peperiksaan sekolah, cikgu sekolah dan suasana persekolahan"},
     {"id": "ANG_47", "category": "BAHASA_PASAR_HARIAN_MY", "angle": "Luahan rasa syukur, doa harian, kata-kata semangat pagi dan motivasi kerja rakyat Malaysia"},
     {"id": "ANG_48", "category": "ISU_TEKNOLOGI_AUTOMOTIF_MY", "angle": "Aplikasi telefon pintar berguna, tip komputer riba, kerja dari rumah dan perkakas meja kerja"},
+    {"id": "ANG_49", "category": "PELANCONGAN_RIADAH_MY", "angle": "Aktiviti perkhemahan tepi sungai, berkelah bersama keluarga dan cari homestay cantik"},
+    {"id": "ANG_50", "category": "PELANCONGAN_RIADAH_MY", "angle": "Percutian pulau peranginan Malaysia seperti Pulau Redang, Pulau Perhentian dan Semporna"},
+    {"id": "ANG_51", "category": "KOPI_KAFE_DESSERT_MY", "angle": "Resepi minuman sejuk di rumah, bancuh kopi sendiri dan mesin kopi bajet"},
+    {"id": "ANG_52", "category": "KEWANGAN_HARTANAH_KERJAYA_MY", "angle": "Strategi simpanan kecemasan, urus hutang kereta dan pelaburan jangka panjang anak muda"},
+    {"id": "ANG_53", "category": "KELUARGA_KAMPUS_KUCING_MY", "angle": "Pengalaman hidup berjiran di taman perumahan, gotong-royong dan aktiviti surau atau komuniti"},
+    {"id": "ANG_54", "category": "CERITA_KISAH_VIRAL_MY", "angle": "Kisah seram jalan lama, pengalaman mistik di asrama dan cerita rakyat tempatan"},
+    {"id": "ANG_55", "category": "SUKAN_MALAYSIA_MY", "angle": "Acara larian maraton tempatan, berbasikal hujung minggu dan aktiviti kecergasan komuniti"},
+    {"id": "ANG_56", "category": "POLITIK_DASAR_MY", "angle": "Perbincangan dasar pengangkutan awam, subsidi rakyat dan pembangunan infrastruktur negeri"},
+    {"id": "ANG_57", "category": "MAKANAN_LEPAK_MY", "angle": "Menu makan malam ringkas selepas balik kerja, lauk pauk gerai tomyam dan sup panas"},
+    {"id": "ANG_58", "category": "AFFILIATE_SHOPEE_PARCEL_MY", "angle": "Cadangan barang keperluan anak sekolah, kelengkapan bilik tidur dan alat pembersih rumah"},
+    {"id": "ANG_59", "category": "PENIAGA_KECIL_BISNES_MY", "angle": "Peniaga pasar pagi, gerai sarapan tepi jalan dan sokongan kepada peniaga tempatan"},
+    {"id": "ANG_60", "category": "GAMER_RETRO_HANDHELD_MY", "angle": "Perbandingan konsol genggam retro moden, tetapan emulator dan koleksi permainan klasik"},
+    {"id": "ANG_61", "category": "HIBURAN_NOSTALGIA_MY", "angle": "Rancangan televisyen klasik era 90-an dan 2000-an yang menggamit kenangan zaman kecil"},
+    {"id": "ANG_62", "category": "NEGERI_BANDAR_TRANSIT_MY", "angle": "Pengalaman memandu pulang ke kampung halaman ketika musim cuti dan singgah makan di bandar kecil"},
+    {"id": "ANG_63", "category": "KOPI_KAFE_DESSERT_MY", "angle": "Kedai roti dan pastri tempatan, kek pisang panas dan juadah minum petang pejabat"},
+    {"id": "ANG_64", "category": "BAHASA_PASAR_HARIAN_MY", "angle": "Sembang santai hujung minggu tentang hobi di rumah, mengemas bilik dan rehat secukupnya"},
 ]
 
-# Isyarat identiti lokasi/budaya Malaysia (dipadankan menggunakan word-boundary \b)
 MALAYSIA_LOCATION_CULTURE_SIGNALS: Tuple[str, ...] = (
     "malaysia", "kuala lumpur", "selangor", "johor", "johor bahru", "penang",
     "pulau pinang", "sarawak", "sabah", "perak", "kedah", "kelantan",
@@ -378,7 +432,6 @@ MALAYSIA_LOCATION_CULTURE_SIGNALS: Tuple[str, ...] = (
     "shopee malaysia", "lazada malaysia", "carousell malaysia", "duitnow", "touch n go",
 )
 
-# Kosa kata Bahasa Melayu tulen (bebas kata pinjaman Inggeris umum seperti 'best'/'bro')
 MALAY_CORE_WORDS: Tuple[str, ...] = (
     "aku", "kau", "engkau", "saya", "awak", "kamu", "korang", "kalian",
     "dia", "beliau", "mereka", "kita", "kami", "geng", "abang", "akak",
@@ -413,7 +466,6 @@ MALAY_CORE_WORDS: Tuple[str, ...] = (
     "assalamualaikum", "terima", "kasih",
 )
 
-# Kata kunci retro gaming / handheld yang diberi kelonggaran English JIKA ada identiti Malaysia
 RETRO_GAMING_SIGNALS: Tuple[str, ...] = (
     "ps2", "playstation 2", "ps1", "playstation 1", "psp", "opl", "fmcb",
     "anbernic", "rg35xx", "rg40xx", "miyoo mini", "retroid pocket", "trimui",
@@ -423,14 +475,14 @@ RETRO_GAMING_SIGNALS: Tuple[str, ...] = (
 
 _RE_FOREIGN_SCRIPTS = re.compile(
     r"["
-    r"\u0102\u0103\u00C2\u00E2\u0110\u0111\u00CA\u00EA\u00D4\u00F4\u01A0\u01A1\u01AF\u01B0"  # Vietnam
-    r"\u1EA0-\u1EF9"  # Tanda nada Vietnam
-    r"\u00C3\u00E3\u00D5\u00F5\u00C7\u00E7\u00D1\u00F1"  # Portugis / Sepanyol
-    r"\u011E\u011F\u015E\u015F\u0130\u0131"  # Turki (ğ, ş, İ, ı)
-    r"\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF"  # CJK (China/Jepun/Korea)
-    r"\u0400-\u04FF"  # Cyrillic
-    r"\u0E00-\u0E7F"  # Thai
-    r"\u0600-\u06FF"  # Arab
+    r"\u0102\u0103\u00C2\u00E2\u0110\u0111\u00CA\u00EA\u00D4\u00F4\u01A0\u01A1\u01AF\u01B0"
+    r"\u1EA0-\u1EF9"
+    r"\u00C3\u00E3\u00D5\u00F5\u00C7\u00E7\u00D1\u00F1"
+    r"\u011E\u011F\u015E\u015F\u0130\u0131"
+    r"\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF"
+    r"\u0400-\u04FF"
+    r"\u0E00-\u0E7F"
+    r"\u0600-\u06FF"
     r"]"
 )
 
@@ -466,7 +518,6 @@ _RE_ID_REGION_POLITICS = re.compile(
 
 
 def is_non_malaysian_regional_account(text: str) -> bool:
-    """Mengesan akaun berita/politik/wilayah/bahasa/spam khusus Indonesia supaya tidak di-follow."""
     if not text:
         return False
     low = text.lower()
@@ -489,7 +540,6 @@ _RE_RETRO_GAMING = re.compile(
     r"\b(?:" + "|".join(re.escape(w) for w in RETRO_GAMING_SIGNALS) + r")\b",
     re.IGNORECASE,
 )
-
 _RE_AFFILIATE_SELLER = re.compile(
     r"(?:shope\.ee|s\.shopee|vt\.tiktok|\b(?:"
     r"shopee|lazada|tiktok\s*shop|beg\s*kuning|racun\s*shopee|affiliate|"
@@ -508,7 +558,6 @@ def _strip_urls_and_handles(text: str) -> str:
 
 
 def has_foreign_script_or_language(text: str) -> bool:
-    """Menyekat aksara & kata tugas asing (Vietnam, Portugis/Brazil, Sepanyol, Turki, CJK, Cyrillic, Thai)."""
     if not text:
         return False
     if _RE_FOREIGN_SCRIPTS.search(text):
@@ -519,13 +568,6 @@ def has_foreign_script_or_language(text: str) -> bool:
 
 
 def is_genuine_malay_post(text: str, allow_my_retro_english: bool = False) -> bool:
-    """
-    Penapis Bahasa Melayu deterministik:
-    1. Tolak serta-merta jika mengandungi aksara/bahasa asing (Vietnam, Brazil/PT, Turki, CJK, dll).
-    2. Wajib ada >= 2 kosa kata Bahasa Melayu tulen (atau >= 1 kata Melayu + isyarat lokasi/budaya Malaysia).
-    3. Kelonggaran khas: komuniti retro gaming/handheld (PS2, Anbernic, Miyoo Mini, dll.) dibenarkan
-       berbahasa Inggeris JIKA terdapat isyarat identiti Malaysia yang jelas.
-    """
     if not text or has_foreign_script_or_language(text):
         return False
 
@@ -550,8 +592,15 @@ def is_genuine_malay_post(text: str, allow_my_retro_english: bool = False) -> bo
     return False
 
 
+def compute_post_sha256(author_did: str, text: str) -> str:
+    norm = re.sub(r"\s+", " ", (text or "").strip().lower())
+    raw = f"{author_did.strip()}:{norm}".encode("utf-8", errors="ignore")
+    return hashlib.sha256(raw).hexdigest()
+
+
 # ==============================================================================
-# 2. PENGURUS PANGKALAN DATA TUNGGAL (`data/ps2_bsky_malaysia_discovery.db`)
+# 2. PENGURUS PANGKALAN DATA SUPER-RINGAN (`data/ps2_bsky_malaysia_discovery.db`)
+#    Hanya menyimpan 3 jadual: `followed_accounts`, `liked_posts`, `keyword_history`
 # ==============================================================================
 def _clean_wal(db_path: Path) -> None:
     if not db_path.exists():
@@ -578,6 +627,26 @@ class MalaysiaDiscoveryStore:
     def _init_db(self) -> None:
         conn = sqlite3.connect(str(self.db_path))
         try:
+            conn.execute("PRAGMA auto_vacuum = INCREMENTAL;")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS followed_accounts (
+                    did TEXT PRIMARY KEY,
+                    handle TEXT NOT NULL,
+                    followed_at_iso TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS liked_posts (
+                    post_uri TEXT PRIMARY KEY,
+                    post_sha256 TEXT NOT NULL,
+                    author_did TEXT NOT NULL,
+                    liked_at_iso TEXT NOT NULL
+                )
+                """
+            )
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS keyword_history (
@@ -590,38 +659,12 @@ class MalaysiaDiscoveryStore:
                 )
                 """
             )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS discovered_accounts (
-                    did TEXT PRIMARY KEY,
-                    handle TEXT NOT NULL,
-                    display_name TEXT DEFAULT '',
-                    category TEXT NOT NULL,
-                    followers_count INTEGER DEFAULT 0,
-                    following_count INTEGER DEFAULT 0,
-                    posts_count INTEGER DEFAULT 0,
-                    last_post_iso TEXT DEFAULT '',
-                    score INTEGER DEFAULT 0,
-                    follow_status TEXT NOT NULL DEFAULT 'DISCOVERED',
-                    followed_at_iso TEXT DEFAULT '',
-                    sample_post TEXT DEFAULT ''
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS liked_posts (
-                    post_uri TEXT PRIMARY KEY,
-                    post_cid TEXT NOT NULL,
-                    author_handle TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    post_snippet TEXT DEFAULT '',
-                    liked_at_iso TEXT NOT NULL
-                )
-                """
-            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_liked_sha256 ON liked_posts(post_sha256)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_kw_used ON keyword_history(times_used ASC, last_used_epoch ASC)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_acc_status ON discovered_accounts(follow_status, score DESC)")
+
+            # Auto-bersih rekod like > 90 hari supaya fail .db sentiasa ringan
+            cutoff_like_iso = (datetime.now(tz=MYT) - timedelta(days=LIKED_POSTS_RETENTION_DAYS)).isoformat()
+            conn.execute("DELETE FROM liked_posts WHERE liked_at_iso < ?", (cutoff_like_iso,))
 
             valid_curated: Set[str] = set()
             for cat_key, info in MALAYSIA_CURATED_CATEGORIES.items():
@@ -651,33 +694,32 @@ class MalaysiaDiscoveryStore:
                     )
 
             conn.commit()
+            conn.execute("PRAGMA incremental_vacuum;")
+            conn.commit()
         finally:
             conn.close()
         _clean_wal(self.db_path)
 
-    def get_all_known_keywords(self, ai_cooldown_days: int = 15) -> Set[str]:
-        """Mengambil kata kunci kurasi & kata kunci AI yang masih dalam tempoh bertenang 15 hari."""
-        cutoff_epoch = int(time.time()) - (ai_cooldown_days * 86400)
+    def get_active_cooldown_keywords(self, cooldown_hours: int = KEYWORD_REUSE_HOURS) -> Set[str]:
+        """Mengembalikan kata kunci yang digunakan dalam 60 jam (2.5 hari) terakhir sahaja."""
+        cutoff_epoch = int(time.time()) - (cooldown_hours * 3600)
         conn = sqlite3.connect(str(self.db_path))
         try:
             rows = conn.execute(
-                """
-                SELECT keyword FROM keyword_history
-                WHERE source = 'CURATED_MY'
-                   OR (source != 'CURATED_MY' AND last_used_epoch >= ?)
-                """,
+                "SELECT keyword FROM keyword_history WHERE last_used_epoch >= ?",
                 (cutoff_epoch,),
             ).fetchall()
             return {str(r[0]).strip().lower() for r in rows if r and r[0]}
         finally:
             conn.close()
 
-    def get_recent_keywords(self, limit: int = 150) -> List[str]:
+    def get_recent_keywords(self, limit: int = 50) -> List[str]:
+        cutoff_epoch = int(time.time()) - (KEYWORD_REUSE_HOURS * 3600)
         conn = sqlite3.connect(str(self.db_path))
         try:
             rows = conn.execute(
-                "SELECT keyword FROM keyword_history WHERE last_used_epoch > 0 ORDER BY last_used_epoch DESC LIMIT ?",
-                (limit,),
+                "SELECT keyword FROM keyword_history WHERE last_used_epoch >= ? ORDER BY last_used_epoch DESC LIMIT ?",
+                (cutoff_epoch, limit),
             ).fetchall()
             return [str(r[0]).strip().lower() for r in rows if r and r[0]]
         finally:
@@ -686,11 +728,11 @@ class MalaysiaDiscoveryStore:
     def pick_fresh_curated_keywords(
         self,
         category_filter: str,
-        count: int = 12,
+        count: int = 13,
         exclude_keywords: Optional[Set[str]] = None,
     ) -> List[Tuple[str, str]]:
-        """Memilih kata kunci kurasi dengan nisbah 50% pendek (1-2 perkataan) : 50% frasa."""
         excl = exclude_keywords or set()
+        cooldown_set = self.get_active_cooldown_keywords(KEYWORD_REUSE_HOURS)
         conn = sqlite3.connect(str(self.db_path))
         try:
             if category_filter != "auto" and category_filter in MALAYSIA_CURATED_CATEGORIES:
@@ -701,7 +743,7 @@ class MalaysiaDiscoveryStore:
                     ORDER BY times_used ASC, last_used_epoch ASC, RANDOM()
                     LIMIT ?
                     """,
-                    (category_filter, count * 5),
+                    (category_filter, count * 6),
                 ).fetchall()
             else:
                 rows = conn.execute(
@@ -711,48 +753,35 @@ class MalaysiaDiscoveryStore:
                     ORDER BY times_used ASC, last_used_epoch ASC, RANDOM()
                     LIMIT ?
                     """,
-                    (count * 6,),
+                    (count * 8,),
                 ).fetchall()
         finally:
             conn.close()
 
-        pool = [(str(r[0]), str(r[1])) for r in rows if str(r[0]) not in excl]
-        random.shuffle(pool)
+        fresh_pool = [(str(r[0]), str(r[1])) for r in rows if str(r[0]) not in excl and str(r[0]) not in cooldown_set]
+        if len(fresh_pool) < count:
+            backup_pool = [(str(r[0]), str(r[1])) for r in rows if str(r[0]) not in excl and (str(r[0]), str(r[1])) not in fresh_pool]
+            fresh_pool.extend(backup_pool)
 
-        short_pool = [x for x in pool if len(x[0].split()) == 1 or len(x[0]) <= 12]
-        phrase_pool = [x for x in pool if x not in short_pool]
+        random.shuffle(fresh_pool)
+        chosen: List[Tuple[str, str]] = []
+        seen_cats: Set[str] = set()
+        for kw, cat in fresh_pool:
+            if len(chosen) >= count:
+                break
+            if category_filter == "auto" and cat in seen_cats and len(seen_cats) < len(MALAYSIA_CURATED_CATEGORIES):
+                continue
+            chosen.append((kw, cat))
+            seen_cats.add(cat)
 
-        target_short = count // 2
-        target_phrase = count - target_short
-
-        def _pick_from(subpool: List[Tuple[str, str]], need: int) -> List[Tuple[str, str]]:
-            chosen: List[Tuple[str, str]] = []
-            seen_cats: Set[str] = set()
-            for kw, cat in subpool:
-                if len(chosen) >= need:
-                    break
-                if (kw, cat) in chosen:
-                    continue
-                if category_filter == "auto" and cat in seen_cats and len(seen_cats) < len(MALAYSIA_CURATED_CATEGORIES):
-                    continue
+        for kw, cat in fresh_pool:
+            if len(chosen) >= count:
+                break
+            if (kw, cat) not in chosen:
                 chosen.append((kw, cat))
-                seen_cats.add(cat)
-            for kw, cat in subpool:
-                if len(chosen) >= need:
-                    break
-                if (kw, cat) not in chosen:
-                    chosen.append((kw, cat))
-            return chosen
 
-        selected = _pick_from(short_pool, target_short) + _pick_from(phrase_pool, target_phrase)
-        if len(selected) < count:
-            for item in pool:
-                if len(selected) >= count:
-                    break
-                if item not in selected:
-                    selected.append(item)
-        random.shuffle(selected)
-        return selected[:count]
+        random.shuffle(chosen)
+        return chosen[:count]
 
     def record_keyword_usage(self, keyword: str, category: str, source: str, hits_found: int, now_epoch: int) -> None:
         kw_norm = keyword.strip().lower()
@@ -775,7 +804,6 @@ class MalaysiaDiscoveryStore:
         _clean_wal(self.db_path)
 
     def sync_live_follows_into_db(self, live_follows: List[Dict[str, str]], now_iso: str) -> int:
-        """Menyimpan semua akaun yang sudah diikuti di Bluesky supaya tidak akan difollow/unfollow semula."""
         if not live_follows:
             return 0
         added = 0
@@ -784,105 +812,50 @@ class MalaysiaDiscoveryStore:
             for item in live_follows:
                 did = str(item.get("did") or "").strip()
                 handle = str(item.get("handle") or "").strip()
-                disp = str(item.get("display_name") or handle).strip()
                 if not did:
                     continue
                 cur = conn.execute(
                     """
-                    INSERT OR IGNORE INTO discovered_accounts (
-                        did, handle, display_name, category, follow_status, followed_at_iso
-                    ) VALUES (?, ?, ?, 'SYNCED_EXISTING_FOLLOW', 'FOLLOWED', ?)
+                    INSERT OR IGNORE INTO followed_accounts (did, handle, followed_at_iso)
+                    VALUES (?, ?, ?)
                     """,
-                    (did, handle, disp[:28], now_iso),
+                    (did, handle, now_iso),
                 )
                 if cur.rowcount > 0:
                     added += 1
-                else:
-                    conn.execute(
-                        "UPDATE discovered_accounts SET follow_status = 'FOLLOWED' WHERE did = ?",
-                        (did,),
-                    )
             conn.commit()
         finally:
             conn.close()
         _clean_wal(self.db_path)
         return added
 
-    def get_known_dids(self) -> Dict[str, str]:
+    def get_followed_dids(self) -> Set[str]:
         conn = sqlite3.connect(str(self.db_path))
         try:
-            rows = conn.execute("SELECT did, follow_status FROM discovered_accounts").fetchall()
-            return {str(r[0]): str(r[1]) for r in rows if r and r[0]}
-        finally:
-            conn.close()
-
-    def get_verified_malaysian_seed_dids(self, limit: int = 15) -> List[str]:
-        """Mengambil DID akaun Malaysia sah yang pernah di-follow untuk meluaskan rangkaian komuniti MY."""
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            rows = conn.execute(
-                """
-                SELECT did FROM discovered_accounts
-                WHERE follow_status = 'FOLLOWED'
-                  AND (
-                      category != 'SYNCED_EXISTING_FOLLOW'
-                      OR handle LIKE '%.my'
-                  )
-                ORDER BY RANDOM()
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-            return [str(r[0]) for r in rows if r and r[0]]
-        finally:
-            conn.close()
-
-    def get_liked_uris(self) -> Set[str]:
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            rows = conn.execute("SELECT post_uri FROM liked_posts").fetchall()
+            rows = conn.execute("SELECT did FROM followed_accounts").fetchall()
             return {str(r[0]) for r in rows if r and r[0]}
         finally:
             conn.close()
 
-    def save_account(self, acc: Dict[str, Any]) -> None:
+    def get_liked_uris_and_hashes(self) -> Tuple[Set[str], Set[str]]:
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            rows = conn.execute("SELECT post_uri, post_sha256 FROM liked_posts").fetchall()
+            uris = {str(r[0]) for r in rows if r and r[0]}
+            hashes = {str(r[1]) for r in rows if r and r[1]}
+            return uris, hashes
+        finally:
+            conn.close()
+
+    def save_followed_account(self, did: str, handle: str, followed_at_iso: str) -> None:
         conn = sqlite3.connect(str(self.db_path))
         try:
             conn.execute(
                 """
-                INSERT INTO discovered_accounts (
-                    did, handle, display_name, category, followers_count, following_count,
-                    posts_count, last_post_iso, score, follow_status, followed_at_iso, sample_post
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(did) DO UPDATE SET
-                    followers_count = excluded.followers_count,
-                    posts_count = excluded.posts_count,
-                    last_post_iso = COALESCE(NULLIF(excluded.last_post_iso, ''), discovered_accounts.last_post_iso),
-                    score = MAX(discovered_accounts.score, excluded.score),
-                    follow_status = CASE
-                        WHEN excluded.follow_status = 'FOLLOWED' THEN 'FOLLOWED'
-                        WHEN discovered_accounts.follow_status = 'FOLLOWED' THEN 'FOLLOWED'
-                        ELSE excluded.follow_status
-                    END,
-                    followed_at_iso = CASE
-                        WHEN excluded.followed_at_iso != '' THEN excluded.followed_at_iso
-                        ELSE discovered_accounts.followed_at_iso
-                    END
+                INSERT OR REPLACE INTO followed_accounts (did, handle, followed_at_iso)
+                VALUES (?, ?, ?)
                 """,
-                (
-                    acc["did"],
-                    acc["handle"],
-                    acc.get("display_name", ""),
-                    acc.get("category", "BAHASA_PASAR_HARIAN_MY"),
-                    int(acc.get("followers", 0)),
-                    int(acc.get("following", 0)),
-                    int(acc.get("posts", 0)),
-                    acc.get("last_post_iso", ""),
-                    int(acc.get("score", 0)),
-                    acc.get("follow_status", "DISCOVERED"),
-                    acc.get("followed_at_iso", ""),
-                    acc.get("sample_post", ""),
-                ),
+                (did, handle, followed_at_iso),
             )
             conn.commit()
         finally:
@@ -892,21 +865,18 @@ class MalaysiaDiscoveryStore:
     def save_liked_post(
         self,
         post_uri: str,
-        post_cid: str,
-        author_handle: str,
-        category: str,
-        snippet: str,
+        post_sha256: str,
+        author_did: str,
         liked_at_iso: str,
     ) -> None:
         conn = sqlite3.connect(str(self.db_path))
         try:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO liked_posts (
-                    post_uri, post_cid, author_handle, category, post_snippet, liked_at_iso
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                INSERT OR IGNORE INTO liked_posts (post_uri, post_sha256, author_did, liked_at_iso)
+                VALUES (?, ?, ?, ?)
                 """,
-                (post_uri, post_cid, author_handle, category, snippet[:200], liked_at_iso),
+                (post_uri, post_sha256, author_did, liked_at_iso),
             )
             conn.commit()
         finally:
@@ -915,14 +885,13 @@ class MalaysiaDiscoveryStore:
 
 
 # ==============================================================================
-# 3. PENJANA KATA KUNCI AI 3-LAPISAN ANTI-ULANGAN (SQLITE + REDIS X04 + VECTOR X05)
+# 3. PENGAWAL KATA KUNCI AI SELANG 2.5 HARI (SQLITE + REDIS X04 + VECTOR X05)
 # ==============================================================================
 class B22KeywordNoveltyGuard:
     """
-    Pengawal keunikan kata kunci AI merentasi 3 lapisan:
-    1. Lapisan 1 (SQLite + Kosain Tempatan): Sekat persamaan exact & kosain >= 0.72.
-    2. Lapisan 2 (Upstash Redis X04): Cap jari 90-hari + rolling history + giliran 48 sudut.
-    3. Lapisan 3 (Upstash Vector X05): Carian & simpanan semantik 60-hari (skor >= 0.75).
+    Pengawal keunikan kata kunci AI dengan tempoh bertenang 2.5 hari (60 jam):
+    - Selepas 2-3 hari, kata kunci lama automatik boleh digunakan semula supaya AI
+      sentiasa berjaya menjana kata kunci baharu dan segar.
     """
 
     def __init__(self, store: MalaysiaDiscoveryStore, session_id: str) -> None:
@@ -935,7 +904,7 @@ class B22KeywordNoveltyGuard:
             try:
                 self.redis_mgr = PS2RedisShardedManager(
                     accounts=cfg.REDIS_ACCOUNTS,
-                    namespace="ps2n_b22",
+                    namespace="ps2n_b22_v3",
                     timeout=8.0,
                 )
             except Exception:
@@ -945,17 +914,17 @@ class B22KeywordNoveltyGuard:
             try:
                 self.vector_mgr = PS2VectorShardedManager(
                     accounts=cfg.VECTOR_ACCOUNTS,
-                    namespace="ps2n_b22",
+                    namespace="ps2n_b22_v3",
                 )
             except Exception:
                 self.vector_mgr = None
 
-        self.known_sqlite_kws: Set[str] = store.get_all_known_keywords()
-        self.recent_corpus: List[str] = store.get_recent_keywords(limit=150)
+        self.cooldown_sqlite_kws: Set[str] = store.get_active_cooldown_keywords(KEYWORD_REUSE_HOURS)
+        self.recent_corpus: List[str] = store.get_recent_keywords(limit=45)
 
         if self.redis_mgr is not None:
             try:
-                rolling = self.redis_mgr.get_rolling_history(stream="ai_keywords", limit=60)
+                rolling = self.redis_mgr.get_rolling_history(stream="ai_keywords_v3", limit=35)
                 for item in rolling:
                     k = str(item.get("keyword") or "").strip().lower()
                     if k and k not in self.recent_corpus:
@@ -964,11 +933,10 @@ class B22KeywordNoveltyGuard:
                 pass
 
     def pick_rotated_angles(self, category_filter: str, count: int) -> List[Dict[str, str]]:
-        """Memilih sudut tema Malaysia yang paling kurang digunakan menggunakan Redis rotator."""
         pool = [
-            a for a in MALAYSIA_48_DYNAMIC_ANGLES
+            a for a in MALAYSIA_64_DYNAMIC_ANGLES
             if category_filter == "auto" or a["category"] == category_filter
-        ] or list(MALAYSIA_48_DYNAMIC_ANGLES)
+        ] or list(MALAYSIA_64_DYNAMIC_ANGLES)
 
         chosen: List[Dict[str, str]] = []
         excluded_ids: List[str] = []
@@ -980,12 +948,12 @@ class B22KeywordNoveltyGuard:
             if self.redis_mgr is not None:
                 try:
                     picked_id = self.redis_mgr.pick_least_used_item(
-                        pool_name="b22_dynamic_angles_v2",
+                        pool_name="b22_dynamic_angles_v3",
                         candidate_ids=all_ids,
                         exclude_ids=excluded_ids,
                     )
                     if picked_id:
-                        self.redis_mgr.increment_rotation_score("b22_dynamic_angles_v2", picked_id, delta=1.0)
+                        self.redis_mgr.increment_rotation_score("b22_dynamic_angles_v3", picked_id, delta=1.0)
                 except Exception:
                     picked_id = None
 
@@ -1005,31 +973,26 @@ class B22KeywordNoveltyGuard:
         angle_id: str,
         session_used: Set[str],
     ) -> Tuple[bool, str]:
-        """Mengesahkan kata kunci baharu melalui 3 lapisan (SQLite -> Redis -> Vector)."""
         kw_norm = re.sub(r"\s+", " ", keyword).strip().lower()
         if not kw_norm or kw_norm in session_used:
             return False, "SESSION_DUP"
 
-        if kw_norm in self.known_sqlite_kws:
-            return False, "SQLITE_EXACT"
+        if kw_norm in self.cooldown_sqlite_kws:
+            return False, "COOLDOWN_2.5D"
 
-        kw_tokens = set(kw_norm.split())
-        for prev in self.recent_corpus[:150]:
+        for prev in self.recent_corpus[:35]:
             if kw_norm == prev:
-                return False, "LOCAL_EXACT"
+                return False, "RECENT_EXACT"
             sim = compute_local_cosine_similarity(kw_norm, prev, dimension=512)
-            if sim >= 0.80:
+            if sim >= 0.90:
                 return False, f"LOCAL_SIM({sim:.2f}~{prev})"
-            prev_tokens = set(prev.split())
-            if len(kw_tokens) >= 2 and len(prev_tokens) >= 2 and len(kw_tokens & prev_tokens) >= 2:
-                return False, f"TOKEN_OVERLAP({prev})"
 
-        fp_key = f"kw:{kw_norm}"
+        fp_key = f"kw60h:{kw_norm}"
         if self.redis_mgr is not None:
             try:
                 is_dup, _ = self.redis_mgr.is_duplicate_fingerprint(fp_key)
                 if is_dup:
-                    return False, "REDIS_DEDUP_15D"
+                    return False, "REDIS_60H"
             except Exception:
                 pass
 
@@ -1037,23 +1000,23 @@ class B22KeywordNoveltyGuard:
         if self.vector_mgr is not None:
             try:
                 matches, _ = self.vector_mgr.search_semantic_items(
-                    routing_key="b22_kw_pool",
+                    routing_key="b22_kw_pool_v3",
                     query_text=kw_norm,
-                    top_k=4,
+                    top_k=3,
                     record_type="keyword",
                 )
                 for m in matches:
                     score = float(m.get("score") or 0.0)
                     meta = m.get("metadata") or {}
                     prev_ts = int(meta.get("created_at") or meta.get("posted_epoch") or now_ts)
-                    age_days = max(0.0, (now_ts - prev_ts) / 86400.0)
-                    if score >= 0.75 and age_days < 5.0:
+                    age_hours = max(0.0, (now_ts - prev_ts) / 3600.0)
+                    if score >= 0.90 and age_hours < KEYWORD_REUSE_HOURS:
                         prev_kw = str(meta.get("keyword") or m.get("matched_id") or "")
                         return False, f"VECTOR_SIM({score:.2f}~{prev_kw})"
             except Exception:
                 pass
 
-        self.known_sqlite_kws.add(kw_norm)
+        self.cooldown_sqlite_kws.add(kw_norm)
         self.recent_corpus.insert(0, kw_norm)
 
         if self.redis_mgr is not None:
@@ -1061,12 +1024,12 @@ class B22KeywordNoveltyGuard:
                 self.redis_mgr.mark_dedup_fingerprint(
                     fp_key,
                     post_uid=self.session_id,
-                    ttl_seconds=15 * 86400,
+                    ttl_seconds=KEYWORD_REUSE_HOURS * 3600,
                 )
                 self.redis_mgr.push_rolling_history(
                     record={"keyword": kw_norm, "category": category, "angle": angle_id},
-                    stream="ai_keywords",
-                    max_items=80,
+                    stream="ai_keywords_v3",
+                    max_items=45,
                     also_push_global=False,
                 )
             except Exception:
@@ -1074,10 +1037,10 @@ class B22KeywordNoveltyGuard:
 
         if self.vector_mgr is not None:
             try:
-                kw_uid = f"kw_{hashlib.sha1(kw_norm.encode('utf-8')).hexdigest()[:14]}"
+                kw_uid = f"kw3_{hashlib.sha1(kw_norm.encode('utf-8')).hexdigest()[:14]}"
                 self.vector_mgr.upsert_semantic_item(
                     item_id=kw_uid,
-                    routing_key="b22_kw_pool",
+                    routing_key="b22_kw_pool_v3",
                     semantic_text=kw_norm,
                     metadata={
                         "keyword": kw_norm,
@@ -1099,21 +1062,10 @@ _RE_PURE_EN_STOPWORDS = re.compile(
 )
 
 
-_RE_PURE_EN_STOPWORDS = re.compile(
-    r"\b(?:the|and|with|for|from|how|what|why|when|where|best|top|good|nice|new|your|our|this|that|are|is|to|of|in|on)\b",
-    re.IGNORECASE,
-)
-
-
 def _is_valid_ai_malaysian_keyword(kw: str) -> bool:
-    """
-    Memastikan kata kunci AI ialah frasa carian Bahasa Melayu / Malaysia yang sah (1-5 perkataan):
-    - Membenarkan frasa 1 hingga 5 patah perkataan semula jadi.
-    - Menyekat placeholder JSON ('frasa carian'), kod kategori ('_'), aksara asing, dan slanga Indonesia.
-    """
     if not kw or len(kw) < 3 or len(kw) > 46:
         return False
-    if kw in ("frasa carian", "kata kunci", "kod_kategori", "contoh frasa"):
+    if kw in ("frasa carian", "kata kunci", "kod_kategori", "contoh frasa", "kata kunci pendek"):
         return False
     if "_" in kw or kw.upper() in MALAYSIA_CURATED_CATEGORIES:
         return False
@@ -1122,7 +1074,7 @@ def _is_valid_ai_malaysian_keyword(kw: str) -> bool:
     if any(ch in kw for ch in ('"', "'", "#", "@", "?", "!", "/", "\\", ":", "{", "}", "[", "]")):
         return False
     words = kw.split()
-    if len(words) < 1 or len(words) > 5:
+    if len(words) < 1 or len(words) > 4:
         return False
 
     en_hits = len(_RE_PURE_EN_STOPWORDS.findall(kw))
@@ -1140,8 +1092,7 @@ def _is_valid_ai_malaysian_keyword(kw: str) -> bool:
 
 
 def _parse_micro_json_keywords(raw: str, default_cat: str) -> List[Tuple[str, str]]:
-    """Menyelamatkan JSON walaupun tatasusunan hampir penuh atau terpotong di hujung."""
-    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw or "", flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", raw or "", flags=re.IGNORECASE).strip()
     cleaned = re.sub(r"^```(?:json)?|```$", "", cleaned, flags=re.IGNORECASE | re.MULTILINE).strip()
 
     parsed_items: List[Any] = []
@@ -1163,6 +1114,11 @@ def _parse_micro_json_keywords(raw: str, default_cat: str) -> List[Tuple[str, st
 
     out: List[Tuple[str, str]] = []
     for item in parsed_items:
+        if isinstance(item, str):
+            kw = re.sub(r"\s+", " ", item).strip().lower()
+            if kw:
+                out.append((kw, default_cat))
+            continue
         if not isinstance(item, dict):
             continue
         kw_raw = item.get("keyword") or item.get("k") or ""
@@ -1184,7 +1140,6 @@ def _save_ai_session_reference(
     accepted: List[Tuple[str, str]],
     rejected: List[Dict[str, str]],
 ) -> None:
-    """Menyimpan rujukan sementara sesi AI ke `temp/b22_ai_keywords_session.json`."""
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
     existing: Dict[str, Any] = {}
     if AI_SESSION_JSON.exists():
@@ -1220,15 +1175,12 @@ def generate_ai_malaysian_keywords_fast_batch(
     novelty_guard: B22KeywordNoveltyGuard,
     session_used: Set[str],
     category_filter: str = "auto",
-    target_count: int = 28,
+    target_count: int = 31,
     num_calls: int = 8,
     round_label: str = "ROUND_1",
 ) -> List[Tuple[str, str]]:
     """
-    Menjana kata kunci AI (70% bajet) dalam panggilan mikro pantas stateless (`llm.reset()`):
-    - Setiap panggilan menjana tepat 4 kata kunci pendek (2-3 patah perkataan) daripada sudut tema berbeza.
-    - Memaparkan kemajuan langsung gaya Rich bagi setiap panggilan `llm.reset()` & setiap kata kunci siap.
-    - Keputusan panggilan dirujuk & disimpan ke `temp/b22_ai_keywords_session.json`.
+    Menjana kata kunci AI dalam panggilan mikro pantas stateless (`llm.reset()` + `/no_think`).
     """
     llm = _get_or_load_b22_llm()
     if llm is None:
@@ -1239,10 +1191,10 @@ def generate_ai_malaysian_keywords_fast_batch(
         "Anda pakar carian media sosial Bahasa Melayu Malaysia. "
         "Cipta 4 kata kunci carian pendek (2 hingga 3 patah perkataan sahaja) "
         "yang ditaip oleh rakyat Malaysia dalam perbualan harian mengikut sudut tema diberikan.\n"
-        "PERATURAN WAJIB:\n"
+        "PERATURAN:\n"
         '1. Jawab HANYA tatasusunan JSON ringkas tanpa teks lain: [{"c":"KOD_KATEGORI","k":"..."}]\n'
-        "2. Setiap kata kunci mesti pendek, semula jadi dan tepat (2 hingga 3 patah perkataan sahaja, tanpa hashtag dan tanpa _).\n"
-        "3. Dilarang guna slanga Indonesia atau mana-mana perkataan dalam senarai ELAKKAN."
+        "2. Setiap kata kunci mesti pendek dan semula jadi (2 hingga 3 patah perkataan, tanpa hashtag dan tanpa _).\n"
+        "3. Elakkan slanga Indonesia."
     )
 
     max_attempts = max(num_calls, (target_count // 3) + 2)
@@ -1254,7 +1206,7 @@ def generate_ai_malaysian_keywords_fast_batch(
 
     console.rule(
         f"[bold cyan]⚡ Penjanaan Kata Kunci AI ({round_label} | Sasaran: {target_count} | "
-        f"4 Kata Kunci/Panggilan | SQLite + Redis X04 + Vector X05)[/bold cyan]"
+        f"Cooldown: {KEYWORD_REUSE_HOURS}j / 2.5 Hari)[/bold cyan]"
     )
 
     for call_idx in range(max_attempts):
@@ -1262,7 +1214,7 @@ def generate_ai_malaysian_keywords_fast_batch(
             break
 
         ang = sampled_angles[call_idx % len(sampled_angles)]
-        avoid_sample = list(dict.fromkeys(list(session_used) + novelty_guard.recent_corpus[:15]))[:18]
+        avoid_sample = list(dict.fromkeys(list(session_used) + novelty_guard.recent_corpus[:10]))[:12]
         avoid_str = ", ".join(avoid_sample) if avoid_sample else "tiada"
         need_now = min(4, target_count - len(accepted_results))
 
@@ -1292,11 +1244,11 @@ def generate_ai_malaysian_keywords_fast_batch(
                             {"role": "system", "content": sys_prompt},
                             {"role": "user", "content": usr_prompt},
                         ],
-                        temperature=0.52,
-                        top_p=0.88,
-                        top_k=38,
-                        repeat_penalty=1.18,
-                        max_tokens=380,
+                        temperature=0.62,
+                        top_p=0.90,
+                        top_k=40,
+                        repeat_penalty=1.08,
+                        max_tokens=450,
                         chat_template_kwargs={"enable_thinking": False},
                     )
                 except TypeError:
@@ -1305,11 +1257,11 @@ def generate_ai_malaysian_keywords_fast_batch(
                             {"role": "system", "content": sys_prompt},
                             {"role": "user", "content": usr_prompt},
                         ],
-                        temperature=0.52,
-                        top_p=0.88,
-                        top_k=38,
-                        repeat_penalty=1.18,
-                        max_tokens=380,
+                        temperature=0.62,
+                        top_p=0.90,
+                        top_k=40,
+                        repeat_penalty=1.08,
+                        max_tokens=450,
                     )
 
                 raw = str(resp["choices"][0]["message"]["content"] or "")
@@ -1358,10 +1310,6 @@ def generate_ai_malaysian_keywords_fast_batch(
                 f"[bold white][{len(accepted_results):02d}/{target_count:02d}][/bold white] "
                 f"[yellow]{ang['id']}[/yellow] → [dim]Tiada padanan baharu lulus tapisan, beralih sudut...[/dim]"
             )
-
-        if call_rejected:
-            rej_preview = ", ".join(f"{r['keyword']} [{r['reason']}]" for r in call_rejected[:3])
-            console.print(f"      [dim yellow]↳ Tapis 3-Lapisan: {rej_preview}[/dim yellow]")
 
         calls_log.append(
             {
@@ -1447,7 +1395,6 @@ class BlueskyMalaysiaEngine:
         timeout: int = 22,
         retries: int = 2,
     ) -> requests.Response:
-        """Permintaan HTTP dengan auto-retry apabila PDS Bluesky mengalami ConnectTimeout."""
         last_exc: Optional[Exception] = None
         for attempt in range(retries + 1):
             try:
@@ -1463,7 +1410,6 @@ class BlueskyMalaysiaEngine:
         raise RuntimeError(str(last_exc))
 
     def fetch_current_following_dids(self, max_pages: int = 50) -> List[Dict[str, str]]:
-        """Mengambil semua akaun yang sudah diikuti di Bluesky (sehingga 5,000) untuk perlindungan sifar unfollow/re-follow."""
         follows: List[Dict[str, str]] = []
         cursor: Optional[str] = None
         for _ in range(max_pages):
@@ -1486,7 +1432,6 @@ class BlueskyMalaysiaEngine:
                         {
                             "did": str(f.get("did") or ""),
                             "handle": str(f.get("handle") or ""),
-                            "display_name": str(f.get("displayName") or ""),
                         }
                     )
                 cursor = j.get("cursor")
@@ -1497,7 +1442,6 @@ class BlueskyMalaysiaEngine:
         return follows
 
     def get_profiles_map(self, dids: List[str]) -> Dict[str, Dict[str, Any]]:
-        """Mengambil profil penuh secara kelompok (25/panggilan) termasuk status `viewer.following`."""
         unique_dids = [d for d in dict.fromkeys(dids) if d]
         prof_map: Dict[str, Dict[str, Any]] = {}
         for i in range(0, len(unique_dids), 25):
@@ -1561,10 +1505,7 @@ class BlueskyMalaysiaEngine:
                             if not txt or has_foreign_script_or_language(txt):
                                 continue
 
-                            post_is_genuine_my = is_genuine_malay_post(
-                                txt, allow_my_retro_english=is_retro_cat
-                            )
-                            if not post_is_genuine_my:
+                            if not is_genuine_malay_post(txt, allow_my_retro_english=is_retro_cat):
                                 continue
 
                             created_at = str(rec.get("createdAt") or post.get("indexedAt") or "")
@@ -1619,13 +1560,14 @@ class BlueskyMalaysiaEngine:
                                 and p_uri not in seen_post_uris
                                 and not already_liked_live
                                 and post_age_days <= MAX_LIKE_POST_AGE_DAYS
-                                and len(txt) >= 14
+                                and len(txt) >= 12
                             ):
                                 seen_post_uris.add(p_uri)
                                 interesting_posts.append(
                                     {
                                         "uri": p_uri,
                                         "cid": p_cid,
+                                        "sha256": compute_post_sha256(adid, txt),
                                         "author_did": adid,
                                         "author_handle": ahandle,
                                         "category": cat,
@@ -1689,7 +1631,7 @@ class BlueskyMalaysiaEngine:
                 hits_found=hits_this_kw,
                 now_epoch=now_epoch,
             )
-            time.sleep(0.18)
+            time.sleep(0.15)
 
         return candidate_map, interesting_posts
 
@@ -1697,9 +1639,8 @@ class BlueskyMalaysiaEngine:
         self,
         candidate_map: Dict[str, Dict[str, Any]],
         interesting_posts: List[Dict[str, Any]],
-        num_terms: int = 8,
+        num_terms: int = 10,
     ) -> int:
-        """Sapuan kata tugas teras Bahasa Melayu (`lang="ms"`) untuk menangkap suapan segar rakyat MY."""
         chosen_terms = random.sample(list(MALAY_CORE_SWEEP_TERMS), min(num_terms, len(MALAY_CORE_SWEEP_TERMS)))
         seen_uris = {p["uri"] for p in interesting_posts}
         now_utc = datetime.now(timezone.utc)
@@ -1771,13 +1712,14 @@ class BlueskyMalaysiaEngine:
                             and p_uri not in seen_uris
                             and not bool(viewer_p.get("like"))
                             and age_d <= MAX_LIKE_POST_AGE_DAYS
-                            and len(txt) >= 14
+                            and len(txt) >= 12
                         ):
                             seen_uris.add(p_uri)
                             interesting_posts.append(
                                 {
                                     "uri": p_uri,
                                     "cid": p_cid,
+                                    "sha256": compute_post_sha256(adid, txt),
                                     "author_did": adid,
                                     "author_handle": ahandle,
                                     "category": "BAHASA_PASAR_HARIAN_MY",
@@ -1792,18 +1734,16 @@ class BlueskyMalaysiaEngine:
                             )
                 except Exception:
                     pass
-                time.sleep(0.15)
+                time.sleep(0.14)
         return added_cands
 
     def harvest_viral_thread_commenters(
         self,
         interesting_posts: List[Dict[str, Any]],
         candidate_map: Dict[str, Dict[str, Any]],
-        known_dids: Dict[str, str],
-        max_threads: int = 8,
+        blocked_dids: Set[str],
+        max_threads: int = 10,
     ) -> int:
-        """Melombong penulis balasan/komen daripada pos Malaysia yang aktif mendapat balasan."""
-        skip_statuses = {"FOLLOWED", "SKIPPED_NON_MY", "SKIPPED_INACTIVE", "SKIPPED_ID_LIKE_ONLY"}
         thread_cands = [
             p for p in interesting_posts
             if not p.get("is_id_hint") and int(p.get("reply_count", 0)) >= 1
@@ -1830,7 +1770,7 @@ class BlueskyMalaysiaEngine:
                     r_author = r_post.get("author") or {}
                     rdid = str(r_author.get("did") or "")
                     rhandle = str(r_author.get("handle") or "")
-                    if not rdid or rdid == self.did or known_dids.get(rdid) in skip_statuses:
+                    if not rdid or rdid == self.did or rdid in blocked_dids:
                         continue
                     r_rec = r_post.get("record") or {}
                     r_txt = re.sub(r"\s+", " ", str(r_rec.get("text") or "")).strip()
@@ -1861,12 +1801,13 @@ class BlueskyMalaysiaEngine:
                             },
                         )
                         entry["has_verified_malay_post"] = True
-                        if r_uri and r_cid and r_uri not in seen_uris and len(r_txt) >= 14:
+                        if r_uri and r_cid and r_uri not in seen_uris and len(r_txt) >= 12:
                             seen_uris.add(r_uri)
                             interesting_posts.append(
                                 {
                                     "uri": r_uri,
                                     "cid": r_cid,
+                                    "sha256": compute_post_sha256(rdid, r_txt),
                                     "author_did": rdid,
                                     "author_handle": rhandle,
                                     "category": p.get("category", "BAHASA_PASAR_HARIAN_MY"),
@@ -1881,26 +1822,19 @@ class BlueskyMalaysiaEngine:
                             )
             except Exception:
                 pass
-            time.sleep(0.18)
+            time.sleep(0.16)
         return added
 
     def harvest_malaysian_network_neighbors(
         self,
         seed_candidates: List[Dict[str, Any]],
         candidate_map: Dict[str, Dict[str, Any]],
-        known_dids: Dict[str, str],
+        blocked_dids: Set[str],
         max_verified_seeds: int = 10,
         max_pages_per_seed: int = 2,
         used_seed_dids: Optional[Set[str]] = None,
     ) -> Tuple[int, int]:
-        """
-        Mengesahkan dahulu bahawa akaun benih (seed) benar-benar orang Malaysia yang aktif
-        menulis pos/cerita Bahasa Melayu, kemudian mengimbas sehingga 200 pengikut setiap benih
-        (`getFollowers`, limit=100 x 2 halaman cursor) supaya kolam calon layak mudah melepasi 100/400.
-        Memulangkan: (bilangan_calon_baharu_ditambah, bilangan_benih_my_disahkan)
-        """
         added = 0
-        skip_statuses = {"FOLLOWED", "SKIPPED_NON_MY", "SKIPPED_INACTIVE", "SKIPPED_ID_LIKE_ONLY"}
         verified_seeds: List[str] = []
         seen_seed_dids: Set[str] = used_seed_dids if used_seed_dids is not None else set()
 
@@ -1949,7 +1883,7 @@ class BlueskyMalaysiaEngine:
                         fhandle = str(fol.get("handle") or "")
                         disp = str(fol.get("displayName") or "")
                         desc = str(fol.get("description") or "")
-                        if not fdid or fdid == self.did or known_dids.get(fdid) in skip_statuses:
+                        if not fdid or fdid == self.did or fdid in blocked_dids:
                             continue
                         blob = f"{fhandle} {disp} {desc}"
                         if has_foreign_script_or_language(blob) or is_non_malaysian_regional_account(blob):
@@ -1974,7 +1908,7 @@ class BlueskyMalaysiaEngine:
                         break
                 except Exception:
                     break
-                time.sleep(0.16)
+                time.sleep(0.15)
         return added, len(verified_seeds)
 
     def verify_account_recent_activity(
@@ -1984,7 +1918,6 @@ class BlueskyMalaysiaEngine:
         profile_blob: str = "",
         known_malay_post_text: str = "",
     ) -> Tuple[bool, str, str, str, str, bool]:
-        """Menyemak sehingga 8 hantaran asal terkini pemilik akaun (`getAuthorFeed`) sebelum Follow."""
         if profile_blob and is_non_malaysian_regional_account(profile_blob):
             return False, "ID_ACCOUNT", "", "", "", True
 
@@ -2066,10 +1999,9 @@ class BlueskyMalaysiaEngine:
     def evaluate_and_filter_accounts(
         self,
         candidate_map: Dict[str, Dict[str, Any]],
-        known_dids: Dict[str, str],
+        blocked_dids: Set[str],
     ) -> List[Dict[str, Any]]:
-        skip_statuses = {"FOLLOWED", "SKIPPED_NON_MY", "SKIPPED_INACTIVE", "SKIPPED_ID_LIKE_ONLY"}
-        all_dids = [d for d in candidate_map.keys() if known_dids.get(d) not in skip_statuses]
+        all_dids = [d for d in candidate_map.keys() if d not in blocked_dids]
         evaluated: List[Dict[str, Any]] = []
         now_utc = datetime.now(timezone.utc)
 
@@ -2125,7 +2057,6 @@ class BlueskyMalaysiaEngine:
                 has_verified_post = bool(c_info.get("has_verified_malay_post"))
                 from_verified_net = bool(c_info.get("from_verified_my_network"))
 
-                # Benarkan juga calon daripada rangkaian pengikut akaun Malaysia sah (bio ringkas/kosong)
                 is_eligible = (
                     has_verified_post
                     or (malay_word_hits >= 2)
@@ -2200,10 +2131,6 @@ class BlueskyMalaysiaEngine:
         return evaluated[:MAX_QUALIFIED_CANDIDATES]
 
     def follow_user(self, target_did: str) -> str:
-        """
-        Hanya mencipta rekod follow baharu (tiada sebarang fungsi unfollow).
-        Turut menyemak `viewer.following` secara langsung + auto-retry bila PDS timeout.
-        """
         if not target_did or target_did == self.did:
             return "SKIP_SELF"
 
@@ -2244,7 +2171,6 @@ class BlueskyMalaysiaEngine:
         return str(data["uri"])
 
     def like_post(self, post_uri: str, post_cid: str) -> str:
-        """Hanya mencipta rekod like baharu (tiada fungsi unlike)."""
         now_z = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         resp = self._req_with_retry(
             "POST",
@@ -2281,7 +2207,6 @@ def _build_balanced_keyword_plan(
     num_ai_calls: int = 8,
     round_label: str = "ROUND_1",
 ) -> List[Tuple[str, str, str]]:
-    """Membina pelan kata kunci dengan nisbah ketat 70% AI : 30% Templat Kurasi."""
     plan: List[Tuple[str, str, str]] = []
 
     ai_target = round(total_budget * AI_KEYWORD_RATIO) if use_ai else 0
@@ -2318,8 +2243,10 @@ def _execute_like_and_follow_batch(
     engine: BlueskyMalaysiaEngine,
     store: MalaysiaDiscoveryStore,
     already_followed_set: Set[str],
+    session_rejected_dids: Set[str],
     checked_author_dids: Set[str],
     liked_uris: Set[str],
+    liked_hashes: Set[str],
     liked_authors_this_run: Set[str],
     do_like: bool,
     do_follow: bool,
@@ -2335,16 +2262,21 @@ def _execute_like_and_follow_batch(
     delay: float,
     phase_label: str,
 ) -> Tuple[int, int, int, int, int, int]:
-    """Melaksanakan Like pada pos segar (utamakan penulis belum di-follow) & Follow akaun aktif MY."""
-    fresh_posts = [p for p in posts_pool if p["uri"] not in liked_uris]
+    """
+    Melaksanakan Like pada pos segar (utamakan penulis belum di-follow) & Follow akaun aktif MY.
+    Juga boleh dipanggil semula dalam mod fallback apabila kolam calon sudah habis.
+    """
+    fresh_posts = [
+        p for p in posts_pool
+        if p["uri"] not in liked_uris and p.get("sha256", "") not in liked_hashes
+    ]
     if not fresh_posts:
         return liked_done, followed_done, followed_from_likes, skipped_id_accounts, skipped_inactive, skipped_non_my
 
     random.shuffle(fresh_posts)
-    # Utamakan penulis BELUM di-follow supaya setiap Like berpeluang tinggi bertukar menjadi Follow
     fresh_posts.sort(
         key=lambda x: (
-            6 if (x.get("author_did") not in already_followed_set) else 0
+            7 if (x.get("author_did") not in already_followed_set and x.get("author_did") not in checked_author_dids) else 0
         ) + (
             0 if x.get("is_id_hint") else 4
         ) + (
@@ -2358,8 +2290,8 @@ def _execute_like_and_follow_batch(
     )
 
     need_likes_now = max(0, target_likes - liked_done) if do_like else 0
-    # Jika kuota Like sudah penuh tetapi kuota Follow masih ada, tetap boleh semak & follow penulis aktif daripada pos segar
-    scan_limit = need_likes_now if need_likes_now > 0 else max(0, (target_follows - followed_done) * 2)
+    need_follows_now = max(0, min(follow_cap_from_likes - followed_from_likes, target_follows - followed_done)) if do_follow else 0
+    scan_limit = max(need_likes_now, need_follows_now * 2)
     if scan_limit == 0:
         return liked_done, followed_done, followed_from_likes, skipped_id_accounts, skipped_inactive, skipped_non_my
 
@@ -2380,7 +2312,7 @@ def _execute_like_and_follow_batch(
         else:
             my_pool.append(p)
 
-    max_id_share = min(len(id_pool), max(2, scan_limit // 5))
+    max_id_share = min(len(id_pool), max(2, scan_limit // 6))
     selected_targets: List[Dict[str, Any]] = my_pool[: max(0, scan_limit - max_id_share)]
     selected_targets.extend(id_pool[: max(0, scan_limit - len(selected_targets))])
     if len(selected_targets) < scan_limit:
@@ -2400,25 +2332,27 @@ def _execute_like_and_follow_batch(
     )
 
     for idx, p in enumerate(selected_targets, 1):
-        if (not do_like or liked_done >= target_likes) and (not do_follow or followed_done >= target_follows):
+        if (not do_like or liked_done >= target_likes) and (
+            not do_follow or followed_done >= target_follows or followed_from_likes >= follow_cap_from_likes
+        ):
             break
 
         adid = str(p.get("author_did") or "")
         ahandle = str(p.get("author_handle") or "")
+        p_sha = str(p.get("sha256") or compute_post_sha256(adid, p.get("text", "")))
         author_key = (adid or ahandle).lower()
 
-        if do_like and liked_done < target_likes and p["uri"] not in liked_uris:
+        if do_like and liked_done < target_likes and p["uri"] not in liked_uris and p_sha not in liked_hashes:
             try:
                 engine.like_post(p["uri"], p["cid"])
                 liked_uris.add(p["uri"])
+                liked_hashes.add(p_sha)
                 liked_authors_this_run.add(author_key)
                 liked_done += 1
                 store.save_liked_post(
                     post_uri=p["uri"],
-                    post_cid=p["cid"],
-                    author_handle=ahandle,
-                    category=p["category"],
-                    snippet=p["text"],
+                    post_sha256=p_sha,
+                    author_did=adid,
                     liked_at_iso=datetime.now(tz=MYT).isoformat(),
                 )
                 console.print(
@@ -2447,90 +2381,50 @@ def _execute_like_and_follow_batch(
                 disp_name = str(prof.get("displayName") or ahandle).strip()
                 bio = re.sub(r"\s+", " ", str(prof.get("description") or "")).strip()
                 posts_cnt = int(prof.get("postsCount") or 0)
-                followers_cnt = int(prof.get("followersCount") or 0)
-                follows_cnt = int(prof.get("followsCount") or 0)
                 prof_blob = f"{ahandle} {disp_name} {bio} {p['text']}".strip()
 
                 if is_non_malaysian_regional_account(prof_blob):
                     skipped_id_accounts += 1
-                    store.save_account(
-                        {
-                            "did": adid,
-                            "handle": ahandle,
-                            "display_name": disp_name[:28],
-                            "category": p["category"],
-                            "followers": followers_cnt,
-                            "following": follows_cnt,
-                            "posts": posts_cnt,
-                            "follow_status": "SKIPPED_ID_LIKE_ONLY",
-                            "sample_post": p["text"],
-                        }
-                    )
+                    session_rejected_dids.add(adid)
                     console.print(f"     [yellow]🇮🇩 Akaun Indonesia (@{ahandle}) — kekal Like sahaja, tidak Follow.[/yellow]")
                 elif posts_cnt < MIN_POSTS_REQUIRED:
                     skipped_inactive += 1
+                    session_rejected_dids.add(adid)
                     console.print(f"     [dim]⏭️ @{ahandle} kurang {MIN_POSTS_REQUIRED} pos — kekal Like sahaja.[/dim]")
                 else:
                     is_retro_p = (p.get("category") == "GAMER_RETRO_HANDHELD_MY")
-                    is_alive, reason, last_iso, _, _, _ = engine.verify_account_recent_activity(
+                    is_alive, reason, _, _, _, _ = engine.verify_account_recent_activity(
                         did=adid,
                         allow_my_retro_english=is_retro_p,
                         profile_blob=f"{ahandle} {disp_name} {bio}".strip(),
                         known_malay_post_text=p["text"],
                     )
                     if not is_alive:
+                        session_rejected_dids.add(adid)
                         if reason == "ID_ACCOUNT":
                             skipped_id_accounts += 1
-                            st_db = "SKIPPED_ID_LIKE_ONLY"
                             console.print(f"     [yellow]🇮🇩 Akaun Indonesia (@{ahandle}) — kekal Like sahaja, tidak Follow.[/yellow]")
                         elif reason in ("FOREIGN_LANG", "NON_MY_PAGE"):
                             skipped_non_my += 1
-                            st_db = "SKIPPED_NON_MY"
                             console.print(f"     [dim]⏭️ Bukan akaun Malaysia (@{ahandle}) — kekal Like sahaja.[/dim]")
                         else:
                             skipped_inactive += 1
-                            st_db = "SKIPPED_INACTIVE"
                             console.print(f"     [dim]⏭️ Akaun tidak aktif >{MAX_INACTIVE_DAYS} hari (@{ahandle}) — kekal Like sahaja.[/dim]")
-                        store.save_account(
-                            {
-                                "did": adid,
-                                "handle": ahandle,
-                                "display_name": disp_name[:28],
-                                "category": p["category"],
-                                "followers": followers_cnt,
-                                "following": follows_cnt,
-                                "posts": posts_cnt,
-                                "last_post_iso": last_iso,
-                                "follow_status": st_db,
-                                "sample_post": p["text"],
-                            }
-                        )
                     else:
                         try:
-                            time.sleep(0.9)
+                            time.sleep(0.8)
                             follow_res = engine.follow_user(adid)
                             if follow_res == "ALREADY_FOLLOWING":
                                 already_followed_set.add(adid)
-                                console.print(f"     [dim]🛡️ @{ahandle} sudah di-follow (semakan langsung) — dilangkau.[/dim]")
+                                console.print(f"     [dim]🛡️ @{ahandle} sudah di-follow — dilangkau.[/dim]")
                             elif follow_res != "SKIP_SELF":
                                 already_followed_set.add(adid)
                                 followed_from_likes += 1
                                 followed_done += 1
-                                store.save_account(
-                                    {
-                                        "did": adid,
-                                        "handle": ahandle,
-                                        "display_name": disp_name[:28],
-                                        "category": p["category"],
-                                        "followers": followers_cnt,
-                                        "following": follows_cnt,
-                                        "posts": posts_cnt,
-                                        "last_post_iso": last_iso,
-                                        "score": 95,
-                                        "follow_status": "FOLLOWED",
-                                        "followed_at_iso": datetime.now(tz=MYT).isoformat(),
-                                        "sample_post": p["text"],
-                                    }
+                                store.save_followed_account(
+                                    did=adid,
+                                    handle=ahandle,
+                                    followed_at_iso=datetime.now(tz=MYT).isoformat(),
                                 )
                                 console.print(
                                     f"     [green]✅ [Follow via Like {followed_from_likes}/{follow_cap_from_likes} | "
@@ -2542,28 +2436,28 @@ def _execute_like_and_follow_batch(
                                 break
 
         if idx < len(selected_targets):
-            time.sleep(max(1.5, delay + random.uniform(-0.3, 1.0)))
+            time.sleep(max(1.4, delay + random.uniform(-0.3, 0.9)))
 
     return liked_done, followed_done, followed_from_likes, skipped_id_accounts, skipped_inactive, skipped_non_my
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="B22: Enjin Penemuan Komuniti, Pembeli & Tokoh Malaysia di Bluesky"
+        description="B22: Enjin Penemuan Komuniti & Peminat Malaysia di Bluesky (25 Follow + 40 Like)"
     )
     parser.add_argument("--dry-run", action="store_true", help="Imbas & tapis calon sahaja tanpa follow/like.")
     parser.add_argument("--follow", action="store_true", help="Follow calon aktif baharu Malaysia yang ditemui.")
     parser.add_argument("--like", action="store_true", help="Like hantaran segar secara organik & follow akaun MY aktif.")
     parser.add_argument("--engage", action="store_true", help="Aktifkan kedua-dua --follow dan --like sekali gus.")
     parser.add_argument("--follow-limit", type=int, default=25, help="Had tepat akaun baharu di-follow per run (lalai: 25).")
-    parser.add_argument("--like-limit", type=int, default=25, help="Had tepat pos di-like per run (lalai: 25).")
-    parser.add_argument("--delay", type=float, default=2.6, help="Jeda purata (saat) antara tindakan organik.")
+    parser.add_argument("--like-limit", type=int, default=40, help="Had tepat pos di-like per run (lalai: 40).")
+    parser.add_argument("--delay", type=float, default=2.4, help="Jeda purata (saat) antara tindakan organik.")
     parser.add_argument(
         "--category",
         type=str,
         default="auto",
         choices=["auto"] + list(MALAYSIA_CURATED_CATEGORIES.keys()),
-        help="Fokus kategori tertentu atau 'auto' untuk campuran pelbagai segmen Malaysia.",
+        help="Fokus kategori tertentu atau 'auto' untuk campuran 16 segmen Malaysia.",
     )
     parser.add_argument("--no-ai", action="store_true", help="Langkau model AI dan guna bank kata kunci DB.")
     args = parser.parse_args()
@@ -2574,9 +2468,10 @@ def main() -> None:
     do_follow = bool(args.follow or args.engage) and not args.dry_run
     do_like = bool(args.like or args.engage) and not args.dry_run
 
-    target_follows = max(1, min(40, args.follow_limit)) if do_follow else 0
-    target_likes = max(1, min(40, args.like_limit)) if do_like else 0
+    target_follows = max(1, min(50, args.follow_limit)) if do_follow else 0
+    target_likes = max(1, min(60, args.like_limit)) if do_like else 0
     like_follow_quota = int(round(target_follows * LIKE_TO_FOLLOW_SHARE)) if (do_follow and do_like) else 0
+    pool_follow_quota = max(0, target_follows - like_follow_quota)
 
     now_myt = datetime.now(tz=MYT)
     now_epoch = int(now_myt.timestamp())
@@ -2584,14 +2479,13 @@ def main() -> None:
 
     store = MalaysiaDiscoveryStore(DISCOVERY_DB_PATH)
     novelty_guard = B22KeywordNoveltyGuard(store=store, session_id=session_id)
-    liked_uris = store.get_liked_uris()
+    liked_uris, liked_hashes = store.get_liked_uris_and_hashes()
 
     console.print(
         Panel.fit(
             "[bold cyan]PS2-RETRO-NOSTALGIA :: PENEMUAN KOMUNITI & PEMINAT MALAYSIA (B22)[/bold cyan]\n"
-            f"[dim]Persekitaran: {run_env} | Akaun: @{BSKY_HANDLE} | Kategori: {args.category} | "
-            f"Kolam: {MAX_QUALIFIED_CANDIDATES} | Sasaran: {target_follows} Follow ({like_follow_quota} via Like + "
-            f"{max(0, target_follows - like_follow_quota)} Kolam) + {target_likes} Like[/dim]",
+            f"[dim]Persekitaran: {run_env} | Akaun: @{BSKY_HANDLE} | Kategori: {args.category} (16 Segmen)\n"
+            f"Sasaran: {target_follows} Follow ({like_follow_quota} via Like + {pool_follow_quota} via Kolam + Fallback Like) & {target_likes} Like[/dim]",
             border_style="cyan",
         )
     )
@@ -2602,14 +2496,18 @@ def main() -> None:
     with console.status("[cyan]Menyegerakkan senarai following semasa untuk perlindungan sifar unfollow/re-follow...[/cyan]"):
         live_follows = engine.fetch_current_following_dids(max_pages=50)
         store.sync_live_follows_into_db(live_follows, now_myt.isoformat())
-    known_dids = store.get_known_dids()
-    already_followed_set = {d for d, st in known_dids.items() if st == "FOLLOWED"}
+    already_followed_set = store.get_followed_dids()
+    session_rejected_dids: Set[str] = set()
+
+    def _blocked_dids() -> Set[str]:
+        return already_followed_set | session_rejected_dids
+
     console.print(
-        f"[dim]🛡️ Perlindungan Aktif: {len(already_followed_set)} akaun sudah di-follow & "
-        f"{len(liked_uris)} pos sudah di-like dikecualikan | Rujukan AI: {AI_SESSION_JSON.name}[/dim]"
+        f"[dim]🛡️ Perlindungan DB Ringan: {len(already_followed_set)} akaun sudah di-follow & "
+        f"{len(liked_uris)} pos ({len(liked_hashes)} SHA-256) dikecualikan[/dim]"
     )
 
-    # Pusingan #1: Nisbah 70% AI (8 panggilan mikro x 3-4 kata kunci) + 30% Templat Kurasi
+    # Pusingan #1: Nisbah 70% AI + 30% Templat Kurasi merentasi 16 Kategori Malaysia
     used_kw_set: Set[str] = set()
     keyword_plan = _build_balanced_keyword_plan(
         store=store,
@@ -2644,23 +2542,23 @@ def main() -> None:
         sweep_added = engine.sweep_malay_core_posts(
             candidate_map=cand_map,
             interesting_posts=interesting_posts,
-            num_terms=8,
+            num_terms=10,
         )
         thread_added = engine.harvest_viral_thread_commenters(
             interesting_posts=interesting_posts,
             candidate_map=cand_map,
-            known_dids=known_dids,
-            max_threads=8,
+            blocked_dids=_blocked_dids(),
+            max_threads=10,
         )
-        candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, known_dids=known_dids)
+        candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, blocked_dids=_blocked_dids())
 
     console.print(
         f"[cyan]📡 Sapuan Suapan BM & Pengulas Thread: +{sweep_added} penulis BM & +{thread_added} pengulas aktif ditemui.[/cyan]"
     )
 
-    # Pusingan #2 & #3 (4 panggilan mikro AI pada Pusingan #2 + 30% templat)
+    # Pusingan #2 & #3 untuk meluaskan kolam pos segar (>= 60 pos) dan kolam calon
     for topup_round in (2, 3):
-        if len(candidates) >= max(350, target_follows * 14) and len(interesting_posts) >= max(100, target_likes * 4):
+        if len(candidates) >= max(350, target_follows * 14) and len(interesting_posts) >= max(110, target_likes * 3):
             break
         extra_plan = _build_balanced_keyword_plan(
             store=store,
@@ -2676,7 +2574,7 @@ def main() -> None:
         if extra_plan:
             console.print(
                 f"[cyan]🔄 Menambah {len(extra_plan)} kata kunci pusingan #{topup_round} "
-                f"untuk meluaskan kolam calon aktif Malaysia ({len(candidates)}/{MAX_QUALIFIED_CANDIDATES})...[/cyan]"
+                f"untuk meluaskan kolam calon aktif Malaysia ({len(candidates)}/{MAX_QUALIFIED_CANDIDATES} | Pos Segar: {len(interesting_posts)})...[/cyan]"
             )
             extra_cands, extra_posts = engine.search_malaysian_posts_and_actors(
                 keyword_plan=extra_plan,
@@ -2691,46 +2589,36 @@ def main() -> None:
                 if ep["uri"] not in seen_u:
                     interesting_posts.append(ep)
                     seen_u.add(ep["uri"])
-            candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, known_dids=known_dids)
+            candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, blocked_dids=_blocked_dids())
 
-    # Peluasan rangkaian komuniti daripada AKAUN MALAYSIA YANG DISAHKAN ADA POS CERITA BM
-    # Jika calon layak masih < 100/400, teruskan gelombang tambahan sehingga mencapai >= 120/400
+    # Peluasan rangkaian komuniti daripada calon Malaysia yang disahkan aktif
     used_network_seeds: Set[str] = set()
-    for net_wave in range(1, 4):
+    for net_wave in range(1, 3):
         if len(candidates) >= MIN_QUALIFIED_POOL_TARGET and net_wave > 1:
             break
         if len(candidates) >= 380:
             break
 
-        db_seed_limit = 10 if net_wave == 1 else 25
-        db_my_seed_objs = [
-            {"did": d, "handle": "", "profile_blob": ""}
-            for d in store.get_verified_malaysian_seed_dids(limit=db_seed_limit)
-        ]
         cand_my_seed_objs = [
             c
             for c in candidates
             if c.get("has_verified_malay_post")
             or str(c.get("handle", "")).endswith(".my")
             or int(c.get("my_loc_hits", 0)) >= 1
-        ][:12]
-
-        combined_seed_objs = cand_my_seed_objs + db_my_seed_objs
-        if not combined_seed_objs:
+        ][:14]
+        if not cand_my_seed_objs:
             break
 
-        seeds_quota = 10 if net_wave == 1 else 12
-        pages_per_seed = 2 if net_wave == 1 else 3
         added_net, verified_cnt = engine.harvest_malaysian_network_neighbors(
-            seed_candidates=combined_seed_objs,
+            seed_candidates=cand_my_seed_objs,
             candidate_map=cand_map,
-            known_dids=known_dids,
-            max_verified_seeds=seeds_quota,
-            max_pages_per_seed=pages_per_seed,
+            blocked_dids=_blocked_dids(),
+            max_verified_seeds=10,
+            max_pages_per_seed=2,
             used_seed_dids=used_network_seeds,
         )
         if added_net > 0:
-            candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, known_dids=known_dids)
+            candidates = engine.evaluate_and_filter_accounts(candidate_map=cand_map, blocked_dids=_blocked_dids())
             console.print(
                 f"[cyan]🕸️ Rangkaian Komuniti Malaysia Sah (Gelombang #{net_wave} | {verified_cnt} benih MY): "
                 f"+{added_net} calon baharu → Kolam layak kini [bold]{len(candidates)}/{MAX_QUALIFIED_CANDIDATES}[/bold][/cyan]"
@@ -2738,12 +2626,9 @@ def main() -> None:
         elif verified_cnt == 0:
             break
 
-    for c in candidates:
-        store.save_account(c)
-
     top_view = candidates[:35]
     tbl = Table(
-        title=f"Calon Baharu Komuniti & Penulis Bahasa Melayu Malaysia ({len(candidates)}/{MAX_QUALIFIED_CANDIDATES} layak | Paparan Top {len(top_view)})",
+        title=f"Calon Baharu Komuniti & Penulis Bahasa Melayu Malaysia ({len(candidates)}/{MAX_QUALIFIED_CANDIDATES} layak | Pos Segar: {len(interesting_posts)})",
         box=box.ROUNDED,
         header_style="bold green",
     )
@@ -2769,18 +2654,18 @@ def main() -> None:
     console.print(tbl)
 
     if not (do_follow or do_like):
-        _clean_wal(LEDGER_DB_PATH)
+        _clean_wal(DISCOVERY_DB_PATH)
         console.print(
             Panel(
-                "[bold green]Simulasi Selesai! Untuk jalankan mod organik penuh (25 Follow [15 via Like + 10 Kolam] + 25 Like):[/bold green]\n"
-                "[cyan]python3 live-engine-bsky/B22_bsky_malaysia_community_discovery.py --engage --follow-limit 25 --like-limit 25[/cyan]",
+                "[bold green]Simulasi Selesai! Untuk jalankan mod organik penuh (25 Follow [15 via Like + 10 Kolam] + 40 Like):[/bold green]\n"
+                "[cyan]python3 live-engine-bsky/B22_bsky_malaysia_community_discovery.py --engage --follow-limit 25 --like-limit 40[/cyan]",
                 border_style="green",
             )
         )
         return
 
     # ==========================================================================
-    # FASA 1: LIKE POS SEGAR (<= 45 HARI) + FOLLOW AKAUN MALAYSIA AKTIF (SASARAN 15/25)
+    # FASA 1: 40 LIKE POS SEGAR + 15 FOLLOW DARIPADA LIKE
     # ==========================================================================
     liked_done = 0
     followed_done = 0
@@ -2804,8 +2689,10 @@ def main() -> None:
             engine=engine,
             store=store,
             already_followed_set=already_followed_set,
+            session_rejected_dids=session_rejected_dids,
             checked_author_dids=checked_author_dids,
             liked_uris=liked_uris,
+            liked_hashes=liked_hashes,
             liked_authors_this_run=liked_authors_this_run,
             do_like=do_like,
             do_follow=do_follow,
@@ -2819,11 +2706,11 @@ def main() -> None:
             skipped_inactive=skipped_inactive,
             skipped_non_my=skipped_non_my,
             delay=args.delay,
-            phase_label="FASA 1 (Like & Follow Utama)",
+            phase_label=f"FASA 1 ({target_likes} Like & {like_follow_quota} Follow via Like)",
         )
 
     # ==========================================================================
-    # FASA 2: LENGKAPKAN BAKI FOLLOWER DARIPADA KOLAM 400 CALON LAYAK MALAYSIA
+    # FASA 2: 10 FOLLOW DARIPADA KOLAM CALON AKTIF MALAYSIA
     # ==========================================================================
     followed_from_pool = 0
     if do_follow and followed_done < target_follows and candidates:
@@ -2840,40 +2727,34 @@ def main() -> None:
                 continue
 
             checked_author_dids.add(cand["did"])
-            is_alive, reason, last_iso, top_uri, top_cid, top_already_liked = engine.verify_account_recent_activity(
+            is_alive, reason, _, top_uri, top_cid, top_already_liked = engine.verify_account_recent_activity(
                 did=cand["did"],
                 allow_my_retro_english=bool(cand.get("allow_my_retro_english")),
                 profile_blob=str(cand.get("profile_blob") or ""),
                 known_malay_post_text=str(cand.get("sample_post") or "") if cand.get("has_verified_malay_post") else "",
             )
             if not is_alive:
+                session_rejected_dids.add(cand["did"])
                 if reason == "ID_ACCOUNT":
                     skipped_id_accounts += 1
-                    cand["follow_status"] = "SKIPPED_ID_LIKE_ONLY"
                     console.print(f"  [dim]⏭️ Langkau @{cand['handle']} (akaun Indonesia)[/dim]")
                 elif reason in ("FOREIGN_LANG", "NON_MY_PAGE"):
                     skipped_non_my += 1
-                    cand["follow_status"] = "SKIPPED_NON_MY"
                     console.print(
                         f"  [dim]⏭️ Langkau @{cand['handle']} (tiada hantaran Bahasa Melayu / identiti MY dalam pos terkini)[/dim]"
                     )
                 else:
                     skipped_inactive += 1
-                    cand["follow_status"] = "SKIPPED_INACTIVE"
                     console.print(
                         f"  [dim]⏭️ Langkau @{cand['handle']} (akaun tidak aktif >{MAX_INACTIVE_DAYS} hari)[/dim]"
                     )
-                cand["last_post_iso"] = last_iso
-                store.save_account(cand)
-                time.sleep(0.30)
+                time.sleep(0.25)
                 continue
 
             try:
                 follow_res = engine.follow_user(cand["did"])
                 if follow_res == "ALREADY_FOLLOWING":
                     already_followed_set.add(cand["did"])
-                    cand["follow_status"] = "FOLLOWED"
-                    store.save_account(cand)
                     continue
                 if follow_res == "SKIP_SELF":
                     continue
@@ -2881,17 +2762,19 @@ def main() -> None:
                 already_followed_set.add(cand["did"])
                 followed_from_pool += 1
                 followed_done += 1
-                cand["follow_status"] = "FOLLOWED"
-                cand["followed_at_iso"] = datetime.now(tz=MYT).isoformat()
-                cand["last_post_iso"] = last_iso
-                store.save_account(cand)
+                store.save_followed_account(
+                    did=cand["did"],
+                    handle=cand["handle"],
+                    followed_at_iso=datetime.now(tz=MYT).isoformat(),
+                )
                 console.print(
-                    f"  [green]✅ [Follow Kolam {followed_from_pool} | Jumlah {followed_done}/{target_follows}] "
+                    f"  [green]✅ [Follow Kolam {followed_from_pool}/{pool_follow_quota} | Jumlah {followed_done}/{target_follows}] "
                     f"Follow baharu @{cand['handle']}[/green] "
                     f"[dim]({cand['category']} | Pos: {cand['posts']} | Skor: {cand['score']})[/dim]"
                 )
 
                 cand_author_key = str(cand.get("did") or cand.get("handle") or "").lower()
+                p_sha_top = compute_post_sha256(cand["did"], cand.get("sample_post", ""))
                 if (
                     do_like
                     and liked_done < target_likes
@@ -2900,18 +2783,18 @@ def main() -> None:
                     and top_cid
                     and not top_already_liked
                     and top_uri not in liked_uris
+                    and p_sha_top not in liked_hashes
                 ):
-                    time.sleep(1.0)
+                    time.sleep(0.9)
                     engine.like_post(top_uri, top_cid)
                     liked_uris.add(top_uri)
+                    liked_hashes.add(p_sha_top)
                     liked_authors_this_run.add(cand_author_key)
                     liked_done += 1
                     store.save_liked_post(
                         post_uri=top_uri,
-                        post_cid=top_cid,
-                        author_handle=cand["handle"],
-                        category=cand["category"],
-                        snippet=cand["sample_post"],
+                        post_sha256=p_sha_top,
+                        author_did=cand["did"],
                         liked_at_iso=datetime.now(tz=MYT).isoformat(),
                     )
                     console.print(f"     [magenta]❤️ [{liked_done}/{target_likes}] Like pos Melayu terkini @{cand['handle']}[/magenta]")
@@ -2922,25 +2805,67 @@ def main() -> None:
                     console.print("[bold red]⚠️ Had kadar Bluesky dicapai. Menghentikan sesi dengan selamat.[/bold red]")
                     break
 
-            time.sleep(max(1.8, args.delay + random.uniform(-0.3, 1.2)))
+            time.sleep(max(1.6, args.delay + random.uniform(-0.3, 1.0)))
 
-        # ======================================================================
-        # FASA 3: 3x AUTO FOLLOW TOP-UP (LENGKAP DENGAN POST LIKE & FOLLOW)
-        # ======================================================================
+    # ==========================================================================
+    # FASA 3 (FALLBACK): JIKA KOLAM BELUM CUKUP 25 FOLLOW, SAMBUNG FOLLOW DARI LIKE SEMULA
+    # ==========================================================================
+    if do_follow and followed_done < target_follows:
+        still_need = target_follows - followed_done
+        console.print(
+            f"\n[bold yellow]🔁 FASA 3 (Fallback Follow dari Like Semula): Kolam calon habis pada {followed_done}/{target_follows}. "
+            f"Menyambung semakan & Follow penulis aktif Malaysia daripada pos segar untuk baki {still_need} follower...[/bold yellow]"
+        )
+
+        # 1)habiskan dahulu baki `interesting_posts` sedia ada dengan had `follow_cap_from_likes = target_follows` (25)
+        if interesting_posts:
+            (
+                liked_done,
+                followed_done,
+                followed_from_likes,
+                skipped_id_accounts,
+                skipped_inactive,
+                skipped_non_my,
+            ) = _execute_like_and_follow_batch(
+                posts_pool=interesting_posts,
+                engine=engine,
+                store=store,
+                already_followed_set=already_followed_set,
+                session_rejected_dids=session_rejected_dids,
+                checked_author_dids=checked_author_dids,
+                liked_uris=liked_uris,
+                liked_hashes=liked_hashes,
+                liked_authors_this_run=liked_authors_this_run,
+                do_like=do_like,
+                do_follow=do_follow,
+                target_likes=target_likes,
+                target_follows=target_follows,
+                follow_cap_from_likes=target_follows,
+                liked_done=liked_done,
+                followed_done=followed_done,
+                followed_from_likes=followed_from_likes,
+                skipped_id_accounts=skipped_id_accounts,
+                skipped_inactive=skipped_inactive,
+                skipped_non_my=skipped_non_my,
+                delay=args.delay,
+                phase_label="FASA 3A (Baki Suapan Segar -> Follow via Like)",
+            )
+
+        # 2) Jika masih belum cukup 25 follow, tarik gelombang carian baharu (Like & Follow)
         for topup_idx in range(1, MAX_TOPUP_ROUNDS + 1):
             if followed_done >= target_follows:
                 break
             still_need = target_follows - followed_done
             console.print(
-                f"\n[bold cyan]🔄 Auto Follow Top-Up #{topup_idx}/{MAX_TOPUP_ROUNDS}: Mencari baki {still_need} follower "
-                f"(Like & Follow Pos Segar + Kolam Baharu)...[/bold cyan]"
+                f"\n[bold cyan]🔄 FASA 3B Top-Up #{topup_idx}/{MAX_TOPUP_ROUNDS}: Mencari baki {still_need} follower "
+                f"(Carian Segar -> Like & Follow)...[/bold cyan]"
             )
 
             em_plan = _build_balanced_keyword_plan(
                 store=store,
                 novelty_guard=novelty_guard,
                 category_filter=args.category,
-                total_budget=16,
+                total_budget=18,
                 use_ai=(not args.no_ai and topup_idx == 1),
                 exclude_keywords=used_kw_set,
                 curated_tag=f"TOPUP_R{topup_idx}",
@@ -2958,16 +2883,15 @@ def main() -> None:
             engine.sweep_malay_core_posts(
                 candidate_map=em_cands,
                 interesting_posts=em_posts,
-                num_terms=4,
+                num_terms=5,
             )
             engine.harvest_viral_thread_commenters(
                 interesting_posts=em_posts,
                 candidate_map=em_cands,
-                known_dids=known_dids,
-                max_threads=5,
+                blocked_dids=_blocked_dids(),
+                max_threads=6,
             )
 
-            # 1) Jalankan Like & Follow terlebih dahulu pada pos segar yang ditemui dalam pusingan Top-Up ini
             if em_posts and followed_done < target_follows:
                 (
                     liked_done,
@@ -2981,8 +2905,10 @@ def main() -> None:
                     engine=engine,
                     store=store,
                     already_followed_set=already_followed_set,
+                    session_rejected_dids=session_rejected_dids,
                     checked_author_dids=checked_author_dids,
                     liked_uris=liked_uris,
+                    liked_hashes=liked_hashes,
                     liked_authors_this_run=liked_authors_this_run,
                     do_like=do_like,
                     do_follow=do_follow,
@@ -2996,92 +2922,17 @@ def main() -> None:
                     skipped_inactive=skipped_inactive,
                     skipped_non_my=skipped_non_my,
                     delay=args.delay,
-                    phase_label=f"Top-Up #{topup_idx} (Like & Follow)",
+                    phase_label=f"FASA 3B Top-Up #{topup_idx} (Follow via Like)",
                 )
-
-            if followed_done >= target_follows:
-                break
-
-            # 2) Lengkapkan lagi daripada baki calon dinilai dalam pusingan Top-Up ini
-            known_dids = store.get_known_dids()
-            em_evaluated = engine.evaluate_and_filter_accounts(candidate_map=em_cands, known_dids=known_dids)
-            for cand in em_evaluated:
-                if followed_done >= target_follows:
-                    break
-                if cand["did"] in already_followed_set or cand["did"] in checked_author_dids:
-                    continue
-                checked_author_dids.add(cand["did"])
-                is_alive, reason, last_iso, top_uri, top_cid, top_already_liked = engine.verify_account_recent_activity(
-                    did=cand["did"],
-                    allow_my_retro_english=bool(cand.get("allow_my_retro_english")),
-                    profile_blob=str(cand.get("profile_blob") or ""),
-                    known_malay_post_text=str(cand.get("sample_post") or "") if cand.get("has_verified_malay_post") else "",
-                )
-                if not is_alive:
-                    cand["follow_status"] = (
-                        "SKIPPED_ID_LIKE_ONLY"
-                        if reason == "ID_ACCOUNT"
-                        else ("SKIPPED_NON_MY" if reason in ("FOREIGN_LANG", "NON_MY_PAGE") else "SKIPPED_INACTIVE")
-                    )
-                    cand["last_post_iso"] = last_iso
-                    store.save_account(cand)
-                    continue
-                try:
-                    follow_res = engine.follow_user(cand["did"])
-                    if follow_res in ("ALREADY_FOLLOWING", "SKIP_SELF"):
-                        already_followed_set.add(cand["did"])
-                        continue
-                    already_followed_set.add(cand["did"])
-                    followed_from_pool += 1
-                    followed_done += 1
-                    cand["follow_status"] = "FOLLOWED"
-                    cand["followed_at_iso"] = datetime.now(tz=MYT).isoformat()
-                    cand["last_post_iso"] = last_iso
-                    store.save_account(cand)
-                    console.print(
-                        f"  [green]✅ [Follow Top-Up #{topup_idx} | Jumlah {followed_done}/{target_follows}] "
-                        f"Follow baharu @{cand['handle']}[/green] "
-                        f"[dim]({cand['category']} | Pos: {cand['posts']} | Skor: {cand['score']})[/dim]"
-                    )
-
-                    cand_author_key = str(cand.get("did") or cand.get("handle") or "").lower()
-                    if (
-                        do_like
-                        and liked_done < target_likes
-                        and cand_author_key not in liked_authors_this_run
-                        and top_uri
-                        and top_cid
-                        and not top_already_liked
-                        and top_uri not in liked_uris
-                    ):
-                        time.sleep(0.9)
-                        engine.like_post(top_uri, top_cid)
-                        liked_uris.add(top_uri)
-                        liked_authors_this_run.add(cand_author_key)
-                        liked_done += 1
-                        store.save_liked_post(
-                            post_uri=top_uri,
-                            post_cid=top_cid,
-                            author_handle=cand["handle"],
-                            category=cand["category"],
-                            snippet=cand["sample_post"],
-                            liked_at_iso=datetime.now(tz=MYT).isoformat(),
-                        )
-                        console.print(f"     [magenta]❤️ [{liked_done}/{target_likes}] Like pos Melayu terkini @{cand['handle']}[/magenta]")
-                except Exception as exc:
-                    if "429" in str(exc) or "RateLimit" in str(exc):
-                        break
-                time.sleep(max(1.8, args.delay + random.uniform(-0.3, 1.1)))
 
     _clean_wal(DISCOVERY_DB_PATH)
-    _clean_wal(LEDGER_DB_PATH)
+    db_size_kb = round(DISCOVERY_DB_PATH.stat().st_size / 1024.0, 1) if DISCOVERY_DB_PATH.exists() else 0.0
 
     report = {
         "session_id": session_id,
         "run_at_iso": now_myt.isoformat(),
         "run_env": run_env,
         "category": args.category,
-        "max_candidate_pool": MAX_QUALIFIED_CANDIDATES,
         "keywords_used": [k[0] for k in keyword_plan],
         "ai_session_ref_json": str(AI_SESSION_JSON),
         "candidates_found": len(candidates),
@@ -3093,14 +2944,16 @@ def main() -> None:
         "skipped_inactive": skipped_inactive,
         "skipped_non_my": skipped_non_my,
         "db_path": str(DISCOVERY_DB_PATH),
+        "db_size_kb": db_size_kb,
     }
     LAST_REPORT_JSON.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
     console.print(
         f"\n[bold green]🎉 Selesai Sesi B22 ({run_env})![/bold green] "
         f"Follow Baharu: [bold]{followed_done}/{target_follows}[/bold] "
-        f"(Dari Like: [bold]{followed_from_likes}[/bold] + Kolam 400: [bold]{followed_from_pool}[/bold]) | "
+        f"(Dari Like: [bold]{followed_from_likes}[/bold] + Kolam: [bold]{followed_from_pool}[/bold]) | "
         f"Like: [bold]{liked_done}/{target_likes}[/bold] | "
+        f"Saiz DB Ringan: [bold]{db_size_kb} KB[/bold] | "
         f"Akaun ID (Like Sahaja): [bold]{skipped_id_accounts}[/bold] | "
         f"Tapis Bukan-MY: [bold]{skipped_non_my}[/bold] | "
         f"Tapis Tidak Aktif: [bold]{skipped_inactive}[/bold]"

@@ -34,9 +34,9 @@ on:
         default: "25"
         type: string
       like_limit:
-        description: "Bilangan tepat pos di-like setiap run (lalai: 55)"
+        description: "Bilangan tepat pos di-like setiap run (lalai: 40)"
         required: false
-        default: "55"
+        default: "40"
         type: string
 
 permissions:
@@ -70,7 +70,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install python-dotenv requests rich upstash-vector huggingface-hub llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 
-      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (25 Follow Baharu + 55 Like)
+      - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (25 Follow Baharu + 40 Like)
         env:
           REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
           VECTOR_ACCOUNTS_JSON: ${{ secrets.VECTOR_ACCOUNTS_JSON }}
@@ -81,7 +81,7 @@ jobs:
           L_LIM="${{ github.event.inputs.like_limit }}"
           CAT_IN="${{ github.event.inputs.category }}"
           [ -z "$F_LIM" ] && F_LIM="25"
-          [ -z "$L_LIM" ] && L_LIM="55"
+          [ -z "$L_LIM" ] && L_LIM="40"
           [ -z "$CAT_IN" ] && CAT_IN="auto"
 
           EXTRA_ARGS="--engage --follow-limit $F_LIM --like-limit $L_LIM --category $CAT_IN"
