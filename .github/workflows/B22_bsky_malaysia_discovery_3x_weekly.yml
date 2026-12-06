@@ -2,9 +2,10 @@ name: B22 - Penemuan Organik Komuniti Malaysia Bluesky (3x Seminggu 4:10 Pagi MY
 
 on:
   schedule:
-# Setiap hari (1 kali sehari) pada jam 04:10 pagi MYT
-    # 04:10 MYT (UTC+8) = 20:10 UTC hari sebelumnya
-    - cron: "10 20 * * *"
+   # Setiap hari (2 kali sehari) pada jam 02:10 pagi dan 04:10 pagi MYT
+   # 02:10 MYT (UTC+8) = 18:10 UTC hari sebelumnya
+   # 04:10 MYT (UTC+8) = 20:10 UTC hari sebelumnya
+    - cron: "10 18,20 * * *"
 
   workflow_dispatch:
     inputs:
