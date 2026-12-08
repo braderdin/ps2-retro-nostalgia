@@ -9,8 +9,9 @@
 #      Upstash Redis (`ps2n_threads_auth:active_token_permanent`) atau `.env.local`.
 # 2. Pengumpulan Komen Pengikut & Sebutan Sebenar pada `@ps2retro.my`:
 #    - Mengimbas hantaran terkini `@ps2retro.my` (`GET /v1.0/{user_id}/threads`)
-#      dan mengekstrak komen pengikut (`/{media_id}/replies` & `/{media_id}/conversation`)
-#      beserta teks pos asal sebagai konteks perbualan.
+#      dan mengekstrak komen pengikut (`/{media_id}/conversation` & `/{media_id}/replies`)
+#      beserta medan `replied_to` bagi melangkau komen yang sudah dibalas sendiri
+#      secara manual.
 #    - Mengimbas sebutan masuk (`GET /v1.0/{user_id}/mentions`) daripada komuniti.
 #    - Berfungsi 100% dalam mod Development/Live Meta menggunakan skop sedia ada
 #      (`threads_basic`, `threads_read_replies`, `threads_manage_replies`,
@@ -492,6 +493,15 @@ def _parse_iso_age_days(iso_str: str, now_utc: datetime) -> Optional[float]:
         return None
 
 
+def _extract_replied_to_id(item: Dict[str, Any]) -> str:
+    rt = item.get("replied_to")
+    if isinstance(rt, dict):
+        return str(rt.get("id") or "").strip()
+    if isinstance(rt, str):
+        return rt.strip()
+    return ""
+
+
 def classify_eligible_follower_interaction(
     text: str,
     username: str,
@@ -517,7 +527,6 @@ def classify_eligible_follower_interaction(
         region_bucket = "INTL"
         post_lang = "EN"
     else:
-        # Komen pendek/emoji pada pos Bahasa Melayu @ps2retro.my dilayan mesra dalam BM
         region_bucket = "MY"
         post_lang = "BM"
 
@@ -532,6 +541,7 @@ class ThreadsFollowerEngagementClient:
         self.scanned_own_posts = 0
         self.raw_replies_seen = 0
         self.raw_mentions_seen = 0
+        self.skipped_manual_replied = 0
 
     def _get(self, path: str, params: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         full_params = dict(params)
@@ -554,6 +564,21 @@ class ThreadsFollowerEngagementClient:
         candidates: List[Dict[str, Any]] = []
         seen_ids: Set[str] = set()
         session_user_counts: Dict[str, int] = dict(user_counts_24h)
+        manually_replied_target_ids: Set[str] = set()
+
+        # 1. Baca hantaran & rekod balasan terkini @ps2retro.my (`/{user_id}/threads`)
+        st_t, data_t = self._get(
+            f"{self.user_id}/threads",
+            {"fields": "id,text,timestamp,has_replies,is_reply,replied_to", "limit": 30},
+        )
+        own_items = data_t.get("data") if (st_t == 200 and isinstance(data_t.get("data"), list)) else []
+        for own_item in own_items:
+            if own_item.get("is_reply"):
+                rt_id = _extract_replied_to_id(own_item)
+                if rt_id:
+                    manually_replied_target_ids.add(rt_id)
+
+        reply_fields = "id,username,text,timestamp,media_type,media_url,thumbnail_url,permalink,hide_status,replied_to"
 
         def _try_ingest(
             item: Dict[str, Any],
@@ -567,6 +592,9 @@ class ThreadsFollowerEngagementClient:
             if not tid or not uname or tid in replied_ids or tid in seen_ids:
                 return False
             if uname.lower() == self.username.lower():
+                return False
+            if tid in manually_replied_target_ids:
+                self.skipped_manual_replied += 1
                 return False
 
             hide_status = str(item.get("hide_status") or "").upper()
@@ -618,15 +646,8 @@ class ThreadsFollowerEngagementClient:
             )
             return True
 
-        # 1. Imbas komen masuk pada pos-pos terkini @ps2retro.my (`/{user_id}/threads` -> `/{id}/replies` & `/conversation`)
-        st_t, data_t = self._get(
-            f"{self.user_id}/threads",
-            {"fields": "id,text,timestamp,has_replies,is_reply", "limit": 25},
-        )
-        own_posts = data_t.get("data") if (st_t == 200 and isinstance(data_t.get("data"), list)) else []
-        reply_fields = "id,username,text,timestamp,media_type,media_url,thumbnail_url,permalink,hide_status"
-
-        for own_post in own_posts:
+        # 2. Imbas `/{media_id}/conversation` & `/{media_id}/replies` pada pos induk @ps2retro.my
+        for own_post in own_items:
             if len(candidates) >= target_pool_size:
                 break
             if own_post.get("is_reply"):
@@ -637,37 +658,49 @@ class ThreadsFollowerEngagementClient:
             self.scanned_own_posts += 1
             parent_txt = re.sub(r"\s+", " ", str(own_post.get("text") or "")).strip()
 
-            # Semak direct replies (`/{media_id}/replies`)
-            st_r, data_r = self._get(f"{oid}/replies", {"fields": reply_fields, "limit": 25})
-            if st_r == 200 and isinstance(data_r.get("data"), list):
-                for rep in data_r["data"]:
-                    self.raw_replies_seen += 1
-                    _try_ingest(
-                        rep,
-                        source_mode="komen_pos_sendiri",
-                        parent_post_text=parent_txt,
-                        parent_post_id=oid,
-                    )
+            conv_items: List[Dict[str, Any]] = []
+            st_c, data_c = self._get(f"{oid}/conversation", {"fields": reply_fields, "limit": 50})
+            if st_c == 200 and isinstance(data_c.get("data"), list):
+                conv_items = list(data_c["data"])
+                # Kesan semua komen yang sudah mempunyai balasan daripada `@ps2retro.my` melalui `replied_to`
+                for c_row in conv_items:
+                    c_uname = str(c_row.get("username") or "").strip().lstrip("@").lower()
+                    if c_uname == self.username.lower():
+                        rt_id = _extract_replied_to_id(c_row)
+                        if rt_id and rt_id != oid:
+                            manually_replied_target_ids.add(rt_id)
 
-            # Semak perbualan berangkai (`/{media_id}/conversation`) supaya balasan susulan pengikut tidak terlepas
+            for c_row in conv_items:
+                if len(candidates) >= target_pool_size:
+                    break
+                self.raw_replies_seen += 1
+                _try_ingest(
+                    c_row,
+                    source_mode="perbualan_pos_sendiri",
+                    parent_post_text=parent_txt,
+                    parent_post_id=oid,
+                )
+
             if len(candidates) < target_pool_size:
-                st_c, data_c = self._get(f"{oid}/conversation", {"fields": reply_fields, "limit": 25})
-                if st_c == 200 and isinstance(data_c.get("data"), list):
-                    for conv_item in data_c["data"]:
+                st_r, data_r = self._get(f"{oid}/replies", {"fields": reply_fields, "limit": 25})
+                if st_r == 200 and isinstance(data_r.get("data"), list):
+                    for rep in data_r["data"]:
+                        if len(candidates) >= target_pool_size:
+                            break
                         self.raw_replies_seen += 1
                         _try_ingest(
-                            conv_item,
-                            source_mode="perbualan_pos_sendiri",
+                            rep,
+                            source_mode="komen_pos_sendiri",
                             parent_post_text=parent_txt,
                             parent_post_id=oid,
                         )
             time.sleep(0.12)
 
-        # 2. Imbas sebutan masuk kepada @ps2retro.my (`/{user_id}/mentions`)
+        # 3. Imbas sebutan masuk kepada @ps2retro.my (`/{user_id}/mentions`)
         if len(candidates) < target_pool_size:
             st_m, data_m = self._get(
                 f"{self.user_id}/mentions",
-                {"fields": "id,username,text,timestamp,media_type,media_url,thumbnail_url,permalink", "limit": 25},
+                {"fields": "id,username,text,timestamp,media_type,media_url,thumbnail_url,permalink,replied_to", "limit": 25},
             )
             if st_m == 200 and isinstance(data_m.get("data"), list):
                 for m_item in data_m["data"]:
@@ -679,7 +712,6 @@ class ThreadsFollowerEngagementClient:
                         parent_post_id="",
                     )
 
-        # Utamakan komen/sebutan paling baharu
         candidates.sort(key=lambda x: x["age_days"])
         return candidates[:target_pool_size]
 
@@ -967,6 +999,7 @@ def main() -> int:
     console.print(
         f"[cyan]🔎 Imbasan Threads Selesai: {client.scanned_own_posts} pos @ps2retro.my disemak | "
         f"Komen ditemui: {client.raw_replies_seen} | Sebutan: {client.raw_mentions_seen} | "
+        f"Dilangkau (sudah dibalas manual): {client.skipped_manual_replied} | "
         f"Layak belum dibalas: [bold]{len(raw_candidates)}[/bold][/cyan]"
     )
 
@@ -1083,6 +1116,7 @@ def main() -> int:
         "scanned_own_posts": client.scanned_own_posts,
         "raw_replies_seen": client.raw_replies_seen,
         "raw_mentions_seen": client.raw_mentions_seen,
+        "skipped_manual_replied": client.skipped_manual_replied,
         "target_replies": target_replies,
         "sent_count": len(sent_rows),
         "ocr_vlm_calls": ocr_calls,

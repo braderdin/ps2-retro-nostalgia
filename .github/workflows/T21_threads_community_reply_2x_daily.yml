@@ -1,11 +1,9 @@
-name: T21 Threads Malaysia Community Reply (2x Daily MYT)
+name: T21 - Threads Malaysia Community Reply (1x Daily MYT)
 
 on:
   schedule:
-    # 12:45 AM MYT (UTC+8) = 16:45 UTC
+    # 12:45 AM MYT (UTC+8) = 16:45 UTC (1x Sehari)
     - cron: '45 16 * * *'
-    # 02:45 AM MYT (UTC+8) = 18:45 UTC
-    - cron: '45 18 * * *'
   workflow_dispatch:
     inputs:
       limit:
@@ -27,38 +25,43 @@ concurrency:
 jobs:
   run-t21-threads-reply:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+
+    env:
+      TZ: Asia/Kuala_Lumpur
 
     steps:
-      - name: Checkout Repository
+      - name: 1. Checkout Repositori & Pangkalan Data (.db)
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
-      - name: Setup Python 3.11
+      - name: 2. Sediakan Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.12"
 
-      - name: Cache Pip & Hugging Face GGUF Models
+      - name: 3. Cache Model GGUF (Kongsi dengan B24 - Qwen3.5-4B-Q4_K_M)
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/huggingface/hub
-          key: ${{ runner.os }}-t21-threads-gguf-v1-${{ hashFiles('**/requirements*.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-t21-threads-gguf-v1-
-            ${{ runner.os }}-
+          path: ~/.cache/huggingface
+          key: hf-qwen35-4b-vlm-v1
 
-      - name: Install System & Python Dependencies
+      - name: 4. Pulihkan / Simpan Cache Pip (Kongsi dengan B24)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-qwen35-prod-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-qwen35-prod-
+
+      - name: 5. Pasang Kebergantungan Python & llama-cpp-python
         run: |
-          sudo apt-get update -y && sudo apt-get install -y ffmpeg
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          pip install requests rich pillow huggingface_hub llama-cpp-python pynacl
+          pip install --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.8" "huggingface-hub>=0.28.0" requests rich pillow pynacl
 
-      - name: Run T21 Threads Community Reply Engine (Limit 8)
+      - name: 6. Jalankan Auto-Balas Komen & Sebutan Threads (T21)
         env:
           GITHUB_ACTIONS: 'true'
           PS2N_THREADS_APP_ID: ${{ secrets.PS2N_THREADS_APP_ID }}
@@ -71,6 +74,7 @@ jobs:
           UPSTASH_VECTOR_REST_URL: ${{ secrets.UPSTASH_VECTOR_REST_URL }}
           UPSTASH_VECTOR_REST_TOKEN: ${{ secrets.UPSTASH_VECTOR_REST_TOKEN }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           LIMIT_VAL="${{ github.event.inputs.limit || '8' }}"
           DRY_FLAG=""
@@ -79,17 +83,50 @@ jobs:
           fi
           python3 live-engine-threads/T21_threads_malaysia_community_reply.py --limit "${LIMIT_VAL}" ${DRY_FLAG}
 
-      - name: Commit Isolated T21 SQLite Ledger
-        if: always()
+      - name: 7. Auto-Commit & Sync Lejar SQLite T21 (.db)
+        if: always() && github.event.inputs.dry_run != 'true'
         run: |
-          if [ -f data/ps2_threads_community_replies.db ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/ps2_threads_community_replies.db
-            if ! git diff --staged --quiet; then
-              git commit -m "chore(t21): kemaskini lejar balasan komuniti threads [skip ci]"
-              for i in 1 2 3; do
-                git pull --rebase origin main && git push origin main && break || sleep 5
-              done
-            fi
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 -c '
+          import os, sqlite3
+          db_file = "data/ps2_threads_community_replies.db"
+          if os.path.exists(db_file):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+
+          git add -f data/ps2_threads_community_replies.db 2>/dev/null || true
+
+          if ! git diff --cached --quiet; then
+            git commit -m "cron(t21): sync threads community replies sqlite db [skip ci]"
+            for i in 1 2 3; do
+              git fetch origin main
+              if git rebase origin/main && git push origin main; then
+                echo "✅ Berjaya sync lejar T21 ke GitHub!"
+                exit 0
+              fi
+              git rebase --abort 2>/dev/null || true
+              sleep 3
+            done
+          else
+            echo "ℹ️ Tiada perubahan lejar T21 baharu untuk di-commit."
           fi
+
+      - name: 8. Muat Naik Laporan JSON T21
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t21-threads-community-reply-report
+          path: temp/t21_last_community_reply_report.json
+          retention-days: 7
+          if-no-files-found: ignore
