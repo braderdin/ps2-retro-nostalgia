@@ -12,7 +12,10 @@
 # 2. Prompt & Templat Luaran `.txt` Sahaja (`live-engine-bsky/prompts/`):
 #    - Memuatkan `b25_smart_reply_system_bm.txt`, `b25_smart_reply_system_en.txt`,
 #      dan `b25_welcome_and_angles.txt`.
-# 3. Penyesuaian Bahasa Automatik (`BM` -> Balas BM | `EN` -> Balas EN) & Visual B07:
+# 3. Penyesuaian Bahasa Rumpun Melayu Asia Tenggara vs Antarabangsa:
+#    - Bahasa Melayu Malaysia, Indonesia, Brunei, Sabah & Sarawak -> Balas dalam
+#      Bahasa Melayu Malaysia (`BM`).
+#    - Bahasa Inggeris atau bahasa asing/unik lain -> Balas dalam Bahasa English (`EN`).
 #    - Menggunakan `B07_bsky_community_vision_ocr` (384px, 1 gambar = 1 panggilan
 #      stateless `llm.reset()`) jika pelawat melampirkan gambar/video/pautan.
 #    - Membaca katalog `data/ps2_skraper_catalog.db` secara BACA-SAHAJA (`?mode=ro`)
@@ -38,7 +41,6 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
-from urllib.parse import urlparse
 
 import requests
 from rich import box
@@ -192,7 +194,7 @@ B25_4_MOOD_PRESETS: List[Dict[str, Any]] = [
         "enable_thinking": True,
         "instruction": (
             "Gaya tuan rumah yang ceria dan rendah diri menyambut tetamu di ruang komen, "
-            "menghargai pandangan mereka, dan menyambung perbualan secara semula jadi."
+            "menghargai pandangan mereka, dan menyokong perbualan secara semula jadi."
         ),
     },
     {
@@ -224,9 +226,10 @@ B25_4_MOOD_PRESETS: List[Dict[str, Any]] = [
 ]
 
 # ==============================================================================
-# 2. PENAPIS KESELAMATAN, PENGESAN BAHASA (`BM` vs `EN`) & JANTINA PELAWAT
+# 2. PENAPIS KESELAMATAN, PENGESAN BAHASA RUMPUN MELAYU ASIA TENGGARA & JANTINA
 # ==============================================================================
-MALAY_CORE_WORDS: Tuple[str, ...] = (
+SEA_MALAY_DIALECT_WORDS: Tuple[str, ...] = (
+    # Bahasa Melayu Malaysia (Standard & Harian)
     "aku", "kau", "saya", "awak", "korang", "kita", "kami", "geng", "abang",
     "akak", "kak", "adik", "ini", "itu", "sini", "situ", "sana", "yang", "yg",
     "dan", "atau", "tapi", "tp", "sebab", "sbb", "kerana", "kalau", "klu",
@@ -242,13 +245,36 @@ MALAY_CORE_WORDS: Tuple[str, ...] = (
     "syok", "padu", "penat", "lapar", "ngantuk", "hujan", "panas", "senang",
     "susah", "memang", "mmg", "sangat", "sgt", "paling", "jugak", "juga",
     "pun", "pulak", "weh", "wei", "alhamdulillah", "terima", "kasih", "min",
-    "best", "mantap", "paduu", "teringat", "zaman", "dulu", "tajuk", "apa",
+    "mantap", "paduu", "teringat", "zaman", "dulu", "tajuk", "apa",
     "mana", "kenapa", "macammana", "camne", "berbaloi", "rekomen", "cadang",
+    "otai", "idola", "terbaik", "setuju", "betul", "cun", "assalamualaikum", "salam",
+    # Bahasa Indonesia
+    "banget", "nggak", "gak", "udah", "keren", "seru", "gue", "gw", "lo", "lu",
+    "nih", "sih", "deh", "dong", "bikin", "cobain", "jaman", "mainin", "kangen",
+    "inget", "ingat", "kayak", "gimana", "kok", "lagi", "aja", "doang", "beneran",
+    "asik", "asyik", "mantul", "gokil", "cakep", "suka", "makasih", "halo",
+    "bang", "mas", "mbak", "gan", "temen", "teman", "bareng", "banget", "pake",
+    "pakai", "banget", "bgt", "bisa", "sama", "banget", "sore", "siang",
+    # Bahasa Brunei
+    "awu", "inda", "nda", "bisai", "banar", "bana", "karang", "palui", "bah",
+    "tah", "kan", "belurih", "nyaman", "siuk", "biskita", "kaola", "peramba",
+    "abiskita", "lakat", "pacah", "hantap", "cali", "luan", "ani", "atu", "ia",
+    "inda", "banarnya", "manis", "siuknya",
+    # Bahasa Sabah & Sarawak
+    "gia", "bahgia", "ngam", "sia", "dorang", "durang", "bha", "bulih", "indak",
+    "ndak", "sik", "sikda", "siktau", "kamek", "kitak", "nya", "sidak", "polah",
+    "kelakar", "rami", "nyamai", "kacak", "lawa", "palak", "nang", "bena",
+    "juak", "mok", "maok", "iboh", "sitok", "sinun", "siney", "nok", "jak",
+    "tok", "ya", "kmk", "ktk", "kamek", "kitak",
 )
 
 _RE_ENGLISH_FUNCTION_WORDS = re.compile(
-    r"\b(?:the|and|with|for|from|this|that|these|those|have|has|had|was|were|are|you|your|their|our|just|like|what|when|where|how|why|into|about|which|love|great|awesome|cool|nice|thanks|thank|hello|hey|hi|played|playing|game|games|favorite|favourite|best)\b",
+    r"\b(?:the|and|with|for|from|this|that|these|those|have|has|had|was|were|are|you|your|their|our|just|like|what|when|where|how|why|into|about|which|love|great|awesome|cool|nice|thanks|thank|hello|hey|played|playing|game|games|favorite|favourite|best)\b",
     re.IGNORECASE,
+)
+
+_RE_NON_LATIN_SCRIPTS = re.compile(
+    r"[\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]"
 )
 
 _RE_SENSITIVE_TOPICS = re.compile(
@@ -299,7 +325,7 @@ DANGLING_END_WORDS: Tuple[str, ...] = (
     "daripada", "kepada", "seperti", "macam", "supaya", "agar", "serta",
 )
 
-_RE_MALAY_CORE = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in MALAY_CORE_WORDS) + r")\b", re.IGNORECASE)
+_RE_SEA_MALAY_CORE = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in SEA_MALAY_DIALECT_WORDS) + r")\b", re.IGNORECASE)
 
 MALE_INDICATORS: Tuple[str, ...] = (
     "muhammad", "mohd", "muhd", "ahmad", "amir", "amirul", "hafiz", "hafizul",
@@ -456,20 +482,34 @@ def detect_visitor_gender(handle: str, display_name: str, comment_text: str) -> 
 
 
 def detect_visitor_reply_language(comment_text: str, root_post_text: str) -> str:
+    """
+    Peraturan Bahasa Balasan B25:
+    1. Bahasa Melayu Malaysia, Bahasa Indonesia, Bahasa Brunei, Bahasa Sabah & Sarawak
+       -> Balas dalam Bahasa Melayu ('BM').
+    2. Bahasa Inggeris atau bahasa asing / bahasa pelik & unik lainnya
+       -> Balas dalam Bahasa English ('EN').
+    3. Komen emoji / simbol tanpa perkataan -> Ikut bahasa pos induk.
+    """
     clean_c = re.sub(r"https?://\S+|@[A-Za-z0-9._-]+|#\w+", " ", comment_text or "").strip()
-    malay_c = len({m.group(0).lower() for m in _RE_MALAY_CORE.finditer(clean_c)})
-    en_c = len(_RE_ENGLISH_FUNCTION_WORDS.findall(clean_c))
-
-    if malay_c >= 1 and malay_c >= en_c:
-        return "BM"
-    if en_c >= 1 and malay_c == 0:
+    if _RE_NON_LATIN_SCRIPTS.search(clean_c):
         return "EN"
 
-    # Jika komen hanya emoji/pendek sangat, ikut bahasa pos induk
+    alpha_words = re.findall(r"[a-zA-Z\u00C0-\u024F]{2,}", clean_c)
+    sea_malay_c = len({m.group(0).lower() for m in _RE_SEA_MALAY_CORE.finditer(clean_c)})
+    en_c = len(_RE_ENGLISH_FUNCTION_WORDS.findall(clean_c))
+
+    if sea_malay_c >= 1 and sea_malay_c >= en_c:
+        return "BM"
+
+    # Jika ada perkataan ditulis tetapi tiada langsung kosa kata rumpun Melayu Asia Tenggara
+    # (contoh: Inggeris, Sepanyol, Perancis, Jerman, atau bahasa unik lain) -> balas English
+    if len(alpha_words) >= 1:
+        return "EN"
+
+    # Jika komen hanya emoji/nombor tanpa perkataan, ikut bahasa pos induk
     clean_r = re.sub(r"https?://\S+|@[A-Za-z0-9._-]+|#\w+", " ", root_post_text or "").strip()
-    malay_r = len({m.group(0).lower() for m in _RE_MALAY_CORE.finditer(clean_r)})
-    en_r = len(_RE_ENGLISH_FUNCTION_WORDS.findall(clean_r))
-    return "EN" if (en_r >= 2 and malay_r == 0) else "BM"
+    sea_malay_r = len({m.group(0).lower() for m in _RE_SEA_MALAY_CORE.finditer(clean_r)})
+    return "BM" if sea_malay_r >= 1 else "EN"
 
 
 def lookup_catalog_fact_readonly(root_post_text: str, comment_text: str) -> str:
@@ -1155,7 +1195,6 @@ class BlueskyOwnPostSmartClient:
         session_visitor_counts: Dict[str, int] = dict(visitor_counts_24h)
         root_uris_to_inspect: List[str] = []
 
-        # 1. Dapatkan senarai hantaran asal terkini `@ps2retro.bsky.social`
         try:
             resp = requests.get(
                 f"{self.user_pds}/xrpc/app.bsky.feed.getAuthorFeed",
@@ -1174,7 +1213,6 @@ class BlueskyOwnPostSmartClient:
         except Exception:
             pass
 
-        # 2. Semak juga notifikasi balasan (`reply`) bagi menangkap pos lama yang baru dikomen pelawat
         try:
             n_resp = requests.get(
                 f"{self.user_pds}/xrpc/app.bsky.notification.listNotifications",
@@ -1194,7 +1232,6 @@ class BlueskyOwnPostSmartClient:
         except Exception:
             pass
 
-        # 3. Teliti setiap pokok perbualan (`getPostThread` depth=6) pos sendiri
         for root_uri in root_uris_to_inspect[:30]:
             if len(candidates) >= max_candidates:
                 break
@@ -1240,14 +1277,12 @@ class BlueskyOwnPostSmartClient:
                         c_text = re.sub(r"\s+", " ", str(c_rec.get("text") or "")).strip()
                         child_nodes = list(node.get("replies") or [])
 
-                        # Jika ini komen kita sendiri, teruskan selusuri balasan pelawat di bawahnya
                         if c_did == self.did:
                             _walk_replies(child_nodes, c_text or parent_context_text)
                             continue
 
                         self.raw_visitor_comments_seen += 1
 
-                        # Semak jika kita SUDAH membalas komen pelawat ini (secara manual atau automatik)
                         already_answered_by_us = any(
                             str(((ch.get("post") or {}).get("author") or {}).get("did") or "") == self.did
                             for ch in child_nodes
@@ -1391,7 +1426,7 @@ def main() -> int:
         Panel.fit(
             "[bold cyan]PS2-RETRO-NOSTALGIA :: BALASAN PINTAR DI POS SENDIRI BLUESKY (B25)[/bold cyan]\n"
             f"[dim]Persekitaran: {run_env} | Akaun: @{BSKY_HANDLE} | Prompts: live-engine-bsky/prompts/*.txt\n"
-            f"Sasaran: Max {target_replies} Balasan Pelawat (BM->BM / EN->EN | Unik 5-7 Pos | DB: {OWN_POST_REPLIES_DB_PATH.name})[/dim]",
+            f"Sasaran: Max {target_replies} Balasan Pelawat (Rumpun Melayu->BM / Lain->EN | Unik 5-7 Pos | DB: {OWN_POST_REPLIES_DB_PATH.name})[/dim]",
             border_style="cyan",
         )
     )
