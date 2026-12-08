@@ -1,0 +1,88 @@
+# [POST1_TEMPLATES]
+{em_a} {story_text} {em_b}\n\n{hashtags}
+
+# [REPLY1_SHOPEE_TEMPLATES]
+{em_a} {cont_text} Nak hidupkan semula PS2 lama kat rumah tanpa pening cakera calar? Semak {product_name} di Shopee:\n👉 {shopee_url} {em_b}\n\n{hashtags}
+{em_a} {cont_text} Sesuai untuk setup PS2 Fat & Slim—terus layan koleksi klasik melalui {product_name} kat Shopee:\n👉 {shopee_url} {em_b}\n\n{hashtags}
+
+# [REPLY1_INTERACTION_TEMPLATES]
+{em_a} {cont_text} Korang pula macam mana—apa pandangan atau pengalaman korang tentang topik ni? Jom kongsi kat bawah! {em_b}\n\n{hashtags}
+{em_a} {cont_text} Kalau ikut pengalaman korang sendiri, mana satu yang paling berbaloi atau paling melekat dalam ingatan? {em_b}\n\n{hashtags}
+{em_a} {cont_text} Menarik juga bila tengok perkembangan dunia teknologi dan gaming ni kan—korang setuju tak dengan pandangan komuniti ni? {em_b}\n\n{hashtags}
+
+# [RETRO_EMOJIS]
+🎮 | 🕹️ | 📀 | 📺 | 💾 | 🏆 | 👾 | ⚡ | 🧠 | 💻 | 🤖 | 🔧
+
+# [SHOP_EMOJIS]
+🛒 | 📦 | ✨ | 🔥 | 💡 | ✅
+
+# [CHAT_EMOJIS]
+💬 | 🤔 | 😄 | 🌟 | 🎯 | 🕰️
+
+# [PHRASE_FIXES]
+nggak usah => tak payah
+gak usah => tak payah
+tidak usah => tak payah
+min admin => min
+admin min => min
+selamat sore => selamat petang
+menunggang kereta => memandu kereta
+apa kabar => apa khabar
+membalikkan hati => menggamit hati
+
+# [WORD_FIXES]
+ayo => jom
+yuk => jom
+bisa => boleh
+banget => sangat
+nggak => tak
+gak => tak
+enggak => tak
+udah => dah
+capek => penat
+kangen => rindu
+bareng => bersama
+nongkrong => lepak
+gimana => macam mana
+bentar => sekejap
+doang => sahaja
+aja => je
+bikin => buat
+gampang => senang
+cobain => cuba
+coba => cuba
+cocok => sesuai
+kalian => korang
+anda => korang
+kamu => korang
+keren => hebat
+seru => menarik
+keseruan => keseronokan
+kayak => macam
+kalo => kalau
+pake => guna
+pakai => guna
+temen => kawan
+beneran => betul-betul
+emang => memang
+gue => min
+gw => min
+lo => korang
+lu => korang
+jadul => klasik
+kocak => kelakar
+mantul => padu
+ketahuan => dapat tahu
+kriminal => penjenayah
+rusak => rosak
+kerusakan => kerosakan
+harus => perlu
+menavigasi => merentasi
+petualangan => pengembaraan
+layar => paparan
+legendaris => legenda
+berbasiskan => berasaskan
+membekarkan => menggamit
+
+# [FORBIDDEN_TOKENS]
+punyeran, sajan, sebalihnya, tengam, tengap, kesedih, sereis, bolehnya, diletuk, terkilan, membekarkan, nggak, enggak, banget, gimana, doang, kalian, gue, gw, wkwk, wkwkwk, anjir, anjay, menfess, gabut, mager, baper, payung, cakara

@@ -195,6 +195,29 @@ jobs:
           fi
           eval python3 live-engine-threads/T11_threads_text_persona_poster.py $EXTRA_ARGS
 
+      - name: 11C. Terbit Hantaran Mastodon & Balasan Pertama Hidup (M11 - Tunggu 1 Minit Selepas Threads)
+        id: mastodon_text_post
+        if: always()
+        env:
+          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+          REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
+          PS2N_MASTODON_CLIENT_SECRET: ${{ secrets.PS2N_MASTODON_CLIENT_SECRET }}
+          PS2N_MASTODON_CLIENT_KEY: ${{ secrets.PS2N_MASTODON_CLIENT_KEY }}
+          PS2N_MASTODON_ACCESS_TOKEN: ${{ secrets.PS2N_MASTODON_ACCESS_TOKEN }}
+          PS2N_MASTODON_INSTANCE_URL: ${{ secrets.PS2N_MASTODON_INSTANCE_URL }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 60 saat selepas Threads sebelum siaran Mastodon (M11)..."
+            sleep 60
+          fi
+          if [ -n "${{ inputs.force_game }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --game \"${{ inputs.force_game }}\""
+          fi
+          eval python3 live-engine-mastodon/M11_mastodon_text_persona_poster.py $EXTRA_ARGS
+
       - name: 12. Auto-Commit & Sync Pangkalan Data SQLite (.db) ke GitHub (Auto-Rebase Safe)
         if: always() && inputs.dry_run != true
         run: |

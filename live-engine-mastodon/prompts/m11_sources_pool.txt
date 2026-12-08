@@ -1,0 +1,38 @@
+# [REDDIT_SUBREDDITS]
+# Pelbagai subreddit merentasi PS2, Retro Gaming, AI, LLM, Teknologi, IT, Linux & Games
+ps2, ps2homebrew, PlayStation2, ps1, psx, retrogaming, RetroConsole, crtgaming, consolemodding, SBCGaming, anbernic, MiyooMini, retroid, Handhelds, emulation, RetroArch, LocalLLaMA, artificial, MachineLearning, singularity, OpenAI, ClaudeAI, technology, hardware, gadgets, linux, homelab, selfhosted, pcmasterrace, gaming, Games, patientgamers, steamdeck
+
+# [PSX_PLACE_FEEDS]
+https://www.psx-place.com/forums/ps2-homebrew.127/index.rss
+https://www.psx-place.com/forums/open-ps2-loader-opl.77/index.rss
+https://www.psx-place.com/forums/-/index.rss
+
+# [WIKIPEDIA_TOPICS]
+PlayStation 2
+Emotion Engine
+Graphics Synthesizer
+PCSX2
+DualShock
+Memory card
+PlayStation (console)
+Retro gaming
+Video game preservation
+Large language model
+Transformer (deep learning architecture)
+Quantization (signal processing)
+Artificial intelligence
+Open-source software
+Linux kernel
+Graphics processing unit
+DVD-ROM
+Homebrew (video games)
+Emulation
+Cloud computing
+
+# [WIKIPEDIA_SEARCH_SEEDS]
+PlayStation 2 video game
+local large language model
+open source AI model
+retro game console hardware
+PlayStation 2 homebrew OPL
+vintage computer graphics
