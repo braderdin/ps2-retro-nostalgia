@@ -5,9 +5,11 @@
 #
 # FUNGSI UTAMA:
 # 1. Modul OCR khusus untuk enjin balasan komuniti Bluesky (B24):
-#    - Memproses maksimum 2 gambar bagi setiap pos pada resolusi 384px (< 30 KB).
+#    - Memproses maksimum 2 gambar / snapshot bagi setiap pos pada resolusi 384px (< 30 KB).
 #    - 1 Gambar = 1 Panggilan VLM stateless (`llm.reset()` wajib sebelum setiap
 #      gambar) dalam mod pantas tanpa thinking (`max_tokens=1000`, `/no_think`).
+#    - Menyokong snapshot video (maksimum 1 video -> 2 snapshot @ 384px) serta
+#      ekstraksi imej / snapshot kad pautan luaran (`384px`).
 # 2. Penapis Keselamatan Visual (`is_safe_to_reply`):
 #    - Mengesan dan menolak gambar berunsur kemalangan, kecederaan/hospital,
 #      kematian/jenazah, politik, jenayah, peperangan, atau kandungan lucah/judi.
@@ -18,17 +20,21 @@
 
 import base64
 import gc
+import hashlib
 import html
 import importlib
 import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from urllib.parse import urljoin
 
 import requests
 from PIL import Image
@@ -115,6 +121,20 @@ HTTP_IMAGE_HEADERS: Dict[str, str] = {
     "Accept": "image/avif,image/webp,image/apng,image/jpeg,image/png,image/*,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 }
+
+HTTP_WEBPAGE_HEADERS: Dict[str, str] = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "ms-MY,ms;q=0.9,en-US;q=0.8,en;q=0.7",
+}
+
+_SKIP_BINARY_EXTS: Tuple[str, ...] = (
+    ".pdf", ".zip", ".rar", ".7z", ".tar", ".gz", ".mp4", ".mkv", ".avi",
+    ".mov", ".webm", ".mp3", ".wav", ".ogg", ".exe", ".apk", ".dmg", ".iso",
+)
 
 
 # ==============================================================================
@@ -265,6 +285,184 @@ def _load_vision_handler(mmproj_path: str) -> Tuple[Any, str]:
             except Exception:
                 continue
     raise RuntimeError("Tiada vision chat handler serasi ditemui.")
+
+
+# ==============================================================================
+# PENGEKSTRAK SNAPSHOT VIDEO (MAX 1 VIDEO = 2 SNAPSHOT @ 384PX) & PAUTAN LUAR
+# ==============================================================================
+def extract_video_snapshots_384px(
+    playlist_url: str,
+    thumbnail_url: str,
+    temp_work_dir: Path,
+    max_snapshots: int = 2,
+) -> List[Dict[str, Any]]:
+    cap = max(1, min(B07_MAX_IMAGES_PER_POST, int(max_snapshots)))
+    temp_work_dir.mkdir(parents=True, exist_ok=True)
+    results: List[Dict[str, Any]] = []
+    seen_hashes: set = set()
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    clean_playlist = html.unescape(str(playlist_url or "")).strip().replace("&amp;", "&")
+    clean_thumb = html.unescape(str(thumbnail_url or "")).strip().replace("&amp;", "&")
+
+    if ffmpeg_bin and clean_playlist.startswith(("http://", "https://")):
+        seek_candidates = ["1.2", "6.5", "2.8"]
+        for seek_sec in seek_candidates:
+            if len(results) >= cap:
+                break
+            out_snap = temp_work_dir / f"vid_snap_{len(results) + 1:02d}.jpg"
+            cmd = [
+                ffmpeg_bin,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-user_agent",
+                HTTP_WEBPAGE_HEADERS["User-Agent"],
+                "-ss",
+                seek_sec,
+                "-i",
+                clean_playlist,
+                "-frames:v",
+                "1",
+                "-vf",
+                f"scale='min({B07_IMAGE_MAX_DIM},iw)':'min({B07_IMAGE_MAX_DIM},ih)':force_original_aspect_ratio=decrease",
+                "-q:v",
+                "4",
+                str(out_snap),
+            ]
+            try:
+                subprocess.run(cmd, timeout=22, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if out_snap.exists() and out_snap.stat().st_size > 512:
+                    raw_b = out_snap.read_bytes()
+                    digest = hashlib.sha256(raw_b).hexdigest()
+                    if digest in seen_hashes:
+                        out_snap.unlink(missing_ok=True)
+                        continue
+                    seen_hashes.add(digest)
+                    idx_no = len(results) + 1
+                    results.append(
+                        {
+                            "source": out_snap,
+                            "kind": "video_snapshot",
+                            "label": f"Video Snapshot {idx_no}",
+                        }
+                    )
+            except Exception:
+                out_snap.unlink(missing_ok=True)
+                continue
+
+    if not results and clean_thumb.startswith(("http://", "https://")):
+        results.append(
+            {
+                "source": clean_thumb,
+                "kind": "video_thumb",
+                "label": "Video Snapshot 1",
+            }
+        )
+
+    return results[:cap]
+
+
+def _extract_og_image_from_html(html_text: str, base_url: str) -> str:
+    patterns = (
+        r'<meta[^>]+(?:property|name)\s*=\s*["\'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)["\'][^>]+content\s*=\s*["\']([^"\']+)["\']',
+        r'<meta[^>]+content\s*=\s*["\']([^"\']+)["\'][^>]+(?:property|name)\s*=\s*["\'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)["\']',
+    )
+    for pat in patterns:
+        m = re.search(pat, html_text, flags=re.IGNORECASE)
+        if m:
+            cand = html.unescape(m.group(1)).strip()
+            if cand:
+                resolved = urljoin(base_url, cand)
+                if resolved.startswith(("http://", "https://")):
+                    return resolved
+    return ""
+
+
+def extract_external_link_visual_384px(
+    external_uri: str,
+    external_thumb: str,
+    temp_work_dir: Path,
+) -> Optional[Dict[str, Any]]:
+    clean_thumb = html.unescape(str(external_thumb or "")).strip().replace("&amp;", "&")
+    if clean_thumb.startswith(("http://", "https://")):
+        return {
+            "source": clean_thumb,
+            "kind": "link_thumb",
+            "label": "Kad Pautan",
+        }
+
+    clean_uri = html.unescape(str(external_uri or "")).strip().replace("&amp;", "&")
+    if not clean_uri.startswith(("http://", "https://")):
+        return None
+    low_uri = clean_uri.split("?")[0].lower()
+    if any(low_uri.endswith(ext) for ext in _SKIP_BINARY_EXTS):
+        return None
+
+    try:
+        resp = requests.get(
+            clean_uri,
+            headers=HTTP_WEBPAGE_HEADERS,
+            timeout=9,
+            allow_redirects=True,
+            stream=True,
+        )
+        if resp.status_code == 200:
+            ctype = str(resp.headers.get("Content-Type") or "").lower()
+            if "image/" in ctype:
+                return {
+                    "source": clean_uri,
+                    "kind": "link_direct_image",
+                    "label": "Kad Pautan",
+                }
+            if "text/html" in ctype or "application/xhtml" in ctype or not ctype:
+                raw_chunks: List[bytes] = []
+                total_read = 0
+                for chunk in resp.iter_content(chunk_size=16384):
+                    if not chunk:
+                        break
+                    raw_chunks.append(chunk)
+                    total_read += len(chunk)
+                    if total_read >= 262144:
+                        break
+                html_snippet = b"".join(raw_chunks).decode("utf-8", errors="ignore")
+                og_img = _extract_og_image_from_html(html_snippet, str(resp.url or clean_uri))
+                if og_img:
+                    return {
+                        "source": og_img,
+                        "kind": "link_og_image",
+                        "label": "Kad Pautan",
+                    }
+    except Exception:
+        pass
+
+    browser_bin = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
+    if browser_bin:
+        temp_work_dir.mkdir(parents=True, exist_ok=True)
+        shot_png = temp_work_dir / "ext_link_shot.png"
+        cmd = [
+            browser_bin,
+            "--headless",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--hide-scrollbars",
+            "--window-size=800,600",
+            f"--screenshot={shot_png}",
+            clean_uri,
+        ]
+        try:
+            subprocess.run(cmd, timeout=14, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if shot_png.exists() and shot_png.stat().st_size > 1024:
+                return {
+                    "source": shot_png,
+                    "kind": "link_screenshot",
+                    "label": "Snapshot Pautan",
+                }
+        except Exception:
+            shot_png.unlink(missing_ok=True)
+
+    return None
 
 
 # ==============================================================================
@@ -524,8 +722,10 @@ class BlueskyCommunityVisionOCR:
         post_caption_hint: str = "",
         temp_work_dir: Optional[Path] = None,
         auto_unload: bool = False,
+        source_labels: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
         capped = list(image_sources)[:B07_MAX_IMAGES_PER_POST]
+        labels_list = list(source_labels or [])
         if not capped:
             return {
                 "is_safe_to_reply": True,
@@ -552,6 +752,8 @@ class BlueskyCommunityVisionOCR:
                     continue
 
                 vlm_calls += 1
+                lbl = labels_list[idx - 1] if (idx - 1) < len(labels_list) and labels_list[idx - 1] else f"Gambar {idx}"
+                res["source_label"] = lbl
                 items.append(res)
 
                 if not bool(res.get("is_safe_to_reply", True)):
@@ -574,7 +776,7 @@ class BlueskyCommunityVisionOCR:
                 if s_bm:
                     parts.append(f"Ulasan: {s_bm}")
                 if parts:
-                    notes.append(f"Gambar {idx} [{res['visual_category']}]: " + " | ".join(parts))
+                    notes.append(f"{lbl} [{res['visual_category']}]: " + " | ".join(parts))
 
             return {
                 "is_safe_to_reply": True,

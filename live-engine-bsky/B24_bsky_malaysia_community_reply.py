@@ -13,9 +13,11 @@
 #    - Menggugurkan terus pos/gambar sensitif (kemalangan, kematian, tragedi,
 #      politik, jenayah, perdebatan agama sensitif, kesihatan/emosi berat, NSFW/judi).
 # 2. Modul OCR Khusus B07 (`B07_bsky_community_vision_ocr.py`):
-#    - Maksimum 2 gambar @ 384px (1 gambar per panggilan VLM stateless `llm.reset()`,
+#    - Maksimum 2 gambar / snapshot @ 384px (1 gambar per panggilan VLM stateless `llm.reset()`,
 #      `max_tokens=1000`, tanpa thinking `/no_think`), dengan paparan ulasan penuh
 #      di terminal.
+#    - Menyokong snapshot video (maksimum 1 video -> 2 snapshot @ 384px) dan bacaan
+#      cerita serta snapshot kad pautan luaran (`app.bsky.embed.external`).
 # 3. Pengesanan Jantina Penulis (`LELAKI` / `WANITA` / `NEUTRAL`) & Persona
 #    Lelaki Malaysia 35 Tahun (`"saya"` / `"min"` sahaja di komen orang lain).
 # 4. 4 Mood Penalaan Stabil (`temp=0.30` - `0.52`, termasuk `M3_LEMBUT_BEREMPATI`
@@ -37,6 +39,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import urlparse
 
 import requests
 from rich import box
@@ -423,9 +426,12 @@ _RE_FOREIGN_SCRIPTS = re.compile(
 )
 
 _RE_ID_AND_FOREIGN_BLOCK = re.compile(
-    r"(?:(?:\.id|idn|-id|sepdum|jodat|dutogo)\b|\b(?:"
+    r"(?:(?:\.id|idn|-id|sepdum|jodat|dutogo|fact-dock|swarabuana|majalahoutsiders|jualayamhias)\b|\b(?:"
     r"indonesia|jakarta|bandung|surabaya|yogyakarta|jogja|medan|makassar|semarang|padang|"
     r"palembang|bali|kalimantan|sulawesi|papua|sumatera|kendal|riau|pekanbaru|dumai|kemaren|bangetssss|semuanyaaa|rupiah|wib|wita|wit|"
+    r"bupati|kecamatan|kelurahan|kabupaten|provinsi|kejari|kejaksaan|polres|polda|pemkab|pemkot|"
+    r"warga|drainase|bantaran|indragiri|tembilahan|siak|kandis|peliharaan|jum'at|"
+    r"tarif\s+seksyen|lebihan\s+pengeluaran|wakil\s+perdagangan\s+as|"
     r"gue|gw|lo|lu|banget|nggak|bgt|rp\s?\d|yuk|kalo|gak|bisa|sih|nih|deh|dong|"
     r"gimana|kayak|doang|aja|udah|beneran|keren|seru|bikin|cobain|cocok|kalian|"
     r"wkwkwk|anjir|anjay|cuan|gabut|mager|baper|julid|ongkir|emak|sapi|sosis|kecap|"
@@ -435,7 +441,7 @@ _RE_ID_AND_FOREIGN_BLOCK = re.compile(
 )
 
 _RE_BOT_OR_NEWS_HANDLE = re.compile(
-    r"(?:brid\.gy|netasgard|bot\b|news\b|poster\b|rss\b|daily\b|media\b|gazette\b|times\b|post\b|deals\b|promo\b|ofertas\b|info\b|harian\b)",
+    r"(?:brid\.gy|netasgard|bot\b|news\b|poster\b|rss\b|daily\b|media\b|gazette\b|times\b|post\b|deals\b|promo\b|ofertas\b|info\b|harian\b|factdock|outsiders\b|buana\b)",
     re.IGNORECASE,
 )
 
@@ -751,7 +757,7 @@ class BskyCommunityReplyStore:
 
 
 # ==============================================================================
-# PENGEKSTRAK IMEJ BLUESKY & PEMANGGIL MODUL OCR KHUSUS B07
+# PENGEKSTRAK IMEJ, VIDEO & PAUTAN BLUESKY + PEMANGGIL MODUL OCR KHUSUS B07
 # ==============================================================================
 def _extract_post_image_urls(post_view: Dict[str, Any], max_images: int = 2) -> List[str]:
     embed = post_view.get("embed") or {}
@@ -772,28 +778,146 @@ def _extract_post_image_urls(post_view: Dict[str, Any], max_images: int = 2) -> 
     return urls
 
 
+def _extract_post_media_and_link_bundle(
+    post_view: Dict[str, Any],
+    rec: Dict[str, Any],
+    max_images: int = 2,
+) -> Dict[str, Any]:
+    image_urls = _extract_post_image_urls(post_view, max_images=max_images)
+    embed = post_view.get("embed") or {}
+    etype = str(embed.get("$type") or "")
+
+    video_playlist = ""
+    video_thumbnail = ""
+    external_uri = ""
+    external_title = ""
+    external_description = ""
+    external_thumb = ""
+
+    target_media: Dict[str, Any] = embed
+    if etype == "app.bsky.embed.recordWithMedia#view":
+        target_media = embed.get("media") or {}
+
+    mtype = str(target_media.get("$type") or "")
+    if mtype == "app.bsky.embed.video#view":
+        video_playlist = str(target_media.get("playlist") or "").strip()
+        video_thumbnail = str(target_media.get("thumbnail") or "").strip()
+    elif mtype == "app.bsky.embed.external#view":
+        ext = target_media.get("external") or {}
+        external_uri = str(ext.get("uri") or "").strip()
+        external_title = re.sub(r"\s+", " ", str(ext.get("title") or "")).strip()
+        external_description = re.sub(r"\s+", " ", str(ext.get("description") or "")).strip()
+        external_thumb = str(ext.get("thumb") or "").strip()
+
+    if not external_uri:
+        for facet in rec.get("facets") or []:
+            for feat in facet.get("features") or []:
+                if str(feat.get("$type") or "") == "app.bsky.richtext.facet#link":
+                    cand_u = str(feat.get("uri") or "").strip()
+                    if cand_u.startswith(("http://", "https://")):
+                        external_uri = cand_u
+                        break
+            if external_uri:
+                break
+
+    if not external_uri:
+        raw_txt = str(rec.get("text") or "")
+        m_url = re.search(r"https?://[^\s<>()\"']+", raw_txt)
+        if m_url:
+            external_uri = m_url.group(0).rstrip(".,;:!?")
+
+    external_domain = ""
+    if external_uri:
+        try:
+            external_domain = urlparse(external_uri).netloc.lower()
+        except Exception:
+            external_domain = ""
+
+    return {
+        "image_urls": image_urls,
+        "video_playlist": video_playlist,
+        "video_thumbnail": video_thumbnail,
+        "external_uri": external_uri,
+        "external_domain": external_domain,
+        "external_title": external_title[:180],
+        "external_description": external_description[:280],
+        "external_thumb": external_thumb,
+    }
+
+
 def run_b07_ocr_and_filter_candidates(
     candidates: List[Dict[str, Any]],
     max_posts_to_scan: int,
-) -> Tuple[List[Dict[str, Any]], int, int]:
+) -> Tuple[List[Dict[str, Any]], int, int, int]:
     OCR_WORK_DIR.mkdir(parents=True, exist_ok=True)
     safe_candidates: List[Dict[str, Any]] = []
     total_vlm_calls = 0
     dropped_unsafe_visual = 0
+    total_video_snapshots = 0
 
     try:
         for idx, item in enumerate(candidates, 1):
             img_urls = list(item.get("image_urls") or [])[:2]
-            if not img_urls or len(safe_candidates) >= max_posts_to_scan:
+            vid_playlist = str(item.get("video_playlist") or "").strip()
+            vid_thumb = str(item.get("video_thumbnail") or "").strip()
+            ext_uri = str(item.get("external_uri") or "").strip()
+            ext_thumb = str(item.get("external_thumb") or "").strip()
+
+            has_any_visual_or_link = bool(img_urls or vid_playlist or vid_thumb or ext_thumb or ext_uri)
+            if not has_any_visual_or_link or len(safe_candidates) >= max_posts_to_scan:
                 safe_candidates.append(item)
                 continue
 
             post_ocr_dir = OCR_WORK_DIR / f"post_{idx:03d}"
+            visual_sources: List[Any] = []
+            visual_labels: List[str] = []
+
+            for i_u, u in enumerate(img_urls[:2], 1):
+                visual_sources.append(u)
+                visual_labels.append(f"Gambar {i_u}")
+
+            if len(visual_sources) < 2 and (vid_playlist or vid_thumb):
+                rem_slots = 2 - len(visual_sources)
+                vid_snaps = _b07.extract_video_snapshots_384px(
+                    playlist_url=vid_playlist,
+                    thumbnail_url=vid_thumb,
+                    temp_work_dir=post_ocr_dir,
+                    max_snapshots=rem_slots,
+                )
+                for vs in vid_snaps:
+                    visual_sources.append(vs["source"])
+                    visual_labels.append(str(vs.get("label") or "Video Snapshot"))
+                    total_video_snapshots += 1
+                    item["has_video_ocr"] = True
+
+            if len(visual_sources) < 2 and (ext_thumb or ext_uri):
+                ext_vis = _b07.extract_external_link_visual_384px(
+                    external_uri=ext_uri,
+                    external_thumb=ext_thumb,
+                    temp_work_dir=post_ocr_dir,
+                )
+                if ext_vis is not None:
+                    visual_sources.append(ext_vis["source"])
+                    visual_labels.append(str(ext_vis.get("label") or "Kad Pautan"))
+                    item["has_link_ocr"] = True
+
+            if not visual_sources:
+                shutil.rmtree(post_ocr_dir, ignore_errors=True)
+                safe_candidates.append(item)
+                continue
+
+            caption_hint_parts = [str(item.get("text") or "")[:FULL_POST_READ_CHARS]]
+            if item.get("external_title"):
+                caption_hint_parts.append(f"Tajuk Pautan: {item['external_title']}")
+            if item.get("external_description"):
+                caption_hint_parts.append(f"Ringkasan Pautan: {item['external_description']}")
+
             ocr_out = bsky_community_ocr.analyze_post_images_up_to_2(
-                image_sources=img_urls,
-                post_caption_hint=str(item.get("text") or "")[:FULL_POST_READ_CHARS],
+                image_sources=visual_sources[:2],
+                post_caption_hint=" | ".join(caption_hint_parts)[:300],
                 temp_work_dir=post_ocr_dir,
                 auto_unload=False,
+                source_labels=visual_labels[:2],
             )
             shutil.rmtree(post_ocr_dir, ignore_errors=True)
             total_vlm_calls += int(ocr_out.get("vlm_calls") or 0)
@@ -801,7 +925,7 @@ def run_b07_ocr_and_filter_candidates(
             if not bool(ocr_out.get("is_safe_to_reply", True)):
                 dropped_unsafe_visual += 1
                 console.print(
-                    f"  [yellow]🚫 Gugur pos @{item['author_handle']} (Gambar sensitif B07: "
+                    f"  [yellow]🚫 Gugur pos @{item['author_handle']} (Visual sensitif B07: "
                     f"{ocr_out.get('safety_reason')})[/yellow]"
                 )
                 continue
@@ -809,8 +933,9 @@ def run_b07_ocr_and_filter_candidates(
             ocr_sum = str(ocr_out.get("ocr_summary") or "").strip()
             if ocr_sum:
                 item["ocr_summary"] = ocr_sum
+                src_badge = "🎬 Video" if item.get("has_video_ocr") else ("🔗 Pautan" if item.get("has_link_ocr") else "🖼️ Gambar")
                 console.print(
-                    f"  [cyan]🖼️ Ulasan Penuh B07 OCR @{item['author_handle']} ({ocr_out.get('vlm_calls')} gambar @ 384px):[/cyan]\n"
+                    f"  [cyan]{src_badge} Ulasan Penuh B07 OCR @{item['author_handle']} ({ocr_out.get('vlm_calls')} bingkai @ 384px):[/cyan]\n"
                     f"     [white]{ocr_sum}[/white]"
                 )
             safe_candidates.append(item)
@@ -821,7 +946,7 @@ def run_b07_ocr_and_filter_candidates(
             pass
         shutil.rmtree(OCR_WORK_DIR, ignore_errors=True)
 
-    return safe_candidates, total_vlm_calls, dropped_unsafe_visual
+    return safe_candidates, total_vlm_calls, dropped_unsafe_visual, total_video_snapshots
 
 
 # ==============================================================================
@@ -846,30 +971,39 @@ def is_eligible_community_post(
     display_name: str = "",
     has_images: bool = False,
     allow_fallback_en_or_bigtech: bool = False,
+    external_title: str = "",
+    external_description: str = "",
+    external_uri: str = "",
+    has_video: bool = False,
 ) -> bool:
     if not text:
         return False
-    min_len = 8 if has_images else 14
+    has_media = has_images or has_video
+    min_len = 8 if has_media else 14
     if len(text.strip()) < min_len:
         return False
-    if _RE_BOT_OR_NEWS_HANDLE.search(author_handle or ""):
+    if _RE_BOT_OR_NEWS_HANDLE.search(f"{author_handle or ''} {external_uri or ''}"):
         return False
-    if _RE_SENSITIVE_TOPICS.search(f"{author_handle} {display_name} {text}"):
+
+    combined_meta = f"{author_handle} {display_name} {text} {external_title} {external_description} {external_uri}"
+    if _RE_SENSITIVE_TOPICS.search(combined_meta):
         return False
-    if _RE_FOREIGN_SCRIPTS.search(text) or _RE_ID_AND_FOREIGN_BLOCK.search(f"{author_handle} {text}"):
+    if _RE_FOREIGN_SCRIPTS.search(f"{text} {external_title} {external_description}"):
+        return False
+    if _RE_ID_AND_FOREIGN_BLOCK.search(combined_meta):
         return False
 
     cleaned = re.sub(r"https?://\S+", " ", text)
     cleaned = re.sub(r"@[A-Za-z0-9._-]+", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    if len(cleaned) < (6 if has_images else 12):
+    if len(cleaned) < (6 if has_media else 12):
         return False
 
-    no_hashtags = re.sub(r"#\w+", " ", cleaned)
+    no_hashtags = re.sub(r"#\w+", " ", f"{cleaned} {external_title} {external_description}")
     euro_hits = len(_RE_ROMANCE_EURO_WORDS.findall(no_hashtags))
     malay_hits = len({m.group(0).lower() for m in _RE_MALAY_CORE.finditer(no_hashtags)})
     en_hits = len(_RE_ENGLISH_FUNCTION_WORDS.findall(no_hashtags))
-    identity_blob = f"{author_handle} {display_name} {cleaned}"
+    identity_blob = f"{author_handle} {display_name} {cleaned} {external_title} {external_description}"
     has_my = bool(_RE_MY_SIG.search(identity_blob)) or (".my" in (author_handle or "").lower())
     is_bigtech = is_bigtech_official_account(author_handle, display_name)
 
@@ -886,7 +1020,7 @@ def is_eligible_community_post(
     if en_hits >= 4 and malay_hits <= 1 and not has_my:
         return False
 
-    if has_images:
+    if has_media:
         return (malay_hits >= 2) or (malay_hits >= 1 and has_my) or has_my
     return (malay_hits >= 2) or (malay_hits >= 1 and has_my)
 
@@ -936,6 +1070,13 @@ def _clean_casual_malaysian_reply(raw_text: str, self_ref: str, gender: str) -> 
     txt = re.sub(r"#\w+", "", txt)
     txt = re.sub(r"@[A-Za-z0-9._-]+", "", txt)
     txt = re.sub(r"\b(?:admin|aku)\b", self_ref, txt, flags=re.IGNORECASE)
+    # Elakkan panggilan 'Min' (huruf besar) kepada pemilik pos
+    txt = re.sub(r",\s*Min(?=[?!.,\s]|$)", "", txt)
+    txt = re.sub(r"\b(?:plan|kata|pendapat|pada|untuk|dengan|buat)\s+Min\b", self_ref, txt)
+    if self_ref == "saya":
+        txt = re.sub(r"\bMin\b", "saya", txt)
+    else:
+        txt = re.sub(r"\bMin\b", "min", txt)
     if gender == "WANITA":
         txt = re.sub(r"\bbro\b", "sis", txt, flags=re.IGNORECASE)
         txt = re.sub(r"\b(?:weh|wei)\b[,!.\s]*", "", txt, flags=re.IGNORECASE)
@@ -997,8 +1138,11 @@ def generate_casual_malaysian_reply_stateless(
     gender = str(post_item.get("gender") or "NEUTRAL")
     post_text = str(post_item.get("text") or "")[:FULL_POST_READ_CHARS]
     ocr_summary = str(post_item.get("ocr_summary") or "").strip()
+    ext_title = str(post_item.get("external_title") or "").strip()
+    ext_desc = str(post_item.get("external_description") or "").strip()
+    ext_domain = str(post_item.get("external_domain") or "").strip()
     topic_cat = str(post_item.get("topic_group") or "SEMBANG_HARIAN_MY")
-    is_religious_gentle = bool(_RE_RELIGIOUS_SHARING.search(f"{post_text} {ocr_summary}"))
+    is_religious_gentle = bool(_RE_RELIGIOUS_SHARING.search(f"{post_text} {ocr_summary} {ext_title} {ext_desc}"))
 
     if gender == "LELAKI":
         gender_guide = (
@@ -1030,9 +1174,9 @@ def generate_casual_malaysian_reply_stateless(
         "PERATURAN WAJIB:\n"
         f"1. Apabila membalas di komen orang lain, bahasakan diri sendiri sebagai '{self_ref}' SAHAJA "
         "(DILARANG guna 'admin', 'aku', 'gue', 'gw').\n"
-        "2. Fahami sepenuhnya maksud pos penuh (300 aksara) dan isi gambar (OCR B07 jika ada) sebelum membalas. "
-        f"Tulis 1 hingga 2 ayat yang neutral, berjiwa, matang, dan santai ({REPLY_MIN_CHARS} hingga {REPLY_MAX_CHARS} aksara) "
-        "serta tutup dengan satu soalan ringan yang bersesuaian.\n"
+        "2. Fahami sepenuhnya maksud pos penuh (300 aksara), cerita pautan luaran (jika ada), dan isi gambar/snapshot video "
+        f"(OCR B07 jika ada) sebelum membalas. Tulis 1 hingga 2 ayat yang neutral, berjiwa, matang, dan santai "
+        f"({REPLY_MIN_CHARS} hingga {REPLY_MAX_CHARS} aksara) serta tutup dengan satu soalan ringan yang bersesuaian.\n"
         "3. Maklumat masa/bulan/tahun/musim hanya sebagai rujukan latar belakang—JANGAN paksa menyebut masa, bulan, "
         "tahun, atau musim jika pos atau gambar tidak berkaitan dengan waktu/musim.\n"
         "4. DILARANG sama sekali menghukum, menegur secara kasar, mengkritik, memberi arahan kepada orang lain "
@@ -1044,13 +1188,22 @@ def generate_casual_malaysian_reply_stateless(
     )
 
     time_line = f"Konteks Masa & Musim Latar (rujuk hanya jika relevan): {temporal_context}\n" if temporal_context else ""
-    ocr_block = f"\nButiran Gambar Pos (OCR B07): {ocr_summary}" if ocr_summary else "\nButiran Gambar Pos: Tiada lampiran gambar."
+    link_parts: List[str] = []
+    if ext_domain:
+        link_parts.append(f"Domain: {ext_domain}")
+    if ext_title:
+        link_parts.append(f"Tajuk Pautan: {ext_title}")
+    if ext_desc:
+        link_parts.append(f"Cerita Pautan: {ext_desc}")
+    link_block = f"\nButiran Pautan Luaran: {' | '.join(link_parts)}" if link_parts else ""
+    ocr_block = f"\nButiran Visual / Snapshot OCR B07: {ocr_summary}" if ocr_summary else "\nButiran Visual: Tiada lampiran gambar/video."
+
     user_prompt = (
         f"{time_line}"
         f"Kategori Komuniti: {topic_cat} | Jantina Penulis: {gender}\n"
-        f"Hantaran Penuh Penulis (300 aksara): \"{post_text}\"{ocr_block}\n\n"
-        f"Dalam <think>...</think>, fahami dahulu keseluruhan konteks pos dan gambar (jika ada) serta isu semasa yang "
-        f"berkaitan, pastikan tiada teguran menghukum atau arahan kepada penulis, dan susun balasan neutral & berjiwa "
+        f"Hantaran Penuh Penulis (300 aksara): \"{post_text}\"{link_block}{ocr_block}\n\n"
+        f"Dalam <think>...</think>, fahami dahulu keseluruhan konteks pos, cerita pautan dan visual/snapshot video (jika ada), "
+        f"pastikan tiada teguran menghukum atau arahan kepada penulis, dan susun balasan neutral & berjiwa "
         f"sebagai lelaki Malaysia 35 tahun ('{self_ref}'). Kemudian tulis 1-2 ayat balasan ({REPLY_MIN_CHARS}-{REPLY_MAX_CHARS} aksara):"
     )
 
@@ -1182,7 +1335,9 @@ class BlueskyCommunityReplyClient:
             if age_days is None or age_days < 0 or age_days > MAX_POST_AGE_DAYS:
                 return
 
-            img_urls = _extract_post_image_urls(post_view, max_images=2)
+            media_bundle = _extract_post_media_and_link_bundle(post_view, rec, max_images=2)
+            img_urls = media_bundle["image_urls"]
+            has_video = bool(media_bundle["video_playlist"] or media_bundle["video_thumbnail"])
             txt = re.sub(r"\s+", " ", str(rec.get("text") or "")).strip()
             if not is_eligible_community_post(
                 txt,
@@ -1190,6 +1345,10 @@ class BlueskyCommunityReplyClient:
                 display_name=disp_name,
                 has_images=bool(img_urls),
                 allow_fallback_en_or_bigtech=allow_fallback_en_bigtech,
+                external_title=media_bundle["external_title"],
+                external_description=media_bundle["external_description"],
+                external_uri=media_bundle["external_uri"],
+                has_video=has_video,
             ):
                 return
 
@@ -1212,6 +1371,15 @@ class BlueskyCommunityReplyClient:
                     "age_days": round(age_days, 2),
                     "text": txt[:FULL_POST_READ_CHARS],
                     "image_urls": img_urls,
+                    "video_playlist": media_bundle["video_playlist"],
+                    "video_thumbnail": media_bundle["video_thumbnail"],
+                    "external_uri": media_bundle["external_uri"],
+                    "external_domain": media_bundle["external_domain"],
+                    "external_title": media_bundle["external_title"],
+                    "external_description": media_bundle["external_description"],
+                    "external_thumb": media_bundle["external_thumb"],
+                    "has_video_ocr": False,
+                    "has_link_ocr": False,
                     "ocr_summary": "",
                 }
             )
@@ -1375,7 +1543,7 @@ class BlueskyCommunityReplyClient:
 # ==============================================================================
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="B24: Enjin Sembang Balas Santai Komuniti Malaysia di Bluesky (B07 OCR + Konteks Masa/Topik)"
+        description="B24: Enjin Sembang Balas Santai Komuniti Malaysia di Bluesky (B07 OCR + Video Snapshot + Pautan)"
     )
     parser.add_argument("--dry-run", action="store_true", help="Jana pratonton balasan tanpa menghantar ke Bluesky.")
     parser.add_argument("--limit", type=int, default=DEFAULT_REPLY_LIMIT, help="Bilangan balasan maksimum per run (1-60, lalai: 20).")
@@ -1398,7 +1566,7 @@ def main() -> int:
         Panel.fit(
             "[bold cyan]PS2-RETRO-NOSTALGIA :: SEMBANG BALAS KOMUNITI BLUESKY (B24 + B07 OCR)[/bold cyan]\n"
             f"[dim]Persekitaran: {run_env} | Akaun: @{BSKY_HANDLE} | Persona: Lelaki MY 35 Tahun ('saya'/'min') | Bacaan Penuh 300 Aksara\n"
-            f"Sasaran: {target_replies} Pos Santai (<= {int(MAX_POST_AGE_DAYS)} Hari | B07 OCR 384px Max 2 Gambar | THINKING 2500 Token)[/dim]",
+            f"Sasaran: {target_replies} Pos Santai (<= {int(MAX_POST_AGE_DAYS)} Hari | B07 OCR 384px + Snapshot Video/Pautan | THINKING 2500 Token)[/dim]",
             border_style="cyan",
         )
     )
@@ -1415,22 +1583,24 @@ def main() -> int:
         )
 
     console.print(
-        f"[cyan]🔎 Ditemui [bold]{len(raw_candidates)}[/bold] pos asal layak (<= 7 hari) sebelum semakan visual B07.[/cyan]"
+        f"[cyan]🔎 Ditemui [bold]{len(raw_candidates)}[/bold] pos asal layak (<= 7 hari) sebelum semakan visual/video/pautan B07.[/cyan]"
     )
 
-    candidates, ocr_calls, dropped_visual = run_b07_ocr_and_filter_candidates(
+    candidates, ocr_calls, dropped_visual, video_snapshots_count = run_b07_ocr_and_filter_candidates(
         candidates=raw_candidates,
         max_posts_to_scan=target_replies + 8,
     )
-    if ocr_calls > 0 or dropped_visual > 0:
+    if ocr_calls > 0 or dropped_visual > 0 or video_snapshots_count > 0:
         console.print(
             f"[cyan]🖼️ B07 OCR Selesai: {ocr_calls} panggilan VLM (384px) | "
-            f"Pos digugurkan kerana gambar sensitif: {dropped_visual}[/cyan]"
+            f"Snapshot video: {video_snapshots_count} | "
+            f"Pos digugurkan kerana visual sensitif: {dropped_visual}[/cyan]"
         )
 
     llm = _load_qwen_llm()
     sent_rows: List[Dict[str, str]] = []
     session_authors_seen: Set[str] = set()
+    external_links_seen = 0
     mood_cursor = 0
     if last_mood_id:
         for i, m in enumerate(B24_4_MOOD_PRESETS):
@@ -1489,8 +1659,18 @@ def main() -> int:
             replied_uris.add(p_uri)
             recent_author_dids.add(adid)
             session_authors_seen.add(adid)
+            if item.get("external_uri"):
+                external_links_seen += 1
 
-            has_ocr_tag = "🖼️" if item.get("ocr_summary") else "📝"
+            if item.get("has_video_ocr"):
+                has_ocr_tag = "🎬"
+            elif item.get("has_link_ocr") or item.get("external_title"):
+                has_ocr_tag = "🔗"
+            elif item.get("ocr_summary"):
+                has_ocr_tag = "🖼️"
+            else:
+                has_ocr_tag = "📝"
+
             sent_rows.append(
                 {
                     "no": str(len(sent_rows) + 1),
@@ -1502,6 +1682,7 @@ def main() -> int:
                     "pronoun": used_pronoun,
                     "chars": str(len(reply_txt)),
                     "post_preview": item["text"][:60],
+                    "external_uri": str(item.get("external_uri") or ""),
                     "ocr_summary": str(item.get("ocr_summary") or ""),
                     "reply_text": reply_txt,
                     "reply_uri": reply_uri,
@@ -1545,6 +1726,8 @@ def main() -> int:
         "target_replies": target_replies,
         "sent_count": len(sent_rows),
         "ocr_vlm_calls": ocr_calls,
+        "video_snapshots_count": video_snapshots_count,
+        "external_links_seen": external_links_seen,
         "dropped_unsafe_visual": dropped_visual,
         "db_path": str(REPLIES_DB_PATH),
         "items": sent_rows,
