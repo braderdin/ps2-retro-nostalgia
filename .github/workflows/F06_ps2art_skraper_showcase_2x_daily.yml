@@ -145,6 +145,17 @@ jobs:
             python3 live-engine-threads/T06_threads_skraper_showcase_poster.py
           fi
 
+      - name: 10C. Terbitkan Bebenang Katalog PS2 ke Mastodon (M06)
+        if: always()
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            python3 live-engine-mastodon/M06_mastodon_skraper_showcase_poster.py --dry-run
+          else
+            echo "⏳ Menunggu 60 saat sebelum siaran Bebenang Mastodon (M06)..."
+            sleep 60
+            python3 live-engine-mastodon/M06_mastodon_skraper_showcase_poster.py
+          fi
+
       - name: 11. Auto-Commit & Auto-Rebase Pangkalan Data Katalog, Shopee & Bluesky
         if: always() && github.event.inputs.dry_run != 'true'
         run: |

@@ -1,0 +1,69 @@
+# [PHRASE_FIXES]
+nggak usah => tak payah
+gak usah => tak payah
+tidak usah => tak payah
+min admin => min
+admin min => min
+selamat sore => selamat petang
+menunggang kereta => memandu kereta
+apa kabar => apa khabar
+tema barat lama => latar koboi klasik
+pasca-apokaliptik => dunia pasca-kemusnahan
+membalikkan hati => menggamit hati
+
+# [WORD_FIXES]
+ayo => jom
+yuk => jom
+bisa => boleh
+banget => sangat
+nggak => tak
+gak => tak
+enggak => tak
+udah => dah
+capek => penat
+kangen => rindu
+bareng => bersama
+nongkrong => lepak
+gimana => macam mana
+bentar => sekejap
+doang => sahaja
+aja => je
+bikin => buat
+gampang => senang
+cobain => cuba
+coba => cuba
+cocok => sesuai
+kalian => korang
+anda => korang
+kamu => korang
+keren => hebat
+seru => menarik
+keseruan => keseronokan
+kayak => macam
+kalo => kalau
+pake => guna
+pakai => guna
+temen => kawan
+beneran => betul-betul
+emang => memang
+gue => min
+gw => min
+lo => korang
+lu => korang
+jadul => klasik
+kocak => kelakar
+mantul => padu
+ketahuan => dapat tahu
+kriminal => penjenayah
+rusak => rosak
+kerusakan => kerosakan
+harus => perlu
+menavigasi => merentasi
+petualangan => pengembaraan
+layar => paparan
+legendaris => legenda
+berbasiskan => berasaskan
+membekarkan => menggamit
+
+# [FORBIDDEN_TOKENS]
+punyeran, sajan, sebalihnya, tengam, tengap, kesedih, sereis, bolehnya, diletuk, terkilan, membekarkan, nggak, enggak, banget, gimana, doang, kalian, gue, gw, wkwk, wkwkwk, anjir, anjay, menfess, gabut, mager, baper

@@ -1,0 +1,19 @@
+# [POST1_MAIN]
+{em_a} {story_text} {em_b}\n\n{hashtags}
+
+# [REPLY1_SHOPEE]
+{em_a} {cont_text} Nak layan {title} & koleksi klasik PS2 di rumah tanpa pening cakera calar? Semak {product_name} kat Shopee:\n👉 {shopee_url} {em_b}\n\n{hashtags}
+{em_a} {cont_text} Sesuai untuk setup PS2 Fat & Slim—terus main {title} dan game klasik melalui {product_name} di Shopee:\n👉 {shopee_url} {em_b}\n\n{hashtags}
+
+# [REPLY1_INTERACTION]
+{em_a} {cont_text} Siapa kat sini pernah layan {title} ({release_year}) masa zaman PS2 dulu, dan bahagian mana paling melekat di ingatan? {em_b}\n\n{hashtags}
+{em_a} {cont_text} Kalau korang pasang semula PS2 hujung minggu ni, tajuk {genre} keluaran {release_year} macam {title} ni masuk senarai wajib main tak? {em_b}\n\n{hashtags}
+
+# [RETRO_EMOJIS]
+🎮 | 🕹️ | 📀 | 📺 | 💾 | 🏆 | 👾 | ⚡
+
+# [SHOP_EMOJIS]
+🛒 | 📦 | ✨ | 🔥 | 💡 | ✅
+
+# [CHAT_EMOJIS]
+💬 | 🤔 | 😄 | 🌟 | 🎯 | 🕰️
