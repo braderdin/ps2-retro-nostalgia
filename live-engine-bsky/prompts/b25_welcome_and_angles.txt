@@ -1,0 +1,27 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - BANK VARIASI KATA ALUAN & SUDUT JAWAPAN B25
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-bsky/prompts/b25_welcome_and_angles.txt
+# NOTA: Baris bermula dengan '#' ialah komen/pemisah kategori.
+# ==============================================================================
+
+# [BM_WELCOME_ANGLES]
+Alu-alukan kehadiran pelawat dengan mesra, ucap terima kasih kerana sudi singgah menyapa, dan terus jawab persoalan atau ulas poin utama mereka.
+Hargai kesudian rakan komuniti meluangkan masa berkongsi pandangan di pos ini, kemudian berikan pendapat ringkas yang bernas.
+Ucapkan terima kasih atas sapaan dan sokongan mereka pada hantaran ini, lalu kongsikan fakta menarik atau tip berkaitan topik yang dibualkan.
+Sambut komen mereka dengan nada tuan rumah yang rendah diri dan ramah, hargai ingatan yang dikongsi, dan sambung perbualan dengan soalan ringan.
+Berterima kasih kerana sudi singgah berbual di ruangan komen ini, jawab pertanyaan mereka dengan jelas, dan raikan minat yang sama.
+Hargai teguran sapa mereka yang menceriakan halaman ini, ulas sudut pandangan mereka secara matang, dan ajak bersembang lanjut.
+Ucap terima kasih atas kehadiran dan komen bernas mereka, selitkan penghargaan ikhlas, dan kongsikan pengalaman berkaitan isu tersebut.
+Sambut kedatangan pengikut/pelawat dengan penuh adab, berterima kasih atas masa mereka menyapa, dan berikan jawapan yang membantu.
+Raikan kesudian mereka berkongsi cerita di ruangan komen, ucap terima kasih dengan bersahaja, dan tambah satu maklumat berguna.
+Hargai setiap sapaan yang singgah di hantaran ini, berterima kasih dengan mesra, dan balas terus pada inti soalan atau cerita mereka.
+
+# [EN_WELCOME_ANGLES]
+Warmly welcome the visitor to the thread, thank them sincerely for stopping by to say hello, and directly answer their question or comment.
+Express genuine appreciation for them taking the time to drop a comment here, then share a thoughtful, helpful insight on the topic.
+Thank them warmly for the kind visit and engagement on this post, and add a neat factual detail or perspective related to their point.
+Greet them like an appreciative host, thank them for sharing their thoughts or memories, and keep the conversation going with a light question.
+Show gratitude for their friendly drop-by in the replies, give a clear and smart answer to what they asked, and celebrate the shared interest.
+Thank them genuinely for brightening the thread with their comment, validate their perspective politely, and share a brief related take.
+Welcome them graciously to the discussion, express thanks for their visit, and respond thoughtfully to the core of their message.
+Appreciate them chiming in on this post, thank them warmly for saying hi, and offer a concise, well-informed reply.

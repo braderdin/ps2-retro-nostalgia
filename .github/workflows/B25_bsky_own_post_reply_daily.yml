@@ -1,0 +1,123 @@
+name: B25 - Bluesky Own Post Smart Visitor Reply (1x Daily 2:45 AM MYT)
+
+on:
+  schedule:
+    # 02:45 AM MYT (UTC+8) = 18:45 UTC hari sebelumnya (1x Sehari)
+    - cron: "45 18 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run sahaja tanpa hantar balasan ke Bluesky?"
+        required: true
+        default: false
+        type: boolean
+      limit:
+        description: "Bilangan balasan maksimum per larian (lalai: 8):"
+        required: true
+        default: "8"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: b25-bsky-own-post-reply-lock
+  cancel-in-progress: false
+
+jobs:
+  bsky-own-post-smart-reply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      TZ: Asia/Kuala_Lumpur
+
+    steps:
+      - name: 1. Checkout Repositori & Pangkalan Data (.db)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 2. Sediakan Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 3. Cache Model GGUF (Kongsi dengan B24 - Qwen3.5-4B-Q4_K_M)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-qwen35-4b-vlm-v1
+
+      - name: 4. Pulihkan / Simpan Cache Pip (Kongsi dengan B24)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-qwen35-prod-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-qwen35-prod-
+
+      - name: 5. Pasang Kebergantungan Python & llama-cpp-python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.8" "huggingface-hub>=0.28.0"
+
+      - name: 6. Jalankan Balasan Pintar Pos Sendiri Bluesky (B25)
+        env:
+          PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
+          PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
+        run: |
+          EXTRA_ARGS="--limit ${{ inputs.limit || '8' }}"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          python3 live-engine-bsky/B25_bsky_own_post_smart_reply.py $EXTRA_ARGS
+
+      - name: 7. Auto-Commit & Sync Lejar SQLite B25 (.db) ke GitHub
+        if: always() && inputs.dry_run != true
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 -c '
+          import os, sqlite3
+          db_file = "data/ps2_bsky_own_post_replies.db"
+          if os.path.exists(db_file):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+
+          git add -f data/ps2_bsky_own_post_replies.db 2>/dev/null || true
+
+          if ! git diff --cached --quiet; then
+            git commit -m "cron(b25): sync bluesky own post replies sqlite db [skip ci]"
+            for i in 1 2 3; do
+              git fetch origin main
+              if git rebase origin/main && git push origin main; then
+                echo "✅ Berjaya sync lejar B25 ke GitHub!"
+                exit 0
+              fi
+              git rebase --abort 2>/dev/null || true
+              sleep 3
+            done
+          else
+            echo "ℹ️ Tiada perubahan lejar B25 baharu untuk di-commit."
+          fi
+
+      - name: 8. Muat Naik Laporan JSON B25
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b25-bsky-own-post-reply-report
+          path: temp/b25_last_own_post_reply_report.json
+          retention-days: 7
+          if-no-files-found: ignore
