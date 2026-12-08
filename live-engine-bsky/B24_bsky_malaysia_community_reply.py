@@ -9,18 +9,21 @@
 #      kata kunci ceria mengikut waktu/hari Malaysia, ditapis melalui Upstash Redis
 #      (padanan tepat 3 hari) & Upstash Vector (kesamaan semantik 3 hari), kemudian
 #      model teks dinyahmuat sebelum VLM B07 berjalan agar penggunaan RAM kekal bersih.
-# 2. Carian Kolam Luas (>= 100 Pos Layak, Nisbah 70% Malaysia : 30% Luar Negara Ceria):
-#    - Menggabungkan `getTimeline`, suapan awam `whats-hot`, kata kunci dinamik LLM,
-#      kata kunci teras MY/EN/ID, dan pagination `cursor` (<= 7 hari terkini).
-#    - Menggugurkan terus pos/gambar sensitif (kemalangan, kematian, tragedi,
-#      politik, jenayah, peperangan, debat agama, kesihatan berat, NSFW/escort/judi)
-#      serta nada marah/toksik, dan membalas pos ceria dalam BM Malaysia atau EN santai.
+# 2. Carian Kolam Luas (>= 100 Pos Layak, Nisbah 60% Bahasa Melayu : 40% Bahasa Inggeris):
+#    - Mengutamakan carian komuniti Bahasa Melayu (`lang="ms"`, kata kunci dinamik MY,
+#      dan kata tugas BM) sebelum menggabungkan `getTimeline` dan suapan awam, lalu
+#      menyusun giliran 3 BM : 2 EN supaya balasan BM kekal antara 50% hingga 70%.
+#    - Menggugurkan terus pos/gambar sensitif (kemalangan, kematian, tragedi, politik,
+#      jenayah, peperangan, debat agama, kesihatan berat, NSFW/escort/judi), bahasa
+#      Eropah bukan sasaran, serta bot iklan/jawatan kosong.
 # 3. Modul OCR Khusus B07 (`B07_bsky_community_vision_ocr.py`):
 #    - Maksimum 2 gambar / snapshot @ 384px (1 gambar per panggilan VLM stateless `llm.reset()`,
 #      `max_tokens=1000`, tanpa thinking `/no_think`), menyokong snapshot video (max 1 video ->
 #      2 snapshot @ 384px) serta bacaan cerita dan snapshot kad pautan luaran.
-# 4. Pengesanan Jantina Penulis (`LELAKI` / `WANITA` / `NEUTRAL`) & Persona
-#    Lelaki Malaysia 35 Tahun (`"saya"` / `"min"` untuk BM; santai bersahaja untuk EN).
+# 4. Persona Lelaki Malaysia 35 Tahun yang Neutral, Berpengetahuan & Beradab:
+#    - Mengulas secara neutral tentang isu yang diceritakan atau pengetahuan am berkaitan
+#      tanpa membangkang/membantah/mengeji penulis dan tanpa mempromosikan PS2 pada pos
+#      yang tiada kaitan dengan permainan video (`"saya"` / `"min"` untuk BM; santai untuk EN).
 # 5. 4 Mood Penalaan Stabil (`temp=0.30` - `0.52`, termasuk `M3_LEMBUT_BEREMPATI`
 #    tanpa mengkritik) + `THINKING` 2500 Token (`llm.reset()` setiap panggilan).
 # 6. Rekod Eksklusif: Baca & tulis hanya pada `data/ps2_bsky_community_replies.db`.
@@ -157,9 +160,9 @@ BSKY_SAFE_MAX_GRAPHEMES = 285
 BSKY_HARD_PROTOCOL_LIMIT = 300
 REPLY_MAX_TOKENS = 2500
 
-TARGET_POOL_MINIMUM = 115
-MY_SHARE_RATIO = 0.70
-INTL_SHARE_RATIO = 0.30
+TARGET_POOL_MINIMUM = 120
+BM_SHARE_RATIO = 0.60
+EN_SHARE_RATIO = 0.40
 KW_DEDUP_DAYS = 3
 KW_REDIS_TTL_SECONDS = KW_DEDUP_DAYS * 86400
 KW_VECTOR_NAMESPACE = "b24_kw_3d"
@@ -186,180 +189,151 @@ MALAY_DAYS_MAP: Dict[int, str] = {
 B24_4_MOOD_PRESETS: List[Dict[str, Any]] = [
     {
         "mood_id": "M1_SANTAI_BERFAKTA",
-        "label": "Mood 1 :: Abang Santai & Berfakta",
+        "label": "Mood 1 :: Santai, Neutral & Berfakta",
         "temperature": 0.30,
         "top_p": 0.80,
         "top_k": 25,
         "repeat_penalty": 1.15,
         "enable_thinking": True,
         "instruction": (
-            "Balas terus pada isi cerita atau gambar mereka dengan nada lelaki Malaysia 35 tahun "
-            "yang tenang, neutral, dan bersahaja. Kongsi pemerhatian ringkas tanpa ayat mengampu."
+            "Balas terus dan neutral berdasarkan fakta atau isu dalam cerita penulis. "
+            "Kongsikan satu sudut pandang atau pengetahuan am yang berkaitan tanpa menyelitkan topik lain."
         ),
     },
     {
         "mood_id": "M2_TEGUR_SAPA_MESRA",
-        "label": "Mood 2 :: Tegur Sapa Rakan Komuniti",
+        "label": "Mood 2 :: Sembang Rakan Komuniti",
         "temperature": 0.38,
         "top_p": 0.84,
         "top_k": 30,
         "repeat_penalty": 1.16,
         "enable_thinking": True,
         "instruction": (
-            "Tegur sapa secara ramah dan berjiwa macam kawan sebaya bersembang. "
-            "Selitkan reaksi spontan yang ikhlas dan tutup dengan satu soalan ringan yang senang dijawab."
+            "Berbual secara ramah, matang, dan bersahaja seperti rakan sebaya. "
+            "Ulas isi cerita mereka secara positif dan tutup dengan satu soalan ringan yang berkaitan dengan topik pos itu."
         ),
     },
     {
         "mood_id": "M3_LEMBUT_BEREMPATI",
-        "label": "Mood 3 :: Lembut, Ramah & Berempati",
+        "label": "Mood 3 :: Lembut, Sopan & Menghargai",
         "temperature": 0.45,
         "top_p": 0.86,
         "top_k": 35,
         "repeat_penalty": 1.15,
         "enable_thinking": True,
         "instruction": (
-            "Gaya rakan sekopi yang lembut, ramah, dan penuh empati ringan. Sentiasa menyokong "
-            "dan memahami dengan sopan—DILARANG sama sekali mengkritik, menyalahkan, atau menegur orang."
+            "Gaya rakan sekopi yang lembut, beradab, dan menyokong. Sentiasa menghargai perkongsian "
+            "penulis dengan sopan—DILARANG sama sekali membangkang, membantah, mengkritik, atau mengeji."
         ),
     },
     {
-        "mood_id": "M4_NOSTALGIA_OTAI",
-        "label": "Mood 4 :: Renungan Matang Era 2000-an",
+        "mood_id": "M4_WAWASAN_ISU_DUNIA",
+        "label": "Mood 4 :: Wawasan Matang & Pengetahuan Dunia",
         "temperature": 0.52,
         "top_p": 0.88,
         "top_k": 40,
         "repeat_penalty": 1.16,
         "enable_thinking": True,
         "instruction": (
-            "Gaya abang otai 35 tahun yang menghargai momen harian, hobi gaming/tech, dan usaha peniaga kecil. "
-            "Balas dengan ayat yang hidup, berjiwa, dan membuatkan pemilik pos selesa membalas."
+            "Gaya lelaki dewasa 35 tahun yang berpengetahuan luas tentang perkembangan teknologi, sains, "
+            "sukan, budaya, dan kehidupan harian. Berikan ulasan bernas yang selari dengan konteks pos penulis."
         ),
     },
 ]
 
 # ==============================================================================
-# 2. BANK CARIAN KOMUNITI MALAYSIA (70%) & LUAR NEGARA CERIA EN/ID (30%)
+# 2. BANK CARIAN KOMUNITI BAHASA MELAYU (60%) & BAHASA INGGERIS CERIA (40%)
 # ==============================================================================
-MALAYSIA_COMMUNITY_SEARCH_QUERIES: List[Tuple[str, str]] = [
-    # PC Gaming, PC Master Race & Game PC
-    ("pc gaming", "PC_GAMING_MY"),
-    ("pc master race", "PC_GAMING_MY"),
-    ("gaming pc", "PC_GAMING_MY"),
-    ("rakit pc", "PC_GAMING_MY"),
-    ("steam", "PC_GAMING_MY"),
-    ("rtx", "PC_GAMING_MY"),
-    ("gpu", "PC_GAMING_MY"),
-    ("ryzen", "PC_GAMING_MY"),
-    ("nvidia", "PC_GAMING_MY"),
-    ("game pc", "PC_GAMING_MY"),
-    ("steam deck", "PC_GAMING_MY"),
-    ("rog ally", "PC_GAMING_MY"),
-    # Hardware PlayStation, Konsol & Retro Gaming
-    ("ps5", "PS_RETRO_HARDWARE_MY"),
-    ("ps4", "PS_RETRO_HARDWARE_MY"),
-    ("ps3", "PS_RETRO_HARDWARE_MY"),
-    ("ps2", "PS_RETRO_HARDWARE_MY"),
-    ("playstation", "PS_RETRO_HARDWARE_MY"),
-    ("dualshock", "PS_RETRO_HARDWARE_MY"),
-    ("dualsense", "PS_RETRO_HARDWARE_MY"),
-    ("psp", "PS_RETRO_HARDWARE_MY"),
-    ("anbernic", "PS_RETRO_HARDWARE_MY"),
-    ("miyoo", "PS_RETRO_HARDWARE_MY"),
-    ("rg35xx", "PS_RETRO_HARDWARE_MY"),
-    ("game retro", "PS_RETRO_HARDWARE_MY"),
-    ("konsol", "PS_RETRO_HARDWARE_MY"),
-    ("main game", "PS_RETRO_HARDWARE_MY"),
-    ("layan game", "PS_RETRO_HARDWARE_MY"),
-    # Teknologi & Dunia LLM AI
-    ("llm", "TECH_LLM_AI_MY"),
-    ("local llm", "TECH_LLM_AI_MY"),
-    ("gguf", "TECH_LLM_AI_MY"),
-    ("ollama", "TECH_LLM_AI_MY"),
-    ("qwen", "TECH_LLM_AI_MY"),
-    ("chatgpt", "TECH_LLM_AI_MY"),
-    ("claude", "TECH_LLM_AI_MY"),
-    ("teknologi", "TECH_LLM_AI_MY"),
-    ("linux", "TECH_LLM_AI_MY"),
-    ("gajet", "TECH_LLM_AI_MY"),
-    # Seller Affiliate Shopee, Lazada, TikTok & Peniaga Kecil
-    ("shopee", "SELLER_AFFILIATE_MY"),
-    ("lazada", "SELLER_AFFILIATE_MY"),
-    ("tiktok shop", "SELLER_AFFILIATE_MY"),
-    ("beg kuning", "SELLER_AFFILIATE_MY"),
-    ("racun shopee", "SELLER_AFFILIATE_MY"),
-    ("parcel", "SELLER_AFFILIATE_MY"),
-    ("j&t", "SELLER_AFFILIATE_MY"),
-    ("pos laju", "SELLER_AFFILIATE_MY"),
-    ("preloved", "SELLER_AFFILIATE_MY"),
-    ("bundle", "SELLER_AFFILIATE_MY"),
-    ("dropship", "SELLER_AFFILIATE_MY"),
-    ("peniaga kecil", "SELLER_AFFILIATE_MY"),
-    ("open order", "SELLER_AFFILIATE_MY"),
-    ("ready stock", "SELLER_AFFILIATE_MY"),
-    # Sukan Malaysia
-    ("badminton", "SUKAN_MY"),
-    ("jdt", "SUKAN_MY"),
-    ("harimau malaya", "SUKAN_MY"),
-    ("liga super", "SUKAN_MY"),
-    ("sepang", "SUKAN_MY"),
-    ("futsal", "SUKAN_MY"),
-    # Makanan, Kopi & Budaya Lepak
-    ("nasi lemak", "MAKANAN_KOPI_MY"),
-    ("roti canai", "MAKANAN_KOPI_MY"),
-    ("mamak", "MAKANAN_KOPI_MY"),
-    ("nasi kandar", "MAKANAN_KOPI_MY"),
-    ("teh tarik", "MAKANAN_KOPI_MY"),
-    ("kopi ais", "MAKANAN_KOPI_MY"),
-    ("pasar malam", "MAKANAN_KOPI_MY"),
-    # Automotif, Kucing, Kampus & Harian MY
-    ("myvi", "AUTOMOTIF_MY"),
-    ("perodua", "AUTOMOTIF_MY"),
-    ("kapcai", "AUTOMOTIF_MY"),
-    ("kucing", "KUCING_KAMPUS_MY"),
-    ("oyen", "KUCING_KAMPUS_MY"),
-    ("uitm", "KUCING_KAMPUS_MY"),
-    ("korang", "SEMBANG_HARIAN_MY"),
-    ("lepak", "SEMBANG_HARIAN_MY"),
-    ("balik kerja", "SEMBANG_HARIAN_MY"),
-    ("hujung minggu", "SEMBANG_HARIAN_MY"),
+MALAY_COMMUNITY_SEARCH_QUERIES: List[Tuple[str, str]] = [
+    # Teknologi, Komputer & Dunia AI
+    ("rakit pc", "TECH_KOMPUTER_BM"),
+    ("pc gaming", "TECH_KOMPUTER_BM"),
+    ("laptop", "TECH_KOMPUTER_BM"),
+    ("teknologi", "TECH_KOMPUTER_BM"),
+    ("gajet", "TECH_KOMPUTER_BM"),
+    ("ai", "TECH_KOMPUTER_BM"),
+    ("linux", "TECH_KOMPUTER_BM"),
+    ("telefon", "TECH_KOMPUTER_BM"),
+    # Permainan Video & Hobi
+    ("main game", "GAMING_HOBI_BM"),
+    ("layan game", "GAMING_HOBI_BM"),
+    ("konsol", "GAMING_HOBI_BM"),
+    ("ps5", "GAMING_HOBI_BM"),
+    ("ps4", "GAMING_HOBI_BM"),
+    ("game retro", "GAMING_HOBI_BM"),
+    ("steam", "GAMING_HOBI_BM"),
+    # Peniaga Kecil, Parcel & Beli-Belah
+    ("shopee", "PENIAGA_PARCEL_BM"),
+    ("lazada", "PENIAGA_PARCEL_BM"),
+    ("parcel", "PENIAGA_PARCEL_BM"),
+    ("peniaga kecil", "PENIAGA_PARCEL_BM"),
+    ("ready stock", "PENIAGA_PARCEL_BM"),
+    ("preloved", "PENIAGA_PARCEL_BM"),
+    ("bundle", "PENIAGA_PARCEL_BM"),
+    # Sukan & Dunia Semasa
+    ("badminton", "SUKAN_DUNIA_BM"),
+    ("bola sepak", "SUKAN_DUNIA_BM"),
+    ("harimau malaya", "SUKAN_DUNIA_BM"),
+    ("jdt", "SUKAN_DUNIA_BM"),
+    ("liga super", "SUKAN_DUNIA_BM"),
+    ("formula 1", "SUKAN_DUNIA_BM"),
+    ("sepang", "SUKAN_DUNIA_BM"),
+    ("sains", "ISU_DUNIA_BM"),
+    ("angkasa", "ISU_DUNIA_BM"),
+    ("sejarah", "ISU_DUNIA_BM"),
+    ("filem", "HIBURAN_BM"),
+    ("anime", "HIBURAN_BM"),
+    ("buku", "HIBURAN_BM"),
+    # Makanan, Kopi & Sembang Harian
+    ("nasi lemak", "MAKANAN_HARIAN_BM"),
+    ("roti canai", "MAKANAN_HARIAN_BM"),
+    ("mamak", "MAKANAN_HARIAN_BM"),
+    ("nasi kandar", "MAKANAN_HARIAN_BM"),
+    ("teh tarik", "MAKANAN_HARIAN_BM"),
+    ("kopi", "MAKANAN_HARIAN_BM"),
+    ("sarapan", "MAKANAN_HARIAN_BM"),
+    ("makan malam", "MAKANAN_HARIAN_BM"),
+    ("kucing", "HAIWAN_HARIAN_BM"),
+    ("oyen", "HAIWAN_HARIAN_BM"),
+    ("kereta", "AUTOMOTIF_HARIAN_BM"),
+    ("myvi", "AUTOMOTIF_HARIAN_BM"),
+    ("korang", "SEMBANG_HARIAN_BM"),
+    ("lepak", "SEMBANG_HARIAN_BM"),
+    ("balik kerja", "SEMBANG_HARIAN_BM"),
+    ("hujung minggu", "SEMBANG_HARIAN_BM"),
+    ("cuti", "SEMBANG_HARIAN_BM"),
+    ("ngopi", "SEMBANG_HARIAN_BM"),
 ]
 
-# Carian Luar Negara / Serantau Ceria (Bahasa Inggeris & Indonesia Santai — Kuota 30%)
-CHEERFUL_INTL_AND_REGIONAL_QUERIES: List[Tuple[str, str]] = [
-    ("retro gaming", "INTL_RETRO_GAMING"),
-    ("retro handheld", "INTL_RETRO_GAMING"),
-    ("playstation 2", "INTL_RETRO_GAMING"),
-    ("indie game", "INTL_RETRO_GAMING"),
-    ("cozy gaming", "INTL_RETRO_GAMING"),
-    ("desk setup", "INTL_TECH_SETUP"),
-    ("mechanical keyboard", "INTL_TECH_SETUP"),
-    ("homelab", "INTL_TECH_SETUP"),
-    ("local ai", "INTL_TECH_SETUP"),
-    ("morning coffee", "INTL_HAPPY_DAILY"),
-    ("weekend vibes", "INTL_HAPPY_DAILY"),
-    ("cute cat", "INTL_HAPPY_DAILY"),
-    ("good food", "INTL_HAPPY_DAILY"),
-    ("ngopi santai", "ID_CHEERFUL_COMMUNITY"),
-    ("main game seru", "ID_CHEERFUL_COMMUNITY"),
-    ("rakit pc", "ID_CHEERFUL_COMMUNITY"),
-    ("kucing lucu", "ID_CHEERFUL_COMMUNITY"),
-    ("makan enak", "ID_CHEERFUL_COMMUNITY"),
-    ("akhir pekan", "ID_CHEERFUL_COMMUNITY"),
-    ("nostalgia ps2", "ID_CHEERFUL_COMMUNITY"),
+# Carian Bahasa Inggeris Ceria & Pengetahuan Dunia (Kuota 40% EN)
+CHEERFUL_ENGLISH_SEARCH_QUERIES: List[Tuple[str, str]] = [
+    ("space exploration", "WORLD_SCIENCE_EN"),
+    ("astronomy", "WORLD_SCIENCE_EN"),
+    ("artificial intelligence", "WORLD_TECH_EN"),
+    ("open source", "WORLD_TECH_EN"),
+    ("desk setup", "WORLD_TECH_EN"),
+    ("mechanical keyboard", "WORLD_TECH_EN"),
+    ("indie game", "GAMING_EN"),
+    ("retro handheld", "GAMING_EN"),
+    ("morning coffee", "HAPPY_DAILY_EN"),
+    ("weekend vibes", "HAPPY_DAILY_EN"),
+    ("cute cat", "HAPPY_DAILY_EN"),
+    ("book recommendation", "CULTURE_EN"),
+    ("photography", "CULTURE_EN"),
+    ("cooking", "HAPPY_DAILY_EN"),
 ]
 
 BIGTECH_OFFICIAL_HANDLES: Tuple[str, ...] = (
     "google.com", "google.bsky.social", "nvidia.com", "nvidia.bsky.social",
     "amd.com", "microsoft.com", "openai.com", "anthropic.com", "huggingface.co",
-    "linux.org", "steampowered.com", "playstation.com",
+    "linux.org", "steampowered.com", "playstation.com", "nasa.gov",
 )
 
 MALAY_SWEEP_TERMS: Tuple[str, ...] = (
     "aku", "tak", "nak", "dah", "korang", "weh", "macam", "kena",
     "buat", "balik", "kerja", "makan", "hari", "orang", "memang",
-    "rumah", "beli", "layan", "sembang", "hujan", "pagi", "malam",
-    "sedap", "penat", "syok", "padu", "geng", "lepak",
+    "rumah", "beli", "layan", "sembang", "pagi", "malam", "petang",
+    "sedap", "penat", "syok", "padu", "geng", "lepak", "baru", "tahun",
 )
 
 MALAY_CORE_WORDS: Tuple[str, ...] = (
@@ -378,6 +352,17 @@ MALAY_CORE_WORDS: Tuple[str, ...] = (
     "syok", "padu", "penat", "lapar", "ngantuk", "hujan", "panas", "senang",
     "susah", "memang", "mmg", "sangat", "sgt", "paling", "jugak", "juga",
     "pun", "pulak", "weh", "wei", "alhamdulillah",
+    # Kata tugas & kosa kata umum serantau Melayu/Indonesia supaya berita/cerita serantau dikesan sebagai BM
+    "satu", "dua", "tiga", "kali", "lebih", "kurang", "bekerja", "desak",
+    "keras", "menuju", "bulan", "tahun", "minggu", "dunia", "negara", "rakyat",
+    "masyarakat", "hidup", "hati", "diri", "ilmu", "belajar", "faham", "tahu",
+    "lihat", "tengok", "dengar", "baca", "tulis", "cerita", "kisah", "berita",
+    "baru", "baharu", "lama", "besar", "kecil", "tinggi", "rendah", "cepat",
+    "lambat", "ramai", "sedikit", "semua", "setiap", "antara", "tanpa", "supaya",
+    "agar", "ketika", "semasa", "selepas", "sebelum", "bersama", "terhadap",
+    "melalui", "mengenai", "secara", "amat", "terlalu", "cukup", "masih",
+    "sedang", "telah", "bakal", "mungkin", "pasti", "tentu", "sahaja", "saja",
+    "lagi", "pula", "serta", "namun", "tetapi", "merupakan", "adalah", "ialah",
 )
 
 MY_LOCATION_CULTURE_SIGNALS: Tuple[str, ...] = (
@@ -393,7 +378,7 @@ MY_LOCATION_CULTURE_SIGNALS: Tuple[str, ...] = (
 )
 
 # ==============================================================================
-# PENAPIS BAHASA ASING & ISU SENSITIF (GUGUR TERUS JIKA DIKESAN)
+# PENAPIS BAHASA ASING, BOT IKLAN & ISU SENSITIF (GUGUR TERUS JIKA DIKESAN)
 # ==============================================================================
 _RE_ENGLISH_FUNCTION_WORDS = re.compile(
     r"\b(?:the|and|with|for|from|this|that|these|those|have|has|had|was|were|are|you|your|their|our|just|like|what|when|where|how|why|into|about|which)\b",
@@ -404,9 +389,18 @@ _RE_ROMANCE_EURO_WORDS = re.compile(
     r"\b(?:"
     r"correo|seguro|cifrado|para|empresas|guía|guia|leer|hola|gracias|buenos|noches|tardes|usted|quiero|tengo|cuando|donde|"
     r"letras|escolhidas|foram|você|não|muito|obrigado|entrega|frete|promoção|cupom|desconto|também|melhor|los|las|con|por|este|esta|"
+    r"compre\s+aqui|vendido\s+por|mercado\s+livre|garanta\s+o\s+seu|"
+    r"mentre|sòl|tracti|com|una|mercaderia|més|valor|tota|millora|espai|públic|pagada|amb|els|impostos|tothom|serà|pels|rendistes|recuperem|"
     r"bonjour|merci|avec|pour|dans|sur|les|des|une|est|sont|vous|nous|fait|bien|tout|plus|mais|ou|joueur|visite|"
     r"das|die|der|und|für|fur|mit|uhr|bereit|wochenende|schaltet|ein|unter|nacht|schwärmer|schwarmer"
     r")\b",
+    re.IGNORECASE,
+)
+
+_RE_BOT_SPAM_OR_JOB_POSTS = re.compile(
+    r"(?:r\$\s?\d|€\s?\d|botvaro\.com|lupagrupos\.com|educativ\.net/jobs|\b(?:"
+    r"kickban|banned\s+by|live\s+stream\s+fire\s+today|we're\s+hiring|tnf\s+job|last\s+20\s+restocks|affiliate\s+links"
+    r")\b)",
     re.IGNORECASE,
 )
 
@@ -475,7 +469,17 @@ _RE_ID_AND_FOREIGN_BLOCK = re.compile(
 )
 
 _RE_BOT_OR_NEWS_HANDLE = re.compile(
-    r"(?:brid\.gy|netasgard|bot\b|rss\b|ofertas\b|escort)",
+    r"(?:brid\.gy|netasgard|bot\b|rss\b|ofertas\b|escort|kicknews)",
+    re.IGNORECASE,
+)
+
+_RE_SOURCE_IS_GAMING = re.compile(
+    r"\b(?:ps1|ps2|ps3|ps4|ps5|playstation|xbox|nintendo|switch|steam|game|games|gaming|gamer|konsol|console|retro|dualshock|dualsense|handheld|anbernic|miyoo|zelda|rpg|esports|indie\s+game)\b",
+    re.IGNORECASE,
+)
+
+_RE_UNSOLICITED_GAMING_PROMO = re.compile(
+    r"\b(?:ps2|ps1|ps3|ps4|ps5|playstation|dualshock|retro\s+gaming|game\s+retro)\b",
     re.IGNORECASE,
 )
 
@@ -539,22 +543,13 @@ DANGLING_END_WORDS: Tuple[str, ...] = (
 
 
 # ==============================================================================
-# KONTEKS MASA, BULAN, TAHUN & MUSIM MALAYSIA (SEBAGAI LATAR BELAKANG)
+# KONTEKS TARIKH & MASA RINGKAS MALAYSIA (TANPA LABEL MUSIM MONSUN)
 # ==============================================================================
 def build_malaysia_temporal_context(now_myt: datetime) -> str:
     day_name = MALAY_DAYS_MAP.get(now_myt.weekday(), "")
     month_name = MALAY_MONTHS_MAP.get(now_myt.month, "")
     dom = now_myt.day
-    period_label = "awal bulan" if dom <= 10 else ("pertengahan bulan" if dom <= 20 else "akhir bulan")
-    season_label = (
-        "musim monsun timur laut / hujan petang & akhir tahun"
-        if now_myt.month in (11, 12, 1)
-        else ("musim panas & cuaca kering" if now_myt.month in (2, 3, 4) else "suasana cuaca tropika biasa")
-    )
-    return (
-        f"{day_name}, {dom} {month_name} {now_myt.year} ({now_myt.strftime('%H:%M')} waktu Malaysia) | "
-        f"Fasa: {period_label} | Musim: {season_label}"
-    )
+    return f"{day_name}, {dom} {month_name} {now_myt.year} ({now_myt.strftime('%H:%M')} waktu Malaysia)"
 
 
 # ==============================================================================
@@ -979,7 +974,7 @@ class B24KeywordMemoryGuard:
         filtered_out = 0
         session_norms: Set[str] = set()
 
-        for raw_kw, topic_group, region_bucket in candidates:
+        for raw_kw, topic_group, lang_bucket in candidates:
             norm = _normalize_kw_token(raw_kw)
             if len(norm) < 2 or norm in session_norms:
                 continue
@@ -989,10 +984,10 @@ class B24KeywordMemoryGuard:
                 filtered_out += 1
                 continue
 
-            accepted.append((raw_kw.strip(), topic_group, region_bucket))
-            to_record_local.append((norm, region_bucket))
-            self._redis_mark_used_3d(norm, region_bucket)
-            self._vector_upsert_3d(norm, region_bucket)
+            accepted.append((raw_kw.strip(), topic_group, lang_bucket))
+            to_record_local.append((norm, lang_bucket))
+            self._redis_mark_used_3d(norm, lang_bucket)
+            self._vector_upsert_3d(norm, lang_bucket)
 
         self.store.record_local_keywords(to_record_local)
         return accepted, filtered_out
@@ -1000,7 +995,7 @@ class B24KeywordMemoryGuard:
 
 def generate_dynamic_keywords_phase0_stateless(temporal_context: str) -> List[Tuple[str, str, str]]:
     """
-    Fasa 0: Jana kata kunci carian komuniti ceria (70% Malaysia, 30% Luar Negara EN/ID)
+    Fasa 0: Jana kata kunci carian komuniti ceria (60% Bahasa Melayu, 40% Bahasa Inggeris)
     menggunakan Qwen3.5-4B secara stateless (`llm.reset()`) tanpa thinking, kemudian nyahmuat
     model dari RAM sebelum VLM B07 dimuatkan.
     """
@@ -1036,13 +1031,13 @@ def generate_dynamic_keywords_phase0_stateless(temporal_context: str) -> List[Tu
             llm.reset()
 
         prompt = (
-            "Generate fresh, cheerful social media search keywords for Bluesky to find happy, positive daily posts.\n"
+            "Generate fresh, cheerful social media search keywords for Bluesky to find happy, positive, and informative daily posts.\n"
             f"Current Malaysia Time Context: {temporal_context}\n"
             "Return ONLY a strict JSON object with two arrays:\n"
-            '1. "my_keywords": 14 short Malay / Manglish search phrases (2-3 words each) used by everyday Malaysians '
-            "(covering PC gaming, PS2/PS5 retro, local food/kopi, Shopee/parcel unboxing, cats, weekend chill, gadgets/AI).\n"
-            '2. "intl_keywords": 7 short cheerful English or Indonesian search phrases (2-3 words each) '
-            "(covering retro handhelds, cozy desk setup, cute cats, morning coffee, indie games, happy weekend).\n"
+            '1. "bm_keywords": 14 short Bahasa Melayu / Manglish search phrases (1-3 words each) used by Malaysians '
+            "(covering teknologi, kopi, makanan tempatan, sukan, sains, kucing, rakit PC, Shopee parcel, hobi hujung minggu).\n"
+            '2. "en_keywords": 8 short cheerful English search phrases (1-3 words each) '
+            "(covering space exploration, science discoveries, cozy desk setup, morning coffee, cute cats, photography, indie games).\n"
             "Strictly NO politics, crime, sadness, war, or adult topics. Output JSON only.\n/no_think"
         )
 
@@ -1067,14 +1062,14 @@ def generate_dynamic_keywords_phase0_stateless(temporal_context: str) -> List[Tu
         m = re.search(r"\{[\s\S]*\}", cleaned)
         if m:
             obj = json.loads(m.group(0))
-            for kw in obj.get("my_keywords") or []:
+            for kw in obj.get("bm_keywords") or obj.get("my_keywords") or []:
                 s = str(kw).strip()
                 if 2 <= len(s) <= 32 and not _RE_SENSITIVE_TOPICS.search(s):
-                    generated.append((s, "LLM_DYNAMIC_MY", "MY"))
-            for kw in obj.get("intl_keywords") or []:
+                    generated.append((s, "LLM_DYNAMIC_BM", "BM"))
+            for kw in obj.get("en_keywords") or obj.get("intl_keywords") or []:
                 s = str(kw).strip()
                 if 2 <= len(s) <= 32 and not _RE_SENSITIVE_TOPICS.search(s):
-                    generated.append((s, "LLM_DYNAMIC_INTL", "INTL"))
+                    generated.append((s, "LLM_DYNAMIC_EN", "EN"))
     except Exception as exc:
         console.print(f"[yellow]⚠️ Penjanaan kata kunci dinamik LLM dilangkau sementara: {exc}[/yellow]")
     finally:
@@ -1284,7 +1279,7 @@ def run_b07_ocr_and_filter_candidates(
 
 
 # ==============================================================================
-# PENAPIS POS CERIA (70% MY / 30% LUAR NEGARA) & PENJANA BALASAN PERSONA 35 TAHUN
+# PENAPIS POS CERIA (60% BM / 40% EN) & PENJANA BALASAN PERSONA NEUTRAL
 # ==============================================================================
 def _parse_iso_age_days(iso_str: str, now_utc: datetime) -> Optional[float]:
     if not iso_str:
@@ -1308,18 +1303,20 @@ def classify_eligible_cheerful_post(
     external_description: str = "",
     external_uri: str = "",
     has_video: bool = False,
-    hint_region: str = "",
+    hint_lang: str = "",
 ) -> Optional[Dict[str, str]]:
     if not text:
         return None
     has_media = has_images or has_video or bool(external_title)
-    min_len = 3 if has_media else 8
+    min_len = 4 if has_media else 10
     if len(text.strip()) < min_len:
         return None
     if _RE_BOT_OR_NEWS_HANDLE.search(f"{author_handle or ''} {external_uri or ''}"):
         return None
 
     combined_meta = f"{author_handle} {display_name} {text} {external_title} {external_description} {external_uri}"
+    if _RE_BOT_SPAM_OR_JOB_POSTS.search(combined_meta):
+        return None
     if _RE_SENSITIVE_TOPICS.search(combined_meta):
         return None
     if _RE_NEGATIVE_TOXIC_VIBE.search(combined_meta):
@@ -1332,7 +1329,7 @@ def classify_eligible_cheerful_post(
     cleaned = re.sub(r"https?://\S+", " ", text)
     cleaned = re.sub(r"@[A-Za-z0-9._-]+", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    if len(cleaned) < (2 if has_media else 6):
+    if len(cleaned) < (3 if has_media else 8):
         return None
 
     no_hashtags = re.sub(r"#\w+", " ", f"{cleaned} {external_title} {external_description}")
@@ -1343,24 +1340,23 @@ def classify_eligible_cheerful_post(
     has_my = bool(_RE_MY_SIG.search(identity_blob)) or (".my" in (author_handle or "").lower())
     is_bigtech = is_bigtech_official_account(author_handle, display_name)
 
-    if euro_hits >= 2 and not has_my:
+    # Tolak bahasa Eropah (Catalan, Portugis, Sepanyol, Perancis, Jerman)
+    if euro_hits >= 1 and not has_my:
         return None
 
-    # Tentukan wilayah (MY vs INTL) dan bahasa balasan (BM vs EN)
-    if has_my or hint_region == "MY" or (malay_hits >= 2 and en_hits <= 3):
-        region_bucket = "MY"
-    else:
-        region_bucket = "INTL"
-
-    if en_hits >= 2 and malay_hits == 0 and not has_my:
-        post_lang = "EN"
-    elif malay_hits >= 1 or has_my:
+    # Klasifikasi bahasa pos (`BM` vs `EN`) secara tepat
+    if malay_hits >= 2 or (malay_hits >= 1 and malay_hits >= en_hits):
         post_lang = "BM"
+    elif hint_lang == "BM" and malay_hits >= 1:
+        post_lang = "BM"
+    elif en_hits >= 2 and malay_hits == 0:
+        post_lang = "EN"
     elif en_hits >= 1 or is_bigtech or has_media:
         post_lang = "EN"
     else:
         return None
 
+    region_bucket = "MY" if (has_my or post_lang == "BM") else "INTL"
     return {
         "region_bucket": region_bucket,
         "post_lang": post_lang,
@@ -1431,8 +1427,10 @@ def _clean_casual_reply(raw_text: str, self_ref: str, gender: str, post_lang: st
     return txt
 
 
-def _fit_reply_length(text: str) -> Optional[str]:
+def _fit_reply_length(text: str, allow_gaming_terms: bool = False) -> Optional[str]:
     if not text or _RE_JUDGMENT_OR_COMMAND_OUTPUT.search(text) or _RE_SENSITIVE_TOPICS.search(text):
+        return None
+    if not allow_gaming_terms and _RE_UNSOLICITED_GAMING_PROMO.search(text):
         return None
     sliced = text[:REPLY_MAX_CHARS]
     stops = [m.end() for m in re.finditer(r"[.!?]", sliced)]
@@ -1454,31 +1452,31 @@ def _fit_reply_length(text: str) -> Optional[str]:
 def _build_contextual_casual_fallback(post_text: str, self_ref: str, gender: str, post_lang: str = "BM") -> str:
     low = post_text.lower()
     if post_lang == "EN":
-        if any(k in low for k in ("ps2", "ps5", "retro", "game", "steam", "console", "handheld", "nintendo")):
-            return "Love seeing gaming setups and classics like this, brings back great memories. What title are you spending the most time on right now?"
+        if any(k in low for k in ("space", "nasa", "astronomy", "planet", "star", "science")):
+            return "Always fascinating seeing new updates from space and science research like this. What discovery are you following most closely right now?"
+        if any(k in low for k in ("ai", "llm", "open source", "python", "linux", "code", "developer")):
+            return "Really interesting breakdown on how these tools and workflows are evolving. Have you tested this setup on your own daily projects yet?"
         if any(k in low for k in ("cat", "kitten", "pet", "dog")):
-            return "Such a cozy and wholesome moment, honestly makes the whole feed brighter. How old is this little buddy now?"
-        if any(k in low for k in ("coffee", "food", "lunch", "dinner", "breakfast", "tea")):
-            return "That looks super comforting and tasty, definitely the right vibe for a chill break. Is that a regular favorite spot for you?"
-        return "Really nice share, always great seeing positive everyday moments like this on the timeline. How is your week going so far?"
+            return "Such a calm and wholesome moment, honestly makes the whole timeline brighter. How old is this little buddy now?"
+        if any(k in low for k in ("coffee", "food", "lunch", "dinner", "breakfast", "tea", "cooking")):
+            return "That looks super comforting and well prepared, definitely the right vibe for a relaxing break. Is that a regular favorite of yours?"
+        return "Interesting perspective to read today, always good seeing thoughtful shares like this on the feed. How is your week going so far?"
 
-    if any(k in low for k in ("solat", "doa", "ibadah", "syukur", "berkat", "amalan")):
+    if any(k in low for k in ("solat", "doa", "ibadah", "syukur", "berkat", "amalan", "rajab", "ramadhan")):
         return f"Tenang rasanya baca perkongsian ni, {self_ref} tumpang mendoakan yang baik-baik untuk hari ini. Semoga sentiasa dipermudahkan urusan ya."
-    if any(k in low for k in ("pc", "gpu", "rtx", "ryzen", "steam", "rakit", "llm", "ai", "ollama", "gguf", "nvidia", "google")):
+    if any(k in low for k in ("pc", "gpu", "rtx", "ryzen", "laptop", "rakit", "llm", "ai", "linux", "teknologi", "gajet")):
         if gender == "LELAKI":
-            return f"Menarik perkongsian tentang setup dan teknologi ni bro, {self_ref} pun suka ikuti perkembangan macam ni. Guna spesifikasi apa sekarang?"
+            return f"Menarik perkongsian tentang teknologi dan setup ni bro, {self_ref} pun suka ikuti perkembangan semasa macam ni. Guna untuk tugasan apa sekarang?"
         return f"Menarik perkongsian tentang teknologi dan setup ni, {self_ref} pun suka ikuti perkembangan semasa. Selalu guna untuk tugasan apa tu?"
-    if any(k in low for k in ("makan", "nasi", "roti", "mamak", "kopi", "teh", "lapar", "sedap")):
+    if any(k in low for k in ("makan", "nasi", "roti", "mamak", "kopi", "teh", "sarapan", "sedap")):
         if gender == "WANITA":
-            return f"Nampak menyelerakan betul menu tu! Kat kawasan mana tu sis, {self_ref} pun suka tengok menu santai macam ni."
-        return f"Menarik sungguh menu ni, {self_ref} pun rasa terliur bila tengok. Kat kawasan mana tu, sesuai sangat untuk lepak santai?"
-    if any(k in low for k in ("ps5", "ps4", "ps3", "ps2", "ps1", "psp", "retro", "game", "konsol", "anbernic", "miyoo")):
-        if gender == "LELAKI":
-            return f"Menggamit memori zaman dulu bro! {self_ref} pun suka layan game klasik macam ni, tajuk mana yang paling selalu dimainkan?"
-        return f"Seronok tengok koleksi gaming macam ni, terus teringat zaman dulu. {self_ref} pun minat layan juga, tajuk mana yang paling seronok?"
+            return f"Nampak menyelerakan betul hidangan tu! Kat kawasan mana tu sis, {self_ref} pun suka tengok menu santai macam ni."
+        return f"Menarik sungguh hidangan ni, {self_ref} pun rasa berselera bila tengok. Kat kawasan mana tu, sesuai sangat untuk santai?"
+    if any(k in low for k in ("f1", "ferrari", "badminton", "bola", "harimau", "jdt", "liga", "sukan")):
+        return f"Menarik perkembangan dunia sukan kali ni, memang sengit persaingan musim sekarang. Pasukan atau atlet mana yang menjadi pilihan utama?"
     if gender == "WANITA":
-        return f"Setuju dengan perkongsian ni, memang kena dengan suasana harian kita. {self_ref} tumpang gembira tengok perkongsian yang santai ni!"
-    return f"Betul tu, {self_ref} pun kadang-kadang rasa macam tu bila hari sibuk. Macam mana suasana hujung minggu ni, ada aktiviti santai ke?"
+        return f"Setuju dengan perkongsian ni, memang bermanfaat untuk dijadikan renungan harian. {self_ref} tumpang seronok baca perkongsian santai macam ni!"
+    return f"Menarik juga sudut pandang yang dikongsikan ni, {self_ref} pun suka baca perkongsian info harian macam ni. Macam mana perkembangan hari ni?"
 
 
 def generate_casual_malaysian_reply_stateless(
@@ -1495,29 +1493,34 @@ def generate_casual_malaysian_reply_stateless(
     ext_title = str(post_item.get("external_title") or "").strip()
     ext_desc = str(post_item.get("external_description") or "").strip()
     ext_domain = str(post_item.get("external_domain") or "").strip()
-    topic_cat = str(post_item.get("topic_group") or "SEMBANG_HARIAN_MY")
-    is_religious_gentle = bool(_RE_RELIGIOUS_SHARING.search(f"{post_text} {ocr_summary} {ext_title} {ext_desc}"))
+    topic_cat = str(post_item.get("topic_group") or "SEMBANG_HARIAN_BM")
+
+    full_source_blob = f"{post_text} {ocr_summary} {ext_title} {ext_desc}"
+    is_religious_gentle = bool(_RE_RELIGIOUS_SHARING.search(full_source_blob))
+    is_gaming_topic = bool(_RE_SOURCE_IS_GAMING.search(full_source_blob))
 
     if post_lang == "EN":
         system_prompt = (
-            "You are a friendly 35-year-old Malaysian tech and retro gaming enthusiast running the Bluesky account 'PS2 Retro Nostalgia'.\n"
+            "You are a thoughtful, polite, and well-read 35-year-old Malaysian adult replying to posts on Bluesky.\n"
             f"STYLE ({mood['label']}): {mood['instruction']}\n\n"
             "MANDATORY RULES:\n"
-            "1. Reply in natural, warm, casual English matching the author's post.\n"
-            "2. Read the full post (300 chars), external link summary (if any), and visual/video OCR notes (if any) before replying. "
-            f"Write 1 to 2 upbeat, genuine sentences ({REPLY_MIN_CHARS} to {REPLY_MAX_CHARS} characters) ending with one light, easy-to-answer question.\n"
-            "3. Never lecture, criticize, give unsolicited instructions, or sound robotic/sycophantic.\n"
-            "4. Never include hashtags (#), URLs, @mentions, or sensitive topics (politics, tragedies, crime, NSFW)."
+            "1. Reply in natural, warm, neutral English matching the topic of the author's post.\n"
+            "2. Focus ONLY on the story, world event, science/tech insight, or everyday moment shared in the post, link summary, and visual OCR notes. "
+            f"Write 1 to 2 genuine, respectful sentences ({REPLY_MIN_CHARS} to {REPLY_MAX_CHARS} characters) ending with one light question.\n"
+            "3. NEVER mention or promote PlayStation, PS2, or video games unless the author's post is explicitly about video games. "
+            "Do NOT force weather or date mentions unless relevant to the post.\n"
+            "4. NEVER argue, contradict, criticize, lecture, insult, or sound sycophantic/robotic.\n"
+            "5. Never include hashtags (#), URLs, @mentions, or sensitive topics (politics, tragedies, crime, NSFW)."
         )
     else:
         if gender == "LELAKI":
             gender_guide = (
-                "Penulis ialah LELAKI: gunakan gaya tegur sapa santai rakan sebaya lelaki Malaysia 35 tahun "
+                "Penulis ialah LELAKI: gunakan gaya sembang santai, matang, dan beradab lelaki Malaysia 35 tahun "
                 "(boleh selit sapaan akrab seperti 'bro' atau 'geng' jika sesuai; JANGAN panggil 'cikgu')."
             )
         elif gender == "WANITA":
             gender_guide = (
-                "Penulis ialah WANITA: gunakan bahasa yang lebih lembut, beradab, dan menghormati "
+                "Penulis ialah WANITA: gunakan bahasa yang lembut, sopan, dan menghormati "
                 "(DILARANG guna 'bro', 'weh', 'cikgu', atau slanga kasar; boleh guna sapaan sopan 'sis' atau berbual neutral)."
             )
         else:
@@ -1528,32 +1531,32 @@ def generate_casual_malaysian_reply_stateless(
 
         religion_guide = (
             "6. Hantaran ini menyentuh nilai ibadah/syukur/keagamaan: balas dengan bahasa yang SANGAT LEMBUT, sopan, "
-            "tenang, dan menghormati (seperti mendoakan kebaikan atau menghargai ketenangan secara beradab) tanpa menghakimi.\n"
+            "tenang, dan menghormati (seperti mendoakan kebaikan atau menghargai perkongsian secara beradab) tanpa menghakimi.\n"
             if is_religious_gentle
             else ""
         )
 
         system_prompt = (
-            "Anda ialah lelaki Malaysia berumur 35 tahun yang mengendalikan akaun Bluesky 'PS2 Retro Nostalgia'.\n"
+            "Anda ialah lelaki Malaysia berumur 35 tahun yang neutral, matang, beradab, dan berpengetahuan luas tentang isu dunia serta kehidupan harian.\n"
             f"GAYA ({mood['label']}): {mood['instruction']}\n"
             f"PENYESUAIAN SAPAAN: {gender_guide}\n\n"
             "PERATURAN WAJIB:\n"
-            f"1. Apabila membalas di komen orang lain, bahasakan diri sendiri sebagai '{self_ref}' SAHAJA "
-            "(DILARANG guna 'admin', 'aku', 'gue', 'gw').\n"
-            "2. Fahami sepenuhnya maksud pos penuh (300 aksara), cerita pautan luaran (jika ada), dan isi gambar/snapshot video "
-            f"(OCR B07 jika ada) sebelum membalas. Tulis 1 hingga 2 ayat yang ceria, neutral, berjiwa, dan santai "
-            f"({REPLY_MIN_CHARS} hingga {REPLY_MAX_CHARS} aksara) serta tutup dengan satu soalan ringan yang bersesuaian.\n"
-            "3. Maklumat masa/bulan/tahun/musim hanya sebagai rujukan latar belakang—JANGAN paksa menyebut masa, bulan, "
-            "tahun, atau musim jika pos atau gambar tidak berkaitan dengan waktu/musim.\n"
-            "4. DILARANG sama sekali menghukum, menegur secara kasar, mengkritik, memberi arahan kepada orang lain "
-            "('sila baca', 'lebih baik elakkan', 'jangan'), atau menyebut isu 'link Shopee'.\n"
+            f"1. Bahasakan diri sendiri sebagai '{self_ref}' SAHAJA (DILARANG guna 'admin', 'aku', 'gue', 'gw').\n"
+            "2. Balas secara NEUTRAL tentang isu yang diceritakan dalam pos penulis, cerita pautan luaran, atau gambar/video OCR, "
+            "serta kongsikan pengetahuan am yang relevan jika sesuai. "
+            f"Tulis 1 hingga 2 ayat Bahasa Melayu Malaysia yang matang dan bersahaja ({REPLY_MIN_CHARS} hingga {REPLY_MAX_CHARS} aksara) "
+            "dan tutup dengan satu soalan ringan yang berkaitan dengan topik pos tersebut.\n"
+            "3. DILARANG mempromosikan atau menyebut PS2, PlayStation, atau permainan video jika pos penulis BUKAN tentang permainan video. "
+            "JANGAN paksa menyebut tarikh, hari, atau cuaca jika tiada kaitan dengan pos.\n"
+            "4. DILARANG sama sekali membangkang, membantah, mengkritik, mengeji, menghukum, atau memberi arahan kepada penulis "
+            "('sila baca', 'lebih baik elakkan', 'jangan').\n"
             "5. DILARANG ayat mengampu atau skema ('Salam sejahtera', 'Terima kasih telah berkongsi', 'Sungguh menarik melihat', "
-            "'kawan!', '@username'), JANGAN panggil penulis sebagai 'Min', dan JANGAN sebut perkataan 'topik'/'kategori'/'kekeliruan'.\n"
+            "'kawan!', '@username'), dan JANGAN panggil penulis sebagai 'Min'.\n"
             f"{religion_guide}"
             "7. DILARANG menyentuh isu sensitif (politik, kemalangan, kematian, jenayah, penyakit/emosi berat), perkataan Indonesia, hashtag (#), atau URL."
         )
 
-    time_line = f"Konteks Masa & Musim Latar (rujuk hanya jika relevan): {temporal_context}\n" if temporal_context else ""
+    time_line = f"Rujukan Tarikh Semasa (guna hanya jika relevan): {temporal_context}\n" if temporal_context else ""
     link_parts: List[str] = []
     if ext_domain:
         link_parts.append(f"Domain: {ext_domain}")
@@ -1566,10 +1569,10 @@ def generate_casual_malaysian_reply_stateless(
 
     user_prompt = (
         f"{time_line}"
-        f"Kategori: {topic_cat} | Wilayah: {post_item.get('region_bucket', 'MY')} | Bahasa: {post_lang} | Jantina: {gender}\n"
+        f"Kategori: {topic_cat} | Bahasa Balasan Wajib: {post_lang} | Jantina: {gender}\n"
         f"Hantaran Penuh Penulis (300 aksara): \"{post_text}\"{link_block}{ocr_block}\n\n"
-        f"Dalam <think>...</think>, fahami dahulu keseluruhan konteks pos, cerita pautan dan visual/snapshot video (jika ada), "
-        f"pastikan nada ceria, ramah, tiada teguran menghukum, dan selari dengan bahasa pos ({post_lang}). "
+        f"Dalam <think>...</think>, fahami isi cerita, fakta isu dunia, atau visual pos penulis, pastikan tiada promosi PS2/game "
+        f"(kecuali pos memang tentang game), tiada unsur membangkang/membantah/mengeji, dan susun balasan neutral dalam bahasa {post_lang}. "
         f"Kemudian tulis 1-2 ayat balasan ({REPLY_MIN_CHARS}-{REPLY_MAX_CHARS} aksara):"
     )
 
@@ -1598,7 +1601,7 @@ def generate_casual_malaysian_reply_stateless(
 
         raw_out = str(resp["choices"][0]["message"].get("content") or "")
         cleaned = _clean_casual_reply(raw_out, self_ref=self_ref, gender=gender, post_lang=post_lang)
-        fitted = _fit_reply_length(cleaned)
+        fitted = _fit_reply_length(cleaned, allow_gaming_terms=is_gaming_topic)
         if fitted:
             return fitted, self_ref
 
@@ -1606,7 +1609,7 @@ def generate_casual_malaysian_reply_stateless(
 
 
 # ==============================================================================
-# KLIEN BLUESKY AT PROTOCOL (KOLAM >= 100 POS :: 70% MY + 30% LUAR NEGARA CERIA)
+# KLIEN BLUESKY AT PROTOCOL (KOLAM >= 100 POS :: 60% BAHASA MELAYU + 40% ENGLISH)
 # ==============================================================================
 class BlueskyCommunityReplyClient:
     def __init__(self, handle: str, app_password: str) -> None:
@@ -1671,19 +1674,19 @@ class BlueskyCommunityReplyClient:
         target_pool_size: int = TARGET_POOL_MINIMUM,
     ) -> List[Dict[str, Any]]:
         now_utc = datetime.now(timezone.utc)
-        my_pool: List[Dict[str, Any]] = []
-        intl_pool: List[Dict[str, Any]] = []
+        bm_pool: List[Dict[str, Any]] = []
+        en_pool: List[Dict[str, Any]] = []
         seen_uris: Set[str] = set()
         seen_authors_in_pool: Set[str] = set()
 
-        target_my = max(70, int(round(target_pool_size * MY_SHARE_RATIO)))
-        target_intl = max(35, int(round(target_pool_size * INTL_SHARE_RATIO)))
+        target_bm = max(72, int(round(target_pool_size * BM_SHARE_RATIO)))
+        target_en = max(48, int(round(target_pool_size * EN_SHARE_RATIO)))
 
         def _try_ingest_post(
             post_view: Dict[str, Any],
             topic_group: str,
             kw_label: str,
-            hint_region: str = "",
+            hint_lang: str = "",
         ) -> bool:
             p_uri = str(post_view.get("uri") or "")
             p_cid = str(post_view.get("cid") or "")
@@ -1720,7 +1723,7 @@ class BlueskyCommunityReplyClient:
                 external_description=media_bundle["external_description"],
                 external_uri=media_bundle["external_uri"],
                 has_video=has_video,
-                hint_region=hint_region,
+                hint_lang=hint_lang,
             )
             if verdict is None:
                 return False
@@ -1756,16 +1759,102 @@ class BlueskyCommunityReplyClient:
                 "has_link_ocr": False,
                 "ocr_summary": "",
             }
-            if verdict["region_bucket"] == "MY":
-                my_pool.append(item_obj)
+            if verdict["post_lang"] == "BM":
+                bm_pool.append(item_obj)
             else:
-                intl_pool.append(item_obj)
+                en_pool.append(item_obj)
             return True
 
-        # 1. Tarik pos terkini daripada Timeline akaun yang sudah diikuti (hasil B22)
+        # 1. Utamakan Carian Kata Kunci Bahasa Melayu (`BM`) dahulu supaya kuota 60% BM sentiasa penuh
+        bm_keywords = [x for x in filtered_keywords if x[2] == "BM"]
+        en_keywords = [x for x in filtered_keywords if x[2] == "EN"]
+
+        for kw, topic_group, _ in bm_keywords:
+            if len(bm_pool) >= target_bm + 15:
+                break
+            for lang_filter in ("ms", None):
+                params: Dict[str, Any] = {"q": kw, "limit": 45, "sort": "latest"}
+                if lang_filter:
+                    params["lang"] = lang_filter
+                try:
+                    resp = requests.get(
+                        f"{self.user_pds}/xrpc/app.bsky.feed.searchPosts",
+                        headers=self._headers(),
+                        params=params,
+                        timeout=20,
+                    )
+                    if resp.status_code == 200:
+                        for post in resp.json().get("posts") or []:
+                            _try_ingest_post(post, topic_group, kw, hint_lang="BM")
+                except Exception:
+                    continue
+                time.sleep(0.08)
+
+        # 2. Sapuan kata tugas teras Bahasa Melayu (`lang="ms"`) untuk kukuhkan kolam BM >= 72 pos
+        if len(bm_pool) < target_bm:
+            sweep_sample = random.sample(list(MALAY_SWEEP_TERMS), min(24, len(MALAY_SWEEP_TERMS)))
+            for term in sweep_sample:
+                if len(bm_pool) >= target_bm + 10:
+                    break
+                try:
+                    resp = requests.get(
+                        f"{self.user_pds}/xrpc/app.bsky.feed.searchPosts",
+                        headers=self._headers(),
+                        params={"q": term, "lang": "ms", "limit": 50, "sort": "latest"},
+                        timeout=20,
+                    )
+                    if resp.status_code == 200:
+                        for post in resp.json().get("posts") or []:
+                            _try_ingest_post(post, "SEMBANG_HARIAN_BM", f"ms:{term}", hint_lang="BM")
+                except Exception:
+                    continue
+                time.sleep(0.08)
+
+        # 3. Semak suapan akaun Malaysia aktif daripada DB baca-sahaja B22
+        if len(bm_pool) < target_bm and seed_author_dids:
+            for sdid in seed_author_dids:
+                if len(bm_pool) >= target_bm:
+                    break
+                if sdid in recent_author_dids or sdid in seen_authors_in_pool:
+                    continue
+                try:
+                    resp = requests.get(
+                        f"{self.user_pds}/xrpc/app.bsky.feed.getAuthorFeed",
+                        headers=self._headers(),
+                        params={"actor": sdid, "limit": 5, "filter": "posts_no_replies"},
+                        timeout=18,
+                    )
+                    if resp.status_code == 200:
+                        for f_item in resp.json().get("feed") or []:
+                            if f_item.get("reason"):
+                                continue
+                            _try_ingest_post(f_item.get("post") or {}, "KOMUNITI_AKTIF_BM", "seed_my", hint_lang="BM")
+                except Exception:
+                    continue
+                time.sleep(0.07)
+
+        # 4. Carian Kata Kunci Bahasa Inggeris Ceria & Pengetahuan Dunia (`EN`)
+        for kw, topic_group, _ in en_keywords:
+            if len(en_pool) >= target_en + 15:
+                break
+            try:
+                resp = requests.get(
+                    f"{self.user_pds}/xrpc/app.bsky.feed.searchPosts",
+                    headers=self._headers(),
+                    params={"q": kw, "lang": "en", "limit": 45, "sort": "latest"},
+                    timeout=20,
+                )
+                if resp.status_code == 200:
+                    for post in resp.json().get("posts") or []:
+                        _try_ingest_post(post, topic_group, kw, hint_lang="EN")
+            except Exception:
+                continue
+            time.sleep(0.08)
+
+        # 5. Tarik pos terkini daripada Timeline & Suapan Awam (`whats-hot`) untuk lengkapkan kedua-dua kolam
         cursor: Optional[str] = None
         for _ in range(2):
-            if len(my_pool) >= target_my:
+            if len(bm_pool) >= target_bm and len(en_pool) >= target_en:
                 break
             tl_params: Dict[str, Any] = {"limit": 50}
             if cursor:
@@ -1783,7 +1872,7 @@ class BlueskyCommunityReplyClient:
                 for f_item in data.get("feed") or []:
                     if f_item.get("reason"):
                         continue
-                    _try_ingest_post(f_item.get("post") or {}, "TIMELINE_KOMUNITI", "timeline", hint_region="MY")
+                    _try_ingest_post(f_item.get("post") or {}, "TIMELINE_KOMUNITI", "timeline", hint_lang="")
                 cursor = data.get("cursor")
                 if not cursor:
                     break
@@ -1791,145 +1880,44 @@ class BlueskyCommunityReplyClient:
                 break
             time.sleep(0.08)
 
-        # 2. Carian menggunakan Kata Kunci Dinamik LLM + Kata Kunci Teras (dengan pagination 2 halaman)
-        for kw, topic_group, r_bucket in filtered_keywords:
-            if len(my_pool) >= target_my and len(intl_pool) >= target_intl:
-                break
-            if r_bucket == "MY" and len(my_pool) >= target_my + 15:
-                continue
-            if r_bucket == "INTL" and len(intl_pool) >= target_intl + 15:
-                continue
-
-            search_cursor: Optional[str] = None
-            for page_no in range(2):
-                params: Dict[str, Any] = {"q": kw, "limit": 45, "sort": "latest"}
-                if search_cursor:
-                    params["cursor"] = search_cursor
+        if len(en_pool) < target_en:
+            for feed_uri in PUBLIC_DISCOVER_FEEDS:
                 try:
                     resp = requests.get(
-                        f"{self.user_pds}/xrpc/app.bsky.feed.searchPosts",
+                        f"{self.user_pds}/xrpc/app.bsky.feed.getFeed",
                         headers=self._headers(),
-                        params=params,
+                        params={"feed": feed_uri, "limit": 50},
                         timeout=20,
-                    )
-                    if resp.status_code != 200:
-                        break
-                    s_data = resp.json()
-                    for post in s_data.get("posts") or []:
-                        _try_ingest_post(post, topic_group, kw, hint_region=r_bucket)
-                    search_cursor = s_data.get("cursor")
-                    if not search_cursor or page_no >= 1:
-                        break
-                except Exception:
-                    break
-                time.sleep(0.08)
-
-        # 3. Sapuan kata tugas teras Bahasa Melayu (`lang="ms"`) untuk mengukuhkan kuota 70% MY
-        if len(my_pool) < target_my:
-            sweep_sample = random.sample(list(MALAY_SWEEP_TERMS), min(20, len(MALAY_SWEEP_TERMS)))
-            for term in sweep_sample:
-                if len(my_pool) >= target_my:
-                    break
-                try:
-                    resp = requests.get(
-                        f"{self.user_pds}/xrpc/app.bsky.feed.searchPosts",
-                        headers=self._headers(),
-                        params={"q": term, "lang": "ms", "limit": 45, "sort": "latest"},
-                        timeout=20,
-                    )
-                    if resp.status_code == 200:
-                        for post in resp.json().get("posts") or []:
-                            _try_ingest_post(post, "SEMBANG_HARIAN_MY", f"ms:{term}", hint_region="MY")
-                except Exception:
-                    continue
-                time.sleep(0.08)
-
-        # 4. Semak suapan akaun Malaysia aktif daripada DB baca-sahaja B22
-        if len(my_pool) < target_my and seed_author_dids:
-            for sdid in seed_author_dids:
-                if len(my_pool) >= target_my:
-                    break
-                if sdid in recent_author_dids or sdid in seen_authors_in_pool:
-                    continue
-                try:
-                    resp = requests.get(
-                        f"{self.user_pds}/xrpc/app.bsky.feed.getAuthorFeed",
-                        headers=self._headers(),
-                        params={"actor": sdid, "limit": 5, "filter": "posts_no_replies"},
-                        timeout=18,
                     )
                     if resp.status_code == 200:
                         for f_item in resp.json().get("feed") or []:
                             if f_item.get("reason"):
                                 continue
-                            _try_ingest_post(f_item.get("post") or {}, "KOMUNITI_AKTIF_MY", "seed_my", hint_region="MY")
+                            _try_ingest_post(f_item.get("post") or {}, "WORLD_DISCOVER_EN", "whats-hot", hint_lang="EN")
                 except Exception:
                     continue
-                time.sleep(0.07)
 
-        # 5. Suapan awam Bluesky (`whats-hot`) untuk melengkapkan kuota 30% Luar Negara Ceria
-        if len(intl_pool) < target_intl:
-            for feed_uri in PUBLIC_DISCOVER_FEEDS:
-                f_cursor: Optional[str] = None
-                for _ in range(2):
-                    if len(intl_pool) >= target_intl:
-                        break
-                    f_params: Dict[str, Any] = {"feed": feed_uri, "limit": 50}
-                    if f_cursor:
-                        f_params["cursor"] = f_cursor
-                    try:
-                        resp = requests.get(
-                            f"{self.user_pds}/xrpc/app.bsky.feed.getFeed",
-                            headers=self._headers(),
-                            params=f_params,
-                            timeout=20,
-                        )
-                        if resp.status_code != 200:
-                            break
-                        fdata = resp.json()
-                        for f_item in fdata.get("feed") or []:
-                            if f_item.get("reason"):
-                                continue
-                            _try_ingest_post(f_item.get("post") or {}, "INTL_DISCOVER_CHEERFUL", "whats-hot", hint_region="INTL")
-                        f_cursor = fdata.get("cursor")
-                        if not f_cursor:
-                            break
-                    except Exception:
-                        break
-                    time.sleep(0.08)
+        # Susun mengikut kesegaran (< 3 hari diutamakan) dan selang-selikan mengikut nisbah 3 BM : 2 EN (60% BM / 40% EN)
+        random.shuffle(bm_pool)
+        random.shuffle(en_pool)
+        bm_pool.sort(key=lambda x: (x["age_days"] > 3.0, x["age_days"]))
+        en_pool.sort(key=lambda x: (x["age_days"] > 3.0, x["age_days"]))
 
-        # Susun nisbah 70% Malaysia : 30% Luar Negara Ceria (dan cukupkan >= target_pool_size)
-        random.shuffle(my_pool)
-        random.shuffle(intl_pool)
-        my_pool.sort(key=lambda x: (x["age_days"] > 3.0, x["age_days"]))
-        intl_pool.sort(key=lambda x: (x["age_days"] > 3.0, x["age_days"]))
+        selected_bm = bm_pool[:target_bm]
+        selected_en = en_pool[:target_en]
 
-        selected_my = my_pool[:target_my]
-        selected_intl = intl_pool[:target_intl]
-
-        # Jika salah satu kolam kurang dari kuota, tampung dari kolam sebelah agar jumlah >= target_pool_size
-        if len(selected_my) < target_my:
-            extra_needed = target_pool_size - (len(selected_my) + len(selected_intl))
-            if extra_needed > 0:
-                selected_intl.extend(intl_pool[len(selected_intl) : len(selected_intl) + extra_needed])
-        if len(selected_intl) < target_intl:
-            extra_needed = target_pool_size - (len(selected_my) + len(selected_intl))
-            if extra_needed > 0:
-                selected_my.extend(my_pool[len(selected_my) : len(selected_my) + extra_needed])
-
-        # Selang-selikan mengikut nisbah 7:3 supaya urutan balasan seimbang
         interleaved: List[Dict[str, Any]] = []
-        i_my = 0
-        i_intl = 0
-        while i_my < len(selected_my) or i_intl < len(selected_intl):
-            for _ in range(7):
-                if i_my < len(selected_my):
-                    interleaved.append(selected_my[i_my])
-                    i_my += 1
+        i_bm = 0
+        i_en = 0
+        while i_bm < len(selected_bm) or i_en < len(selected_en):
             for _ in range(3):
-                if i_intl < len(selected_intl):
-                    interleaved.append(selected_intl[i_intl])
-                    i_intl += 1
+                if i_bm < len(selected_bm):
+                    interleaved.append(selected_bm[i_bm])
+                    i_bm += 1
+            for _ in range(2):
+                if i_en < len(selected_en):
+                    interleaved.append(selected_en[i_en])
+                    i_en += 1
 
         prof_map = self._get_profiles_map([c["author_did"] for c in interleaved])
         filtered_slice: List[Dict[str, Any]] = []
@@ -1998,7 +1986,7 @@ class BlueskyCommunityReplyClient:
 # ==============================================================================
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="B24: Enjin Sembang Balas Komuniti Ceria Bluesky (70% MY / 30% Luar Negara + LLM Keyword + B07 OCR)"
+        description="B24: Enjin Sembang Balas Komuniti Ceria Bluesky (60% BM / 40% EN + Persona Neutral + B07 OCR)"
     )
     parser.add_argument("--dry-run", action="store_true", help="Jana pratonton balasan tanpa menghantar ke Bluesky.")
     parser.add_argument("--limit", type=int, default=DEFAULT_REPLY_LIMIT, help="Bilangan balasan maksimum per run (1-60, lalai: 20).")
@@ -2020,7 +2008,7 @@ def main() -> int:
     console.print(
         Panel.fit(
             "[bold cyan]PS2-RETRO-NOSTALGIA :: SEMBANG BALAS KOMUNITI CERIA BLUESKY (B24 + B07 OCR)[/bold cyan]\n"
-            f"[dim]Persekitaran: {run_env} | Akaun: @{BSKY_HANDLE} | Kuota Kolam: 70% Malaysia / 30% Luar Negara (EN & ID)\n"
+            f"[dim]Persekitaran: {run_env} | Akaun: @{BSKY_HANDLE} | Kuota Balasan: 60% Bahasa Melayu / 40% English (Neutral)\n"
             f"Sasaran: {target_replies} Pos Ceria (<= {int(MAX_POST_AGE_DAYS)} Hari | LLM Keyword + Redis/Vector 3H | B07 OCR 384px)[/dim]",
             border_style="cyan",
         )
@@ -2032,33 +2020,33 @@ def main() -> int:
         kw_guard = B24KeywordMemoryGuard(store)
         filtered_dynamic_kws, kw_dup_dropped = kw_guard.filter_and_register_keywords(dynamic_llm_kws)
 
-    anchor_my = [(k, g, "MY") for k, g in random.sample(list(MALAYSIA_COMMUNITY_SEARCH_QUERIES), min(24, len(MALAYSIA_COMMUNITY_SEARCH_QUERIES)))]
-    anchor_intl = [(k, g, "INTL") for k, g in random.sample(list(CHEERFUL_INTL_AND_REGIONAL_QUERIES), min(12, len(CHEERFUL_INTL_AND_REGIONAL_QUERIES)))]
-    combined_search_keywords = filtered_dynamic_kws + anchor_my + anchor_intl
+    anchor_bm = [(k, g, "BM") for k, g in random.sample(list(MALAY_COMMUNITY_SEARCH_QUERIES), min(28, len(MALAY_COMMUNITY_SEARCH_QUERIES)))]
+    anchor_en = [(k, g, "EN") for k, g in random.sample(list(CHEERFUL_ENGLISH_SEARCH_QUERIES), min(10, len(CHEERFUL_ENGLISH_SEARCH_QUERIES)))]
+    combined_search_keywords = filtered_dynamic_kws + anchor_bm + anchor_en
 
     console.print(
         f"[cyan]🔑 Fasa 0 Kata Kunci: {len(filtered_dynamic_kws)} kata kunci dinamik LLM lulus "
-        f"(ditapis 3 hari Redis/Vector: {kw_dup_dropped}) + {len(anchor_my) + len(anchor_intl)} sauh teras.[/cyan]"
+        f"(ditapis 3 hari Redis/Vector: {kw_dup_dropped}) + {len(anchor_bm) + len(anchor_en)} sauh teras.[/cyan]"
     )
 
-    # FASA 1: Carian & Pengumpulan Kolam >= 100 Pos (70% MY : 30% Luar Negara Ceria)
+    # FASA 1: Carian & Pengumpulan Kolam >= 100 Pos (60% BM : 40% EN)
     client = BlueskyCommunityReplyClient(handle=BSKY_HANDLE, app_password=BSKY_APP_PASSWORD)
     client.login()
 
-    with console.status("[bold cyan]Fasa 1: Mengumpul kolam pos ceria >= 100 calon (70% MY : 30% EN/ID)...[/bold cyan]"):
+    with console.status("[bold cyan]Fasa 1: Mengumpul kolam pos ceria >= 100 calon (60% Bahasa Melayu : 40% English)...[/bold cyan]"):
         raw_candidates = client.search_cheerful_community_pool(
             replied_uris=replied_uris,
             recent_author_dids=recent_author_dids,
             filtered_keywords=combined_search_keywords,
             seed_author_dids=seed_my_dids,
-            target_pool_size=max(TARGET_POOL_MINIMUM, target_replies + 95),
+            target_pool_size=max(TARGET_POOL_MINIMUM, target_replies + 100),
         )
 
-    my_count = sum(1 for c in raw_candidates if c.get("region_bucket") == "MY")
-    intl_count = sum(1 for c in raw_candidates if c.get("region_bucket") == "INTL")
+    bm_count = sum(1 for c in raw_candidates if c.get("post_lang") == "BM")
+    en_count = sum(1 for c in raw_candidates if c.get("post_lang") == "EN")
     console.print(
         f"[cyan]🔎 Ditemui [bold]{len(raw_candidates)}[/bold] pos ceria layak (<= 7 hari) "
-        f"[MY: {my_count} | Luar Negara EN/ID: {intl_count}] sebelum semakan visual B07.[/cyan]"
+        f"[Bahasa Melayu: {bm_count} | English: {en_count}] sebelum semakan visual B07.[/cyan]"
     )
 
     # FASA 2: Imbasan Visual B07 (384px) hanya pada kelompok calon terpilih
@@ -2073,7 +2061,7 @@ def main() -> int:
             f"Pos digugurkan kerana visual sensitif: {dropped_visual}[/cyan]"
         )
 
-    # FASA 3: Penjanaan Balasan 4 Mood (THINKING 2500 Token + llm.reset())
+    # FASA 3: Penjanaan Balasan Neutral 4 Mood (THINKING 2500 Token + llm.reset())
     llm = _load_qwen_llm()
     sent_rows: List[Dict[str, str]] = []
     session_authors_seen: Set[str] = set()
@@ -2184,18 +2172,22 @@ def main() -> int:
         except Exception:
             pass
 
+    bm_sent = sum(1 for r in sent_rows if r["region"].endswith("/BM"))
+    en_sent = sum(1 for r in sent_rows if r["region"].endswith("/EN"))
+    bm_pct = round((bm_sent / len(sent_rows)) * 100, 1) if sent_rows else 0.0
+
     tbl = Table(
-        title=f"Ringkasan Balasan Komuniti Ceria B24 ({len(sent_rows)}/{target_replies})",
+        title=f"Ringkasan Balasan Neutral B24 ({len(sent_rows)}/{target_replies} | BM: {bm_sent} [{bm_pct}%] | EN: {en_sent})",
         box=box.ROUNDED,
         header_style="bold yellow",
     )
     tbl.add_column("#", style="dim", width=3)
     tbl.add_column("Penulis", style="cyan")
-    tbl.add_column("Wilayah", style="blue")
+    tbl.add_column("Bahasa", style="blue")
     tbl.add_column("Kategori", style="green")
     tbl.add_column("Mood", style="magenta")
     tbl.add_column("Aks", justify="right")
-    tbl.add_column("Teks Balasan Santai", style="white")
+    tbl.add_column("Teks Balasan Neutral", style="white")
     for r in sent_rows:
         tbl.add_row(r["no"], r["handle"], r["region"], r["category"], r["mood"], r["chars"], r["reply_text"])
     console.print(tbl)
@@ -2206,8 +2198,11 @@ def main() -> int:
         "temporal_context": temporal_ctx,
         "run_env": run_env,
         "pool_found_total": len(raw_candidates),
-        "pool_found_my": my_count,
-        "pool_found_intl": intl_count,
+        "pool_found_bm": bm_count,
+        "pool_found_en": en_count,
+        "sent_bm_count": bm_sent,
+        "sent_en_count": en_sent,
+        "sent_bm_percent": bm_pct,
         "llm_dynamic_keywords_used": len(filtered_dynamic_kws),
         "llm_dynamic_keywords_filtered_3d": kw_dup_dropped,
         "target_replies": target_replies,
