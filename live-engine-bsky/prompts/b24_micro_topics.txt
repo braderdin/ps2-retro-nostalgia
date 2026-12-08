@@ -1,0 +1,61 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - BANK BENIH SUB-TOPIK MIKRO B24 (MICRO-TOPIC ROULETTE)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-bsky/prompts/b24_micro_topics.txt
+# NOTA: Anda boleh menambah atau menyunting baris di bawah bila-bila masa.
+#       Baris bermula dengan '#' ialah tajuk/komen dan akan diabaikan oleh parser.
+# ==============================================================================
+
+# [BM_MICRO_TOPICS]
+# --- Teknologi, PC, AI & Gajet Harian ---
+rakit pc bajet dan komponen komputer
+perkembangan ai tempatan dan perisian terbuka
+setup meja kerja minimalis dan papan kekunci mekanikal
+telefon pintar kamera cantik dan bateri tahan lama
+aplikasi produktiviti dan tip komputer harian
+internet fiber laju dan rangkaian rumah
+# --- Makanan, Kopi & Budaya Lepak Malaysia ---
+kopi ais kaw dan kafe tempatan menarik
+sarapan pagi nasi lemak dan roti canai
+makan malam sedap dan port lepak santai
+masakan bujang ringkas di rumah
+pencuci mulut dan kuih tradisional melayu
+pasar malam dan makanan jalanan popular
+# --- Peniaga Kecil, Parcel & Beli-Belah ---
+unboxing parcel shopee dan lazada
+pengalaman peniaga kecil urus tempahan harian
+barang rumah berguna dan gajet murah berbaloi
+hobi kumpul barang preloved dan bundle
+# --- Sukan, Automotif & Aktiviti Hujung Minggu ---
+perlawanan badminton dan sukan raket
+bola sepak tempatan dan liga antarabangsa
+perlumbaan formula 1 dan sukan permotoran
+penjagaan kereta harian dan tip pemanduan
+aktiviti riadah hujung minggu dan jalan-jalan
+# --- Haiwan Peliharaan, Buku, Filem & Ilmu Dunia ---
+gelagat kucing oyen dan haiwan peliharaan comel
+ulasan filem menarik dan siri terkini
+cadangan buku bacaan dan sejarah dunia
+fakta sains menarik dan penerokaan angkasa
+tanaman hiasan rumah dan berkebun santai
+# --- Sembang Santai & Manglish Harian ---
+mood balik kerja dan rehat petang
+suasana hujung minggu bersama keluarga
+cerita kelakar dan momen spontan harian
+kenangan zaman sekolah dan lagu lama
+
+# [EN_MICRO_TOPICS]
+# --- World Science, Space & Tech ---
+space exploration astronomy and telescope discoveries
+artificial intelligence tools and open source coding
+clean desk setup and mechanical keyboards
+linux workflows and homelab tinkering
+# --- Gaming, Retro & Creative Hobbies ---
+indie games and cozy weekend gaming
+retro handheld consoles and classic hardware
+street photography and camera gear
+# --- Daily Life, Coffee & Wholesome Moments ---
+morning specialty coffee and home brewing
+weekend cooking and comfort food recipes
+cute cats and wholesome pet moments
+book recommendations and fascinating world history
+indoor plants and peaceful morning routines
