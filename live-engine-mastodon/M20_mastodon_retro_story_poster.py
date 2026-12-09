@@ -118,6 +118,21 @@ _x18_mod = _load_module("X18_unsplash_curated_fetcher", ENGINE_01_DIR / "X18_uns
 ps2art_redis = f03.ps2art_redis
 mastodon_vision_ocr = m07_mod.mastodon_vision_ocr
 
+# Halakan Redis dalaman X18 (Unsplash) ke F03 (PS2ART_REDIS_MULTI_ACCOUNTS 10-akaun)
+# serta nyahaktifkan penulisan ke ps2n_ledger_001.db supaya 100% terasing
+setattr(_x18_mod, "redis_sharded", ps2art_redis)
+if "X04_redis_sharded" in sys.modules:
+    setattr(sys.modules["X04_redis_sharded"], "redis_sharded", ps2art_redis)
+_x02_mod = sys.modules.get("X02_sqlite_ledger")
+_x18_ledger = getattr(_x18_mod, "ledger_db", None) or getattr(_x02_mod, "ledger_db", None)
+if _x18_ledger is not None:
+    if hasattr(_x18_ledger, "select_balanced_redis_shard"):
+        _x18_ledger.select_balanced_redis_shard = ps2art_redis.select_shard_for_key
+    if hasattr(_x18_ledger, "record_account_activity"):
+        _x18_ledger.record_account_activity = lambda *a, **kw: None
+    if hasattr(_x18_ledger, "record_unsplash_usage"):
+        _x18_ledger.record_unsplash_usage = lambda *a, **kw: None
+
 UNSPLASH_CURATED_CATEGORIES: Dict[str, Any] = getattr(_x18_mod, "UNSPLASH_CURATED_CATEGORIES")
 fetch_and_prepare_unsplash_photos: Any = getattr(_x18_mod, "fetch_and_prepare_unsplash_photos")
 download_and_prepare_reserve_photos: Any = getattr(_x18_mod, "download_and_prepare_reserve_photos")

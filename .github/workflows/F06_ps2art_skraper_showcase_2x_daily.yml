@@ -133,8 +133,8 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             python3 live-engine-bsky/B06_bsky_skraper_showcase_poster.py --dry-run
           else
-            echo "⏳ Menunggu 60 saat sebelum siaran Connected Thread Bluesky (B06)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat sebelum siaran Connected Thread Bluesky (B06)..."
+            sleep 30
             python3 live-engine-bsky/B06_bsky_skraper_showcase_poster.py
           fi
 
@@ -144,8 +144,8 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             python3 live-engine-threads/T06_threads_skraper_showcase_poster.py --dry-run
           else
-            echo "⏳ Menunggu 60 saat sebelum siaran Bebenang Threads (T06)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat sebelum siaran Bebenang Threads (T06)..."
+            sleep 30
             python3 live-engine-threads/T06_threads_skraper_showcase_poster.py
           fi
 
@@ -155,8 +155,8 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             python3 live-engine-mastodon/M06_mastodon_skraper_showcase_poster.py --dry-run
           else
-            echo "⏳ Menunggu 60 saat sebelum siaran Bebenang Mastodon (M06)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat sebelum siaran Bebenang Mastodon (M06)..."
+            sleep 30
             python3 live-engine-mastodon/M06_mastodon_skraper_showcase_poster.py
           fi
 

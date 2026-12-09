@@ -192,8 +192,8 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           else
-            echo "⏳ Menunggu 60 saat sebelum siaran Bluesky Story 24-Jam (B20)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat sebelum siaran Bluesky Story 24-Jam (B20)..."
+            sleep 30
           fi
           if [ -n "${{ github.event.inputs.style }}" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --style ${{ github.event.inputs.style }}"
@@ -221,8 +221,8 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           else
-            echo "⏳ Menunggu 60 saat selepas Bluesky sebelum siaran Threads Story 24-Jam (T20)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat selepas Bluesky sebelum siaran Threads Story 24-Jam (T20)..."
+            sleep 30
           fi
           if [ -n "${{ github.event.inputs.style }}" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --style ${{ github.event.inputs.style }}"
@@ -246,8 +246,8 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           else
-            echo "⏳ Menunggu 60 saat selepas Threads sebelum siaran Mastodon Story 24-Jam (M20)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat selepas Threads sebelum siaran Mastodon Story 24-Jam (M20)..."
+            sleep 30
           fi
           if [ -n "${{ github.event.inputs.style }}" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --style ${{ github.event.inputs.style }}"
