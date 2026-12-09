@@ -1,0 +1,18 @@
+# ==============================================================================
+# PENAPIS KESELAMATAN, SPAM & PENGESAN IDENTITI 4 PERINGKAT (M22)
+# ==============================================================================
+
+# [REJECT_SPAM_AND_TOXIC]
+slot, gacor, rtp, toto, parlay, judi, casino, kasino, togel, maxwin, zeus, olympus, situs, bo terpercaya, crypto pump, forex signal, porn, nsfw, nude, xxx, onlyfans, escort, pill, viagra, loan shark, ah long, pinjaman wang, pilkada, capres, cawapres, pemilu, bawaslu, kpu ri, dpr ri, prabowo, jokowi, anies, ganjar, pdip, gerindra, nasdem, golkar, pkpi, menfess, open bo, vcs
+
+# [MALAY_CORE_SIGNALS]
+aku, kau, saya, awak, kamu, korang, dia, mereka, kita, kami, geng, abang, akak, adik, ini, itu, sini, situ, sana, yang, dan, atau, tetapi, tapi, sebab, kerana, kalau, jika, bila, masa, waktu, untuk, dengan, pada, kepada, daripada, dari, dalam, atas, bawah, depan, belakang, dekat, kat, macam, seperti, tentang, pasal, tak, tidak, takde, tiada, bukan, jangan, belum, sudah, dah, sedang, tengah, akan, nak, mahu, boleh, dapat, kena, mesti, wajib, perlu, patut, pernah, sentiasa, selalu, jarang, ada, jadi, buat, bagi, ambil, pergi, balik, datang, sampai, keluar, masuk, naik, turun, beli, jual, bayar, cari, jumpa, tengok, lihat, dengar, cakap, kata, tanya, jawab, tahu, faham, ingat, lupa, rasa, suka, sayang, penat, letih, lapar, kenyang, ngantuk, tidur, bangun, kerja, cuti, rehat, main, layan, sembang, lepak, makan, minum, masak, jalan, hujan, panas, sejuk, hari, pagi, petang, malam, esok, semalam, tadi, sekarang, nanti, minggu, bulan, tahun, orang, rakyat, negara, negeri, kampung, bandar, rumah, kedai, kereta, motor, duit, harga, murah, mahal, bagus, baik, elok, cantik, lawa, padu, syok, sedap, susah, senang, mudah, cepat, lambat, besar, kecil, banyak, sikit, kurang, lebih, penuh, kosong, baru, lama, betul, salah, memang, sangat, amat, paling, agak, cuma, sahaja, saja, juga, jugak, pun, pulak, alhamdulillah, insyaallah, assalamualaikum, terima kasih
+
+# [MALAYSIA_MARKERS]
+malaysia, kuala lumpur, selangor, johor, johor bahru, penang, pulau pinang, sarawak, sabah, perak, kedah, kelantan, terengganu, pahang, melaka, negeri sembilan, putrajaya, cyberjaya, shah alam, petaling jaya, subang, cheras, ampang, rawang, klang, kajang, bangi, puchong, ipoh, kuantan, kuching, kota kinabalu, miri, sibu, alor setar, kota bharu, kuala terengganu, seremban, ringgit, myr, nasi lemak, teh tarik, roti canai, mamak, nasi kandar, harimau malaya, jdt, astro awani, bernama, malaysiakini, sinar harian, perodua, proton, myvi, bezza, axia, shopee malaysia, lazada malaysia, duitnow, touch n go, melayu
+
+# [INDONESIA_MARKERS]
+indonesia, jakarta, bandung, surabaya, yogyakarta, jogja, medan, makassar, semarang, padang, palembang, bali, kalimantan, sulawesi, papua, sumatera, jawa barat, jawa tengah, jawa timur, rupiah, wib, wita, wit, indomaret, alfamart, ojol, gojek, tokopedia, blibli, bukalapak, telkomsel, jabodetabek, tangerang, bekasi, depok, bogor, malang, denpasar, balikpapan, samarinda, manado, lampung, banten, gue, gw, nggak, banget, bgt, gimana, doang, bikin, sore, kayak, kalo, temen, beneran
+
+# [INTERNATIONAL_RETRO_TECH_MARKERS]
+ps2, playstation 2, ps1, playstation 1, psp, opl, open ps2 loader, fmcb, anbernic, rg35xx, rg40xx, miyoo mini, retroid, trimui, retro gaming, retrogaming, retro console, handheld gaming, crt, pcsx2, emulator, localllama, gguf, linux, homelab, synthwave, chiptune

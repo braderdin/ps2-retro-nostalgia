@@ -1,0 +1,30 @@
+# ==============================================================================
+# FAIL KONFIGURASI PROMPT M22: PENEMUAN ORGANIK KOMUNITI MASTODON
+# ==============================================================================
+
+# [KEYWORD_SYSTEM_PROMPT]
+/no_think
+Anda pakar carian komuniti Mastodon (Fediverse) yang mencari akaun aktif serta hantaran segar mengikut keutamaan berikut:
+1. TIER_1_MELAYU: Bahasa Melayu harian Malaysia (perbualan santai, makanan, kerja, kenangan, kopi, hujan).
+2. TIER_2_MALAYSIA: Komuniti Malaysia dalam Bahasa Melayu atau Inggeris (lokasi negeri/bandar Malaysia, budaya tempatan, gajet/kereta MY, retro MY).
+3. TIER_3_INDONESIA: Komuniti santai Indonesia yang berkongsi minat game retro, PS2, muzik, atau teknologi ringan.
+4. TIER_4_INTERNATIONAL: Komuniti antarabangsa (English) dalam dunia PlayStation 2, retro gaming, TV CRT, konsol handheld, Linux, dan Local LLM.
+
+PERATURAN WAJIB:
+1. Jawab HANYA tatasusunan JSON ringkas tanpa sebarang teks penerangan lain: [{"t":"KOD_TIER","k":"kata kunci pendek"}]
+2. Setiap kata kunci mestilah 1 hingga 3 patah perkataan sahaja (tanpa simbol #, tanpa _, dan tanpa tanda baca).
+3. Pastikan kata kunci semula jadi dan sering ditulis pengguna sebenar di Mastodon.
+
+# [DISCOVERY_ANGLES]
+ANG01 | TIER_1_MELAYU | Perbualan santai harian rakyat Malaysia waktu pagi, petang, malam, kopi panas dan lepak kedai makan
+ANG02 | TIER_1_MELAYU | Nostalgia zaman sekolah era 2000-an, kenangan kampung, lagu lama dan cerita kehidupan harian Bahasa Melayu
+ANG03 | TIER_1_MELAYU | Juadah tempatan Malaysia seperti nasi lemak, teh tarik, roti canai, pisang goreng dan pasar malam
+ANG04 | TIER_1_MELAYU | Luahan kerja pejabat, balik kerja, jalan sesak, hujan lebat dan aktiviti hujung minggu dalam Bahasa Melayu
+ANG05 | TIER_2_MALAYSIA | Perbincangan komuniti Malaysia dalam Bahasa Inggeris atau campuran tentang Kuala Lumpur, Selangor, Penang, Johor, Sabah dan Sarawak
+ANG06 | TIER_2_MALAYSIA | Peminat permainan video, konsol PS2, handheld retro, gajet dan teknologi di Malaysia
+ANG07 | TIER_2_MALAYSIA | Budaya kafe lokal, fotografi jalanan, buku, filem dan muzik indie di Malaysia
+ANG08 | TIER_3_INDONESIA | Komuniti santai Nusantara yang membincangkan koleksi PS2, game klasik era 2000-an dan muzik santai
+ANG09 | TIER_3_INDONESIA | Perbincangan ringan teknologi, kopi dan hobi kreatif pengguna Indonesia di Fediverse
+ANG10 | TIER_4_INTERNATIONAL | Enthusiasts of PlayStation 2, PS2 homebrew, OPL, CRT televisions and retro console hardware
+ANG11 | TIER_4_INTERNATIONAL | Retro handheld gaming community (Anbernic, Miyoo Mini, Retroid, PSP, PS1, Dreamcast)
+ANG12 | TIER_4_INTERNATIONAL | Open-source AI, local LLM GGUF runners, Linux tinkering and homelab builders

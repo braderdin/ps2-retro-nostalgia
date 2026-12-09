@@ -153,6 +153,24 @@ jobs:
           fi
           python3 live-engine-bsky/B22_bsky_malaysia_community_discovery.py $EXTRA_ARGS
 
+      - name: 5B. Jalankan Penemuan Organik Komuniti Mastodon (25 Follow + 25 Like - M22)
+        id: mastodon_discovery
+        if: always()
+        env:
+          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+          PS2N_MASTODON_CLIENT_SECRET: ${{ secrets.PS2N_MASTODON_CLIENT_SECRET }}
+          PS2N_MASTODON_CLIENT_KEY: ${{ secrets.PS2N_MASTODON_CLIENT_KEY }}
+          PS2N_MASTODON_ACCESS_TOKEN: ${{ secrets.PS2N_MASTODON_ACCESS_TOKEN }}
+          PS2N_MASTODON_INSTANCE_URL: ${{ secrets.PS2N_MASTODON_INSTANCE_URL }}
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            python3 live-engine-mastodon/M22_mastodon_community_discovery.py --dry-run
+          else
+            echo "⏳ Menunggu 30 saat selepas Bluesky sebelum penemuan komuniti Mastodon (M22)..."
+            sleep 30
+            python3 live-engine-mastodon/M22_mastodon_community_discovery.py --engage --follow-limit 25 --like-limit 25
+          fi
+
       - name: 6. Auto-Commit & Auto-Rebase Pangkalan Data B22 Sahaja (.db)
         if: always() && github.event.inputs.dry_run != 'true'
         run: |

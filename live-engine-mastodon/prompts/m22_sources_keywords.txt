@@ -1,0 +1,15 @@
+# ==============================================================================
+# BANK KATA KUNCI & HASHTAG KURASI 4 PERINGKAT KEUTAMAAN (M22)
+# ==============================================================================
+
+# [TIER_1_MELAYU]
+korang, geng, lepak, mamak, teh tarik, nasi lemak, kopi panas, balik kerja, hujan lebat, kampung, kenangan, zaman sekolah, cerita, lawak, sedap, penat, syok, padu, rezeki, sembang, melayu, bahasa melayu, santai, minum petang, sarapan, malam minggu, hujung minggu, lagu melayu, filem melayu, kucing oyen
+
+# [TIER_2_MALAYSIA]
+malaysia, kuala lumpur, selangor, johor, penang, pulau pinang, sarawak, sabah, perak, kelantan, terengganu, pahang, melaka, putrajaya, cyberjaya, perodua, proton, myvi, shopee malaysia, ps2 malaysia, retro malaysia, kopi lokal, kopitiam, roti canai, nasi kandar, laksa, mrt kl, lrt kl, bukit jalil, kuching, kota kinabalu
+
+# [TIER_3_INDONESIA]
+indonesia, retro gaming indonesia, ps2 indonesia, game lama, konsol retro, nostalgia 2000an, kopi santai, musik santai, teknologi, linux indonesia
+
+# [TIER_4_INTERNATIONAL]
+ps2, playstation 2, retrogaming, retro gaming, crt gaming, handheld gaming, anbernic, miyoo mini, retroid, psp, ps1, pcsx2, open ps2 loader, localllama, linux, homelab, synthwave, chiptune
