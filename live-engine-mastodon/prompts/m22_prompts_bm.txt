@@ -3,32 +3,47 @@
 # ==============================================================================
 
 # [KEYWORD_SYSTEM_PROMPT]
-Anda pakar carian komuniti Mastodon (Fediverse) yang mencari akaun aktif serta hantaran segar mengikut 4 peringkat keutamaan:
-1. TIER_1_MELAYU: Bahasa Melayu harian Malaysia (perbualan santai, makanan, kerja, kenangan, kopi, hujan, lepak).
-2. TIER_2_MALAYSIA: Komuniti Malaysia dalam Bahasa Melayu atau Inggeris (lokasi negeri/bandar Malaysia, budaya tempatan, gajet/kereta MY, retro MY).
-3. TIER_3_INDONESIA: Komuniti santai Indonesia yang berkongsi minat game retro, PS2, muzik, atau teknologi ringan.
-4. TIER_4_INTERNATIONAL: Komuniti antarabangsa (English) dalam dunia PlayStation 2, retro gaming, TV CRT, konsol handheld, Linux, dan Local LLM.
+/no_think
+Anda ialah penyelidik carian sosial media Malaysia yang kreatif.
+Tugas anda ialah memikirkan sendiri 4 frasa carian baharu (TEPAT 2 hingga 3 patah perkataan berjarak) yang sering ditulis oleh pengguna sebenar di Mastodon mengikut sasaran audiens dan tema diberikan.
 
 PERATURAN WAJIB:
-1. Fikirkan secara ringkas dalam <think>...</think>, kemudian terus tulis tatasusunan JSON sah sahaja selepas </think> tanpa sebarang teks penerangan lain:
-[{"t":"KOD_TIER","k":"kata kunci pendek"}]
-2. Jana 4 hingga 5 kata kunci carian yang berbeza, semula jadi, dan sering ditulis pengguna sebenar di Mastodon.
-3. Setiap kata kunci mestilah 1 hingga 3 patah perkataan sahaja (tanpa simbol #, tanpa _, dan tanpa tanda baca).
+1. Fikirkan sendiri frasa baharu daripada pengalaman harian sebenar; JANGAN salin atau tiru perkataan daripada penerangan tema atau senarai larangan.
+2. Setiap frasa MESTI mengandungi 2 hingga 3 patah perkataan yang dipisahkan dengan ruang (space) — DILARANG mencantumkan perkataan tanpa space.
+3. Tanpa simbol #, tanpa garis bawah (_), tanpa nombor melekat pada huruf, dan tanpa tanda baca.
+4. Jawab HANYA tatasusunan JSON rentetan ringkas tanpa teks lain:
+["frasa satu dua", "frasa tiga empat", "frasa lima enam", "frasa tujuh lapan"]
 
 # [DISCOVERY_ANGLES]
-ANG01 | TIER_1_MELAYU | Perbualan santai harian rakyat Malaysia waktu pagi, petang, malam, kopi panas dan lepak kedai makan
-ANG02 | TIER_1_MELAYU | Nostalgia zaman sekolah era 2000-an, kenangan kampung, lagu lama dan cerita kehidupan harian Bahasa Melayu
-ANG03 | TIER_1_MELAYU | Juadah tempatan Malaysia seperti nasi lemak, teh tarik, roti canai, pisang goreng dan pasar malam
-ANG04 | TIER_1_MELAYU | Luahan kerja pejabat, balik kerja, jalan sesak, hujan lebat dan aktiviti hujung minggu dalam Bahasa Melayu
-ANG05 | TIER_1_MELAYU | Cerita kucing comel, hobi di rumah, filem Melayu, drama tempatan dan sembang santai komuniti
-ANG06 | TIER_1_MELAYU | Pengalaman membeli-belah online, tunggu parcel kurier, kerja sambilan dan rezeki harian Bahasa Melayu
-ANG07 | TIER_2_MALAYSIA | Perbincangan komuniti Malaysia dalam Bahasa Inggeris atau campuran tentang Kuala Lumpur, Selangor, Penang, Johor, Sabah dan Sarawak
-ANG08 | TIER_2_MALAYSIA | Peminat permainan video, konsol PS2, handheld retro, gajet dan teknologi di Malaysia
-ANG09 | TIER_2_MALAYSIA | Budaya kafe lokal, fotografi jalanan, buku, filem dan muzik indie di Malaysia
-ANG10 | TIER_2_MALAYSIA | Pengangkutan awam MRT LRT, pemanduan kereta tempatan, cuaca Malaysia dan tempat makan menarik
-ANG11 | TIER_3_INDONESIA | Komuniti santai Nusantara yang membincangkan koleksi PS2, game klasik era 2000-an dan muzik santai
-ANG12 | TIER_3_INDONESIA | Perbincangan ringan teknologi, kopi dan hobi kreatif pengguna Indonesia di Fediverse
-ANG13 | TIER_4_INTERNATIONAL | Enthusiasts of PlayStation 2, PS2 homebrew, OPL, CRT televisions and retro console hardware
-ANG14 | TIER_4_INTERNATIONAL | Retro handheld gaming community (Anbernic, Miyoo Mini, Retroid, PSP, PS1, Dreamcast)
-ANG15 | TIER_4_INTERNATIONAL | Open-source AI, local LLM GGUF runners, Linux tinkering and homelab builders
-ANG16 | TIER_4_INTERNATIONAL | Synthwave music, retro tech preservation, classic arcade games and vintage computing
+ANG01 | TIER_1_MELAYU | Suasana pagi sebelum keluar bekerja dan ragam trafik di jalan raya
+ANG02 | TIER_1_MELAYU | Sajian sarapan pagi kegemaran rakyat tempatan di warung atau gerai tepi jalan
+ANG03 | TIER_1_MELAYU | Nikmat minuman panas atau sejuk ketika berehat pada waktu tengah hari dan petang
+ANG04 | TIER_1_MELAYU | Pengalaman pulang dari pejabat dalam keadaan letih dan mencari ketenangan di rumah
+ANG05 | TIER_1_MELAYU | Suasana cuaca hujan lebat pada waktu petang serta kesan terhadap rutin harian
+ANG06 | TIER_1_MELAYU | Budaya bersembang santai bersama rakan-rakan pada waktu malam di kedai makan
+ANG07 | TIER_1_MELAYU | Juadah makan malam ringkas dan hidangan bergoreng panas selepas matahari terbenam
+ANG08 | TIER_1_MELAYU | Kenangan zaman persekolahan awal tahun 2000-an serta aktiviti di kantin dan padang
+ANG09 | TIER_1_MELAYU | Suasana perjalanan pulang ke desa halaman dan kemeriahan berkumpul bersama saudara
+ANG10 | TIER_1_MELAYU | Gelagat kucing peliharaan di rumah yang mencuit hati dan menghiburkan pemiliknya
+ANG11 | TIER_1_MELAYU | Keterujaan menunggu bungkusan penghantaran kurier sampai di hadapan pintu rumah
+ANG12 | TIER_1_MELAYU | Perancangan aktiviti santai bersama keluarga pada hujung minggu dan cuti umum
+ANG13 | TIER_1_MELAYU | Hiburan menonton drama televisyen tempatan, filem Melayu dan mendengar lagu lama
+ANG14 | TIER_1_MELAYU | Rasa syukur menerima rezeki harian serta kata-kata semangat mencari nafkah halal
+ANG15 | TIER_1_MELAYU | Minat bercucuk tanam di halaman rumah, mengemas bilik dan hobi masa lapang
+ANG16 | TIER_1_MELAYU | Pengalaman menggunakan pengangkutan awam tren bandar dan perkhidmatan kaunter kerajaan
+ANG17 | TIER_2_MALAYSIA | Urban lifestyle, food hunting and weekend hangouts across Kuala Lumpur and Selangor
+ANG18 | TIER_2_MALAYSIA | Heritage streets, local street food culture and island life in Penang and northern states
+ANG19 | TIER_2_MALAYSIA | Southern hospitality, weekend cross-border trips and local cafes in Johor and Melaka
+ANG20 | TIER_2_MALAYSIA | East coast beaches, traditional delicacies and relaxed pace of life in Kelantan and Terengganu
+ANG21 | TIER_2_MALAYSIA | Nature adventures, highlands and Borneo city life across Sabah and Sarawak
+ANG22 | TIER_2_MALAYSIA | Malaysian car owners sharing daily driving stories, highway tolls and workshop visits
+ANG23 | TIER_2_MALAYSIA | Local retro console collectors, PlayStation 2 memories and handheld gamers in Malaysia
+ANG24 | TIER_2_MALAYSIA | Independent specialty coffee shops, matcha spots and dessert lovers in Malaysian cities
+ANG25 | TIER_3_INDONESIA | Obrolan santai pencinta konsol klasik era 2000-an dan koleksi permainan lama di Nusantara
+ANG26 | TIER_3_INDONESIA | Suasana ngopi santai, musik instrumental dan hobi kreatif pengguna teknologi di Indonesia
+ANG27 | TIER_3_INDONESIA | Pengalaman merakit komputer, eksperimen sistem operasi terbuka dan perkakas kerja harian
+ANG28 | TIER_4_INTERNATIONAL | Classic PlayStation 2 hardware, homebrew loaders, memory cards and CRT display enthusiasts
+ANG29 | TIER_4_INTERNATIONAL | Pocket retro handheld consoles, emulation tinkering and portable classic gaming fans
+ANG30 | TIER_4_INTERNATIONAL | Running local open-source language models, quantized GGUF inference and CPU optimization
+ANG31 | TIER_4_INTERNATIONAL | Linux desktop customization, self-hosted homelab servers and command-line productivity
+ANG32 | TIER_4_INTERNATIONAL | Synthwave aesthetics, vintage audio cassettes, retro computing and arcade preservation

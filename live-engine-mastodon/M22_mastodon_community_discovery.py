@@ -782,9 +782,63 @@ class MastodonDiscoveryStore:
 
 
 # ==============================================================================
-# 3. PENJANA KATA KUNCI AI STATELESS (`n_ctx=8192`, `5000` TOKEN THINKING, 4 MOOD)
+# 3. PENJANA KATA KUNCI AI STATELESS (`/no_think` + `temp=0.65` + 2-3 PERKATAAN)
 # ==============================================================================
-def _parse_ai_keywords_json(raw: str, default_tier: str) -> List[Tuple[str, str]]:
+_TIER_AUDIENCE_HINTS: Dict[str, str] = {
+    "TIER_1_MELAYU": "Pengguna berbahasa Melayu harian di Malaysia (sembang santai, makanan, kerja, kenangan, gaya hidup)",
+    "TIER_2_MALAYSIA": "Komuniti Malaysia dalam Bahasa Melayu atau Inggeris (bandar/negeri tempatan, budaya, kereta, kopi, retro MY)",
+    "TIER_3_INDONESIA": "Komuniti santai Nusantara yang meminati game klasik era 2000-an, muzik santai, kopi atau teknologi ringan",
+    "TIER_4_INTERNATIONAL": "Global English-speaking enthusiasts of classic PlayStation 2, retro handhelds, CRT displays, Linux or local AI",
+}
+
+_LEAKED_CODE_TOKENS: Set[str] = {
+    "tier", "tier1", "tier2", "tier3", "tier4", "tier1melayu", "tier2malaysia",
+    "tier3indonesia", "tier4international", "melayu", "malaysia", "indonesia",
+    "international", "kod", "kategori", "frasa", "contoh", "sasaran", "tema",
+}
+
+
+def _is_valid_spaced_keyword(
+    raw_kw: str,
+    template_keywords: Set[str],
+    angle_words: Set[str],
+) -> Optional[str]:
+    """Mengesahkan kata kunci mempunyai 2-3 patah perkataan berjarak, tiada cantuman & tidak meniru template."""
+    cleaned = re.sub(r"[^A-Za-z0-9\s]", " ", raw_kw or "").strip().lower()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if not cleaned or len(cleaned) < 5 or len(cleaned) > 34:
+        return None
+
+    words = cleaned.split(" ")
+    if len(words) < 2 or len(words) > 3:
+        return None
+
+    for w in words:
+        if len(w) < 2 or len(w) > 13:
+            return None
+        if w in _LEAKED_CODE_TOKENS:
+            return None
+        if re.search(r"[a-z]+\d+|\d+[a-z]+", w):
+            return None
+
+    if cleaned in template_keywords:
+        return None
+    if FILTERS_BUNDLE["re_spam"].search(cleaned):
+        return None
+
+    # Elakkan salinan bulat-bulat frasa daripada penerangan sudut tema
+    if len(set(words) - angle_words) == 0:
+        return None
+
+    return cleaned
+
+
+def _parse_ai_keywords_json(
+    raw: str,
+    default_tier: str,
+    template_keywords: Set[str],
+    angle_words: Set[str],
+) -> List[Tuple[str, str]]:
     cleaned = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", raw or "", flags=re.IGNORECASE).strip()
     cleaned = re.sub(r"^```(?:json)?|```$", "", cleaned, flags=re.IGNORECASE | re.MULTILINE).strip()
 
@@ -798,31 +852,27 @@ def _parse_ai_keywords_json(raw: str, default_tier: str) -> List[Tuple[str, str]
 
     if not parsed_items and "[" in cleaned:
         start = cleaned.find("[")
-        last_brace = cleaned.rfind("}")
-        if last_brace > start:
+        last_quote = cleaned.rfind('"')
+        if last_quote > start:
             try:
-                parsed_items = json.loads(cleaned[start : last_brace + 1] + "]")
+                parsed_items = json.loads(cleaned[start : last_quote + 1] + "]")
             except Exception:
                 parsed_items = []
 
     out: List[Tuple[str, str]] = []
     for item in parsed_items:
+        kw_raw = ""
         if isinstance(item, str):
-            kw = re.sub(r"[^A-Za-z0-9\s-]", "", item).strip().lower()
-            kw = re.sub(r"\s+", " ", kw)
-            if 2 <= len(kw) <= 36 and len(kw.split()) <= 4:
-                out.append((kw, default_tier))
-            continue
-        if not isinstance(item, dict):
-            continue
-        kw_raw = str(item.get("k") or item.get("keyword") or "")
-        t_raw = str(item.get("t") or item.get("tier") or default_tier).strip().upper()
-        tier_val = t_raw if t_raw in TIER_ORDER else default_tier
-        kw = re.sub(r"[^A-Za-z0-9\s-]", "", kw_raw).strip().lower()
-        kw = re.sub(r"\s+", " ", kw)
-        if 2 <= len(kw) <= 36 and len(kw.split()) <= 4:
-            if not FILTERS_BUNDLE["re_spam"].search(kw):
-                out.append((kw, tier_val))
+            kw_raw = item
+        elif isinstance(item, dict):
+            kw_raw = str(item.get("k") or item.get("keyword") or item.get("frasa") or "")
+        valid_kw = _is_valid_spaced_keyword(
+            raw_kw=kw_raw,
+            template_keywords=template_keywords,
+            angle_words=angle_words,
+        )
+        if valid_kw and not any(x[0] == valid_kw for x in out):
+            out.append((valid_kw, default_tier))
     return out
 
 
@@ -832,7 +882,8 @@ def generate_ai_discovery_keywords(
     tier_filter: str,
     target_count: int,
     exclude_keywords: Set[str],
-    num_calls: int = 8,
+    num_calls: int = 10,
+    sources_cfg: Optional[Dict[str, List[str]]] = None,
 ) -> List[Tuple[str, str, str]]:
     try:
         from llama_cpp import Llama
@@ -845,11 +896,11 @@ def generate_ai_discovery_keywords(
     try:
         if model_path.exists():
             console.print(
-                f"[cyan]🧠 Memuatkan model GGUF tempatan ({model_path.name} | n_ctx={M22_N_CTX} | thinking={M22_THINKING_MAX_TOKENS} tok)...[/cyan]"
+                f"[cyan]🧠 Memuatkan model GGUF tempatan untuk kata kunci M22 ({model_path.name} | /no_think | temp=0.65)...[/cyan]"
             )
             llm = Llama(
                 model_path=str(model_path),
-                n_ctx=M22_N_CTX,
+                n_ctx=2048,
                 n_threads=4,
                 n_batch=256,
                 n_gpu_layers=0,
@@ -859,7 +910,7 @@ def generate_ai_discovery_keywords(
             llm = Llama.from_pretrained(
                 repo_id=gguf_info["hf_repo_id"],
                 filename=gguf_info["hf_model_filename"],
-                n_ctx=M22_N_CTX,
+                n_ctx=2048,
                 n_threads=4,
                 n_batch=256,
                 verbose=False,
@@ -868,7 +919,14 @@ def generate_ai_discovery_keywords(
         console.print(f"[yellow]⚠️ Gagal memuatkan model AI ({exc}), guna bank kata kunci kurasi.[/yellow]")
         return []
 
-    all_angles = cast(List[Dict[str, str]], prompts_bundle["angles"])
+    template_keywords: Set[str] = set()
+    if sources_cfg:
+        for kw_list in sources_cfg.values():
+            for k_tpl in kw_list:
+                template_keywords.add(k_tpl.strip().lower())
+
+    all_angles = list(cast(List[Dict[str, str]], prompts_bundle["angles"]))
+    random.shuffle(all_angles)
     pool = [a for a in all_angles if tier_filter == "auto" or a["tier"] == tier_filter] or all_angles
     reuse_unlocked = store.is_keyword_reuse_unlocked()
     cooldown_kws = store.get_active_cooldown_keywords(KEYWORD_REUSE_HOURS)
@@ -876,20 +934,24 @@ def generate_ai_discovery_keywords(
     sys_prompt = str(prompts_bundle["keyword_system"])
     accepted: List[Tuple[str, str, str]] = []
     _chat_fn: Any = cast(Any, llm.create_chat_completion)
+    max_attempts = max(num_calls, (target_count // 3) + 3)
 
     try:
-        for idx in range(num_calls):
+        for idx in range(max_attempts):
             if len(accepted) >= target_count:
                 break
             ang = pool[idx % len(pool)]
-            mood = M22_4_MOOD_PRESETS[idx % len(M22_4_MOOD_PRESETS)]
-            avoid_str = ", ".join(list(exclude_keywords)[-12:]) or "tiada"
-            need_now = min(5, max(4, target_count - len(accepted)))
+            audience_desc = _TIER_AUDIENCE_HINTS.get(ang["tier"], _TIER_AUDIENCE_HINTS["TIER_1_MELAYU"])
+            angle_words = set(re.findall(r"[a-z]{3,}", ang["angle"].lower()))
+            avoid_list = list(dict.fromkeys(list(exclude_keywords)[-10:] + random.sample(list(template_keywords), min(6, len(template_keywords)))))
+            avoid_str = ", ".join(avoid_list) if avoid_list else "tiada"
+
             usr_prompt = (
-                f"KEUTAMAAN TIER: {ang['tier']}\n"
-                f"SUDUT TOPIK: {ang['angle']}\n"
-                f"ELAKKAN DALAM SESI INI: {avoid_str}\n"
-                f"Jana {need_now} kata kunci pendek (1-3 patah perkataan) dalam tatasusunan JSON sah selepas </think>:"
+                "/no_think\n"
+                f"SASARAN AUDIENS: {audience_desc}\n"
+                f"INSPIRASI SUASANA: {ang['angle']}\n"
+                f"JANGAN GUNA / ELAKKAN: {avoid_str}\n"
+                "Fikirkan sendiri 4 frasa carian baharu yang berbeza (TEPAT 2 hingga 3 patah perkataan berjarak) dalam tatasusunan JSON:"
             )
             try:
                 llm.reset()
@@ -898,21 +960,26 @@ def generate_ai_discovery_keywords(
                         {"role": "system", "content": sys_prompt},
                         {"role": "user", "content": usr_prompt},
                     ],
-                    "temperature": float(mood["temperature"]),
-                    "top_p": float(mood["top_p"]),
-                    "top_k": int(mood["top_k"]),
-                    "repeat_penalty": float(mood["repeat_penalty"]),
-                    "max_tokens": M22_THINKING_MAX_TOKENS,
+                    "temperature": 0.65,
+                    "top_p": 0.90,
+                    "top_k": 40,
+                    "repeat_penalty": 1.12,
+                    "max_tokens": 320,
                 }
                 try:
-                    raw_resp = _chat_fn(**call_kwargs, chat_template_kwargs={"enable_thinking": True})
+                    raw_resp = _chat_fn(**call_kwargs, chat_template_kwargs={"enable_thinking": False})
                 except TypeError:
                     raw_resp = _chat_fn(**call_kwargs)
                 resp = cast(Dict[str, Any], raw_resp)
                 choices = cast(List[Dict[str, Any]], resp.get("choices") or [])
                 msg = cast(Dict[str, Any], choices[0].get("message") or {}) if choices else {}
                 raw_out = str(msg.get("content") or "")
-                pairs = _parse_ai_keywords_json(raw_out, default_tier=ang["tier"])
+                pairs = _parse_ai_keywords_json(
+                    raw=raw_out,
+                    default_tier=ang["tier"],
+                    template_keywords=template_keywords,
+                    angle_words=angle_words,
+                )
                 call_added: List[str] = []
                 for kw, t_val in pairs:
                     if len(accepted) >= target_count:
@@ -941,7 +1008,7 @@ def generate_ai_discovery_keywords(
                         pass
                 if call_added:
                     console.print(
-                        f"  [cyan]🔑 Panggilan AI #{idx + 1:02d} [{ang['id']} | temp={mood['temperature']}]:[/cyan] "
+                        f"  [cyan]🔑 Panggilan AI #{idx + 1:02d} [{ang['id']}]:[/cyan] "
                         f"[bold white]{', '.join(call_added)}[/bold white]"
                     )
             except Exception:
@@ -1445,6 +1512,7 @@ def _build_keyword_plan(
             target_count=ai_target,
             exclude_keywords=exclude_keywords,
             num_calls=num_ai_calls,
+            sources_cfg=sources_cfg,
         )
         plan.extend(ai_kws)
 
