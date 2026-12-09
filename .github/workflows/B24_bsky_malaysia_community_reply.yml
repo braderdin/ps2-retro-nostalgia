@@ -33,7 +33,7 @@ permissions:
 jobs:
   bsky-community-reply:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 360
 
     env:
       TZ: Asia/Kuala_Lumpur
@@ -157,6 +157,25 @@ jobs:
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           fi
           eval "python3 live-engine-bsky/B24_bsky_malaysia_community_reply.py $EXTRA_ARGS"
+
+      - name: 9B. Jalankan Sembang Balas Komuniti Mastodon (M24)
+        id: mastodon_community_reply
+        if: always()
+        env:
+          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+          PS2N_MASTODON_CLIENT_SECRET: ${{ secrets.PS2N_MASTODON_CLIENT_SECRET }}
+          PS2N_MASTODON_CLIENT_KEY: ${{ secrets.PS2N_MASTODON_CLIENT_KEY }}
+          PS2N_MASTODON_ACCESS_TOKEN: ${{ secrets.PS2N_MASTODON_ACCESS_TOKEN }}
+          PS2N_MASTODON_INSTANCE_URL: ${{ secrets.PS2N_MASTODON_INSTANCE_URL }}
+        run: |
+          EXTRA_ARGS="--limit ${{ inputs.limit }}"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 30 saat selepas Bluesky sebelum sembang balas Mastodon (M24)..."
+            sleep 30
+          fi
+          eval "python3 live-engine-mastodon/M24_mastodon_community_reply.py $EXTRA_ARGS"
 
       - name: 10. Auto-Commit & Sync Pangkalan Data SQLite (.db) ke GitHub
         if: always() && inputs.dry_run != true

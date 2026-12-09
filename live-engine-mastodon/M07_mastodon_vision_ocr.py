@@ -63,7 +63,7 @@ M07_TEMPERATURE: float = 0.20
 M07_TOP_P: float = 0.88
 M07_REPEAT_PENALTY: float = 1.08
 M07_MAX_TOKENS: int = 2500
-M07_N_CTX: int = 4096
+M07_N_CTX: int = 8192
 M07_N_THREADS: int = min(6, max(4, os.cpu_count() or 4))
 M07_N_BATCH: int = 512
 
@@ -351,13 +351,13 @@ class MastodonSourceVisionOCR:
             "- detected_objects (list of up to 4 main objects, devices, UI elements, or game titles visible)\n"
             "- visible_text (concise string under 160 chars of any readable text, benchmark numbers, error messages, labels, or titles; 'None' if none)\n"
             "- scene_summary_bm (1 clear factual sentence in Bahasa Melayu Malaysia under 26 words summarizing what the image shows)\n"
-            "Output valid JSON directly after thinking if needed, without markdown code fences."
+            "/no_think\nOutput valid JSON directly without thinking or markdown code fences."
         )
 
         messages = [
             {
                 "role": "system",
-                "content": "You are a factual OCR & technical visual extractor. Output strict valid JSON only.",
+                "content": "/no_think\nYou are a factual OCR & technical visual extractor. Output strict valid JSON only without thinking.",
             },
             {
                 "role": "user",
@@ -378,7 +378,7 @@ class MastodonSourceVisionOCR:
                 repeat_penalty=M07_REPEAT_PENALTY,
                 max_tokens=M07_MAX_TOKENS,
                 stream=False,
-                chat_template_kwargs={"enable_thinking": True},
+                chat_template_kwargs={"enable_thinking": False},
             )
         except TypeError:
             resp = llm.create_chat_completion(
@@ -403,8 +403,8 @@ class MastodonSourceVisionOCR:
         else:
             objs = ["paparan_visual"]
 
-        vis_text = str(parsed.get("visible_text") or "None").strip()[:180] or "None"
-        summary_bm = str(parsed.get("scene_summary_bm") or "").strip()[:220]
+        vis_text = str(parsed.get("visible_text") or "None").strip() or "None"
+        summary_bm = str(parsed.get("scene_summary_bm") or "").strip()
         if not summary_bm:
             summary_bm = f"Gambar memaparkan {', '.join(objs)} berkaitan topik sumber."
 

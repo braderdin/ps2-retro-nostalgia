@@ -1,0 +1,38 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - BENIH SUB-TOPIK MIKRO M24 (MICRO-TOPIC ROULETTE)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m24_micro_topics.txt
+# ==============================================================================
+
+# [TIER_1_MELAYU]
+rakit pc bajet dan komponen komputer harian
+perkembangan ai tempatan dan perisian terbuka
+setup meja kerja minimalis dan papan kekunci mekanikal
+kopi ais kaw dan kafe tempatan menarik
+sarapan pagi nasi lemak dan roti canai
+makan malam sedap dan port lepak santai
+unboxing parcel shopee dan pengalaman peniaga kecil
+perlawanan badminton bola sepak dan sukan tempatan
+fakta sains menarik dan penerokaan angkasa
+gelagat kucing oyen dan haiwan peliharaan comel
+ulasan filem menarik buku bacaan dan muzik lama
+suasana balik kerja hujung minggu dan kenangan sekolah
+
+# [TIER_2_MALAYSIA]
+kuala lumpur and selangor weekend cafe hopping
+penang street food and heritage town walks
+johor bahru and melaka short weekend trips
+sabah and sarawak local food and nature views
+malaysian retro console collectors and ps2 memories
+malaysian tech community gadgets and car talk
+
+# [TIER_3_INDONESIA]
+koleksi konsol retro ps2 dan game klasik era 2000an
+ngopi santai sore dan musik instrumental ringan
+eksperimen linux homelab dan rakit komputer
+
+# [TIER_4_INTERNATIONAL]
+space exploration astronomy and telescope discoveries
+open source ai tools local llm and linux workflows
+clean desk setup mechanical keyboards and homelab
+retro handheld consoles ps2 hardware and crt gaming
+morning specialty coffee and wholesome pet moments

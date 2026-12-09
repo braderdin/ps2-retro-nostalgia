@@ -1,0 +1,76 @@
+# ==============================================================================
+# PENAPIS ISU SENSITIF, PENGESAN BAHASA & PEMETAAN SLANGA INDONESIA (M24)
+# ==============================================================================
+
+# [SENSITIVE_AND_TOXIC_TOKENS]
+kemalangan, nahas, langgar, terbabas, cedera, kecederaan, ambulans, kecemasan, banjir besar, tanah runtuh, kebakaran, gempa, tsunami, lemas, accident, fatal crash, earthquake, wildfire, mass shooting, disaster, meninggal, maut, mati, kematian, bunuh, dibunuh, jenazah, kubur, pengebumian, takziah, alfatihah, al-fatihah, tragedi, terkorban, arwah, murder, suicide, funeral, passed away, kanser, cancer, icu, kritikal, tenat, bedah, pembedahan, hospital, wad, strok, kemurungan, murung, tertekan, menangis, depressed, depression, politik, politics, politician, pmx, anwar, rafizi, zahid, muhyiddin, hadi, sanusi, najib, mahathir, trump, biden, parlimen, parliament, pilihan raya, election, prk, pru, undi, kerajaan, pembangkang, umno, pas, dap, pkr, bersatu, amanah, madani, menteri, kabinet, demonstrasi, protes, rusuhan, boikot, subsidi, cukai, sst, gst, kwsp, lhdn, jenayah, crime, polis, police, pdrm, mahkamah, court, hakim, rasuah, corruption, sprm, dadah, drugs, rompak, samun, curi, rogol, rape, cabul, penjara, prison, scam, scammer, gaduh, buli, gaza, palestin, palestine, israel, hamas, idf, ukraine, rusia, russia, perang, peperangan, bom, bomb, letupan, pengganas, terrorist, perkauman, rasis, racist, fitnah, murtad, kafir, debat agama, nsfw, 18+, porn, porno, lucah, bogel, nude, nudity, colmek, tetek, puki, kongkek, seks, pelacur, escort, onlyfans, kangkang, handjob, milf, diratah, slot, gacor, rtp, toto, parlay, judi, gambling, kasino, casino, along, pinjaman wang, babi, bodoh, bangang, sial, celaka, bangsat, anjing, pukimak, lancau, kimak, fuck, shit, bitch, asshole, bastard
+
+# [MALAY_CORE_SIGNALS]
+aku, kau, saya, awak, korang, kita, kami, geng, abang, akak, kak, adik, ini, itu, sini, situ, sana, yang, yg, dan, atau, tapi, sebab, kerana, kalau, bila, masa, waktu, untuk, dengan, pada, kepada, dari, dalam, atas, bawah, dekat, kat, macam, seperti, tentang, pasal, tak, tidak, takde, tiada, jangan, belum, sudah, dah, tengah, akan, nak, mahu, boleh, dapat, kena, mesti, perlu, pernah, selalu, ada, jadi, buat, bagi, ambik, pergi, balik, sampai, main, layan, sembang, lepak, makan, minum, kerja, cuti, rehat, pagi, petang, malam, hari, rumah, kedai, kereta, motor, duit, harga, murah, mahal, bagus, baik, cantik, sedap, syok, padu, penat, lapar, ngantuk, hujan, panas, senang, susah, memang, sangat, paling, jugak, juga, pun, pulak, alhamdulillah, insyaallah, terima kasih
+
+# [MALAYSIA_MARKERS]
+malaysia, kuala lumpur, selangor, johor, johor bahru, penang, pulau pinang, sabah, sarawak, perak, kedah, kelantan, terengganu, pahang, melaka, negeri sembilan, putrajaya, cyberjaya, shah alam, petaling jaya, subang, cheras, kajang, bangi, puchong, ipoh, kuantan, kuching, kota kinabalu, ringgit, myr, nasi lemak, teh tarik, roti canai, mamak, nasi kandar, harimau malaya, jdt, myvi, bezza, axia, perodua, proton, duitnow, touch n go, shopee malaysia, lazada malaysia
+
+# [INDONESIA_MARKERS]
+indonesia, jakarta, bandung, surabaya, yogyakarta, jogja, medan, makassar, semarang, padang, palembang, bali, kalimantan, sulawesi, papua, sumatera, riau, pekanbaru, batam, rupiah, wib, wita, wit, indomaret, alfamart, ojol, gojek, tokopedia, blibli, bukalapak, telkomsel, jabodetabek, gue, gw, nggak, banget, bgt, gimana, doang, bikin, sore, kayak, kalo, temen, beneran
+
+# [SEA_REGIONAL_MARKERS]
+brunei, bandar seri begawan, singapura, singapore, sarawak, sabah, kuching, kota kinabalu, miri, sibu, sandakan, tawau, labuan, awang, dayang, sik, mok, kamek, kitak, bah, sia, ndak, bha
+
+# [PHRASE_FIXES]
+nggak usah => tak payah
+gak usah => tak payah
+tidak usah => tak payah
+selamat sore => selamat petang
+sore hari => waktu petang
+apa kabar => apa khabar
+gimana kabarnya => apa khabar
+terima kasih telah berbagi => terima kasih berkongsi
+
+# [WORD_FIXES]
+ayo => jom
+yuk => jom
+bisa => boleh
+banget => sangat
+nggak => tak
+gak => tak
+enggak => tak
+ngak => tak
+udah => dah
+capek => penat
+kangen => rindu
+bareng => bersama
+nongkrong => lepak
+gimana => macam mana
+bentar => sekejap
+doang => sahaja
+aja => je
+bikin => buat
+gampang => senang
+cobain => cuba
+coba => cuba
+cocok => sesuai
+kalian => korang
+keren => hebat
+seru => menarik
+kayak => macam
+kalo => kalau
+pake => guna
+pakai => guna
+temen => kawan
+beneran => betul-betul
+emang => memang
+gue => saya
+gw => saya
+lu => korang
+loe => korang
+jadul => klasik
+rusak => rosak
+sore => petang
+deh => lah
+sih => pun
+dong => lah
+nih => ni
+tuh => tu
+bokap => ayah
+nyokap => mak
