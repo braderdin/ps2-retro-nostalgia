@@ -68,11 +68,10 @@ console = Console()
 # ------------------------------------------------------------------------------
 CURRENT_DIR = _THIS_FILE.parent
 PROJECT_ROOT = _PROJECT_ROOT
-ENGINE_01_DIR = PROJECT_ROOT / "live-engine-01"
 ENGINE_F_DIR = PROJECT_ROOT / "live-engine-02-F"
 PROMPTS_DIR = CURRENT_DIR / "prompts"
 
-for _p in (CURRENT_DIR, PROJECT_ROOT, ENGINE_01_DIR, ENGINE_F_DIR):
+for _p in (CURRENT_DIR, PROJECT_ROOT, ENGINE_F_DIR):
     if _p.exists() and str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
@@ -113,29 +112,16 @@ def _load_module(mod_name: str, file_path: Path) -> Any:
 fcfg = _load_module("F01_scraper_config", ENGINE_F_DIR / "F01_scraper_config.py")
 f03 = _load_module("F03_scraper_redis_sharded", ENGINE_F_DIR / "F03_scraper_redis_sharded.py")
 m07_mod = _load_module("M07_mastodon_vision_ocr", CURRENT_DIR / "M07_mastodon_vision_ocr.py")
-_x18_mod = _load_module("X18_unsplash_curated_fetcher", ENGINE_01_DIR / "X18_unsplash_curated_fetcher.py")
+_m18_mod = _load_module("M18_mastodon_unsplash_fetcher", CURRENT_DIR / "M18_mastodon_unsplash_fetcher.py")
 
 ps2art_redis = f03.ps2art_redis
 mastodon_vision_ocr = m07_mod.mastodon_vision_ocr
 
-# Halakan Redis dalaman X18 (Unsplash) ke F03 (PS2ART_REDIS_MULTI_ACCOUNTS 10-akaun)
-# serta nyahaktifkan penulisan ke ps2n_ledger_001.db supaya 100% terasing
-setattr(_x18_mod, "redis_sharded", ps2art_redis)
-if "X04_redis_sharded" in sys.modules:
-    setattr(sys.modules["X04_redis_sharded"], "redis_sharded", ps2art_redis)
-_x02_mod = sys.modules.get("X02_sqlite_ledger")
-_x18_ledger = getattr(_x18_mod, "ledger_db", None) or getattr(_x02_mod, "ledger_db", None)
-if _x18_ledger is not None:
-    if hasattr(_x18_ledger, "select_balanced_redis_shard"):
-        _x18_ledger.select_balanced_redis_shard = ps2art_redis.select_shard_for_key
-    if hasattr(_x18_ledger, "record_account_activity"):
-        _x18_ledger.record_account_activity = lambda *a, **kw: None
-    if hasattr(_x18_ledger, "record_unsplash_usage"):
-        _x18_ledger.record_unsplash_usage = lambda *a, **kw: None
-
-UNSPLASH_CURATED_CATEGORIES: Dict[str, Any] = getattr(_x18_mod, "UNSPLASH_CURATED_CATEGORIES")
-fetch_and_prepare_unsplash_photos: Any = getattr(_x18_mod, "fetch_and_prepare_unsplash_photos")
-download_and_prepare_reserve_photos: Any = getattr(_x18_mod, "download_and_prepare_reserve_photos")
+UNSPLASH_CURATED_CATEGORIES: Dict[str, Any] = getattr(_m18_mod, "UNSPLASH_CURATED_CATEGORIES")
+fetch_and_prepare_unsplash_photos: Any = getattr(_m18_mod, "fetch_and_prepare_unsplash_photos")
+download_and_prepare_reserve_photos: Any = getattr(_m18_mod, "download_and_prepare_reserve_photos")
+mark_unsplash_photos_used_180d: Any = getattr(_m18_mod, "mark_unsplash_photos_used_180d")
+mark_rejected_face_photos_180d: Any = getattr(_m18_mod, "mark_rejected_face_photos_180d")
 
 # ==============================================================================
 # KONFIGURASI MASTODON STORY 24-JAM & LALUAN FAIL
@@ -1750,6 +1736,8 @@ def fetch_clean_unsplash_photo(
             if not local_p.exists() or (pid and pid in used_photo_ids):
                 continue
             if _detect_front_face_opencv(local_p):
+                if pid:
+                    mark_rejected_face_photos_180d([pid], post_uid="m20_face_reject")
                 continue
             return ph, chosen_q
 
@@ -2604,8 +2592,13 @@ def main() -> None:
 
         # 4. Tarik Foto Latar Unsplash (jika mod foto) & Pilih Trek Muzik Adil + Librosa
         bg_photo: Optional[Dict[str, Any]] = None
+        unsplash_query_used = ""
         if chosen_style == PHOTO_OVERLAY_STYLE:
-            bg_photo, _ = fetch_clean_unsplash_photo(topic_obj=topic_obj, work_dir=WORK_DIR, used_photo_ids=used_photo_ids)
+            bg_photo, unsplash_query_used = fetch_clean_unsplash_photo(
+                topic_obj=topic_obj,
+                work_dir=WORK_DIR,
+                used_photo_ids=used_photo_ids,
+            )
             if bg_photo is None:
                 chosen_style = "STYLE_MOOD_ATMOSPHERE"
 
@@ -2713,6 +2706,13 @@ def main() -> None:
 
         if not args.dry_run:
             brain.save_new_story(final_record)
+            if bg_photo is not None:
+                mark_unsplash_photos_used_180d(
+                    photos=[bg_photo],
+                    category=str(topic_obj.get("category") or ""),
+                    query_str=unsplash_query_used,
+                    post_uid=post_uid,
+                )
             console.print("[bold green]✅ Rekod disimpan ke data/ps2_mastodon_stories_history.db (Auto-padam 24j aktif).[/bold green]")
 
         LAST_OUTPUT_JSON.write_text(json.dumps(final_record, indent=2, ensure_ascii=False), encoding="utf-8")
