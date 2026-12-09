@@ -1,0 +1,100 @@
+# ==============================================================================
+# TEMPLAT KAPSYEN, EMOJI & PENJAGA SLANGA/LOGHAT INDONESIA (M20 FINAL)
+# ==============================================================================
+
+# [CAPTION_TEMPLATES]
+{em_a} {card_text} {em_b}\n\n🎵 {music_title} • {music_vibe}\n{hashtags}
+{em_a} {card_text} {em_b}\n\n🎧 Latar Muzik: {music_title}\n{hashtags}
+{em_a} {card_text} {em_b}\n\n🎶 Alunan {music_title} • Story 24-Jam\n{hashtags}
+{em_a} {card_text} {em_b}\n\n📻 Sedang Berkumandang: {music_title}\n{hashtags}
+{em_a} {card_text} {em_b}\n\n🎼 {music_title} ({music_vibe})\n{hashtags}
+{em_a} {card_text} {em_b}\n\n💿 Trek Pilihan: {music_title} • Story 24-Jam\n{hashtags}
+{em_a} {card_text} {em_b}\n\n🎹 Layan Santai: {music_title}\n{hashtags}
+{em_a} {card_text} {em_b}\n\n🔊 {music_title} • {music_vibe}\n{hashtags}
+
+# [VERSUS_CAPTION_TEMPLATES]
+{em_a} {question}\nA: {option_a} | B: {option_b} {em_b}\n\nBalas A atau B kat bawah! #PilihManaSatu #SantaiMalaysia #Story24Jam
+{em_a} {question}\nPilihan A: {option_a}\nPilihan B: {option_b} {em_b}\n\nKorang team mana satu? Komen kat bawah! #PilihManaSatu #KomunitiMY #Story24Jam
+{em_a} {question}\n🅰️ {option_a}\n🅱️ {option_b} {em_b}\n\nKongsi pilihan korang kat ruangan balas! #PilihManaSatu #SantaiMalaysia #Story24Jam
+
+# [EMOJI_PAIRS]
+☕ | ✨
+🌧️ | 🎧
+🎶 | 🌙
+🚗 | 🌅
+🍜 | 😋
+🕹️ | 💫
+🌿 | 🍃
+💬 | 🔥
+📀 | 🌆
+🍵 | 🌤️
+📺 | 🎮
+📼 | 🌃
+🌆 | 🎵
+🍰 | ☕
+🌙 | ⭐
+🎧 | 💭
+🏡 | 🌿
+📻 | ✨
+🚗 | 🎶
+🌅 | 💫
+
+# [PHRASE_FIXES]
+nggak usah => tak payah
+gak usah => tak payah
+tidak usah => tak payah
+min admin => min
+admin min => min
+selamat sore => selamat petang
+sore hari => waktu petang
+gimana kabarnya => apa khabar
+apa kabar => apa khabar
+membalikkan hati => menggamit hati
+
+# [WORD_FIXES]
+bodan => badan
+ayo => jom
+yuk => jom
+banget => sangat
+nggak => tak
+gak => tak
+enggak => tak
+ngak => tak
+udah => dah
+capek => penat
+kangen => rindu
+bareng => bersama
+nongkrong => lepak
+gimana => macam mana
+bentar => sekejap
+doang => sahaja
+aja => je
+bikin => buat
+gampang => senang
+cobain => cuba
+kalian => korang
+kayak => macam
+kalo => kalau
+pake => guna
+temen => kawan
+beneran => betul-betul
+emang => memang
+gue => min
+gw => min
+lu => korang
+loe => korang
+jadul => klasik
+kocak => kelakar
+mantul => padu
+membekarkan => menggamit
+sore => petang
+deh => lah
+sih => pun
+dong => lah
+nih => ni
+tuh => tu
+bokap => ayah
+nyokap => mak
+
+# [FORBIDDEN_TOKENS]
+punyapun, punyeran, sajan, sebalihnya, tengam, tengap, kesedih, sereis, bolehnya, diletuk, membekarkan, nggak, enggak, ngak, gak, banget, gimana, doang, kalian, gue, gw, loe, lu, wkwk, wkwkwk, anjir, anjay, menfess, gabut, mager, baper, ayo, yuk, gampang, bikin, sore, kayak, bokap, nyokap, cobain, nongkrong, capek, kangen, bentar

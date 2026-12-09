@@ -1,0 +1,67 @@
+# ==============================================================================
+# SUMBER IDEA M20: 55 SUBREDDIT SANTAI/NOSTALGIA + 30 TEMA MALAYSIA + 24 UNDIAN
+# ==============================================================================
+
+# [REDDIT_CHILL_SUBREDDITS]
+MadeMeSmile, wholesomememes, Eyebleach, aww, ContagiousLaughter, Happy, UpliftingNews, oddlysatisfying, CozyPlaces, CasualConversation, malaysia, MalaysianFood, FoodPorn, Coffee, tea, raining, natureporn, EarthPorn, nostalgia, 2000sNostalgia, 90s, OldSchoolCool, Millennials, TodayILearned, mildlyinteresting, aesthetic, VaporwaveAesthetics, outrun, cassettefuturism, vinyl, audiophile, Chillhop, LofiHipHop, SimpleLiving, Showerthoughts, BooksThatFeelLikeThis, MovieSuggestions, musicsuggestions, DeskSetup, battlestations, MechanicalKeyboards, RetroBattlestations, CozyGamers, patientgamers, Handhelds, SBCGaming, ps2, retrogaming, crtgaming, PSP, ps1, Gameboy, Arcade, AskReddit, WouldYouRather
+
+# [REDDIT_VERSUS_SUBREDDITS]
+WouldYouRather, AskReddit, CasualConversation, malaysia, nostalgia, 2000sNostalgia, MalaysianFood
+
+# [MALAYSIA_THEMES_30]
+LIFE_KOPI_REHAT | GAYA_HIDUP_SANTAI | #KopiMalaysia #SantaiSekejap #Story24Jam | Nikmat secawan kopi panas atau teh tarik kaw waktu rehat untuk segarkan semula kepala yang penat. | Secawan kopi panas atau teh tarik di kedai kopi tempatan menjadi terapi ringkas di tengah kesibukan kerja. | UNSPLASH_COZY_COFFEE_DESK
+LIFE_HUJAN_TENANG | SUASANA_CUACA | #HujanMalaysia #MoodTenang #Story24Jam | Suasana hujan renyai di luar rumah yang menyejukkan udara dan buat fikiran rasa damai. | Bunyi hujan turun memberikan ketenangan semula jadi dan membuatkan suasana rehat terasa lebih nyaman. | UNSPLASH_RAINY_NIGHT_MOOD,UNSPLASH_NATURE_SERENITY
+LIFE_LEPAS_KERJA | TERAPI_MINDA | #LepasKerja #RehatMinda #SantaiMalaysia | Perasaan lega bila tamat waktu kerja, sampai rumah dan dapat duduk rehat tanpa fikir tugasan. | Selepas seharian bekerja keras, ruang rehat yang tenang di rumah sangat penting untuk memulihkan tenaga. | UNSPLASH_COZY_COFFEE_DESK,UNSPLASH_CYBER_NEON_CITY
+LIFE_PORT_MAMAK | BUDAYA_LEPAK | #LepakMamak #GengMalaysia #CeritaKita | Budaya lepak kedai mamak di Malaysia—pesan air segelas tapi bersembang macam-macam cerita sampai tak sedar masa. | Kedai mamak menjadi tempat pertemuan paling santai untuk bertanya khabar kawan lama dan berkongsi cerita. | UNSPLASH_NOSTALGIC_STREETS,UNSPLASH_COZY_COFFEE_DESK
+LIFE_BALIK_KAMPUNG | PERJALANAN_TENANG | #BalikKampung #SuasanaDesa #Malaysia | Suasana memandu santai pulang ke kampung halaman sambil ditemani lagu-lagu lama di radio kereta. | Perjalanan pulang ke kampung sentiasa membawa rasa teruja dan mengubat rindu kepada suasana tenang desa. | UNSPLASH_NATURE_SERENITY,UNSPLASH_NOSTALGIC_STREETS
+LIFE_JUADAH_RINGKAS | SELERA_MALAYSIA | #MakanMalaysia #SeleraKita #Santai | Juadah ringkas macam nasi lemak bungkus atau roti canai garing tetap juara bila perut berbunyi. | Makanan tempatan yang ringkas sering membangkitkan selera dan kenangan zaman membesar di Malaysia. | UNSPLASH_COZY_COFFEE_DESK,UNSPLASH_NOSTALGIC_STREETS
+LIFE_MEMORI_SEKOLAH | KENANGAN_ZAMAN_DULU | #ZamanSekolah #Nostalgia2000an #Kenangan | Mengimbau zaman balik sekolah tahun 2000-an—singgah kedai runcit beli jajan dan lepak tanpa stres dewasa. | Zaman persekolahan tahun 2000-an penuh dengan kenangan ringkas bersama rakan sebaya sebelum komitmen kerja bermula. | UNSPLASH_NOSTALGIC_STREETS
+LIFE_KASET_WINAMP_2000 | BUDAYA_ERA_2000 | #Era2000an #Nostalgia #MuzikLama | Zaman bakar lagu masuk CD-R, susun senarai lagu Winamp, dan tulis lirik lagu kegemaran dalam buku nota. | Sebelum zaman penstriman moden, mengumpul lagu dalam kaset dan CD-R adalah kepuasan tersendiri bagi anak muda era 2000-an. | UNSPLASH_VINYL_RETRO_AUDIO
+LIFE_KAWAN_LAMA | PERSAHABATAN | #KawanLama #Sahabat #CeritaHidup | Bila umur makin meningkat, makin jarang berjumpa kawan lama tapi sekali bersembang tetap mesra macam dulu. | Persahabatan sejati tidak luntur walaupun masing-masing sibuk dengan kerjaya dan keluarga sendiri. | UNSPLASH_NOSTALGIC_STREETS
+LIFE_SEMANGAT_HARIAN | MOTIVASI_HARIAN | #SemangatBaru #TenangSaja #Malaysia | Pesan ringkas supaya melangkah tenang hari ini, selesaikan satu urusan pada satu masa tanpa terburu-buru. | Ketenangan dalam merancang tugasan harian membantu kita kekal fokus dan tidak mudah tertekan. | UNSPLASH_NATURE_SERENITY,UNSPLASH_COZY_COFFEE_DESK
+LIFE_KETENANGAN_MALAM | SUASANA_MALAM | #MalamTenang #SantaiMalam #ChillVibes | Suasana malam yang sunyi bila jalan raya mulai lengang dan fikiran boleh berehat seketika. | Waktu malam yang sunyi memberi ruang terbaik untuk berehat dan menenangkan fikiran sebelum hari esok. | UNSPLASH_CYBER_NEON_CITY,UNSPLASH_RAINY_NIGHT_MOOD
+LIFE_HUJUNG_MINGGU | HUJUNG_MINGGU | #HujungMinggu #SantaiRumah #Malaysia | Suasana hujung minggu di Malaysia—sama ada keluar cari makan bersama keluarga atau rehat penuh di rumah. | Hujung minggu menjadi masa berkualiti untuk berehat daripada jadual kerja harian. | UNSPLASH_NATURE_SERENITY,UNSPLASH_NOSTALGIC_STREETS
+LIFE_RUANG_HOBI | TERAPI_HOBI | #SudutHobi #TerapiMinda #Santai | Pentingnya ada satu sudut hobi kecil di rumah sebagai tempat melepaskan penat selepas seharian bekerja. | Meluangkan masa sekejap untuk hobi kegemaran membantu menyegarkan semula emosi dan kreativiti diri. | UNSPLASH_DESK_SETUP_RGB,UNSPLASH_COZY_COFFEE_DESK
+MUSIC_THERAPY_CHILL | ALUNAN_MUZIK | #MuzikSantai #ChillBeats #Story24Jam | Kuasa muzik latar yang mampu menukar mood serabut menjadi tenang dalam masa beberapa minit sahaja. | Alunan muzik instrumental membantu meredakan tekanan dan mencipta suasana santai di ruang rehat. | UNSPLASH_VINYL_RETRO_AUDIO
+MUSIC_LAGU_ERA_2000 | NOSTALGIA_MUZIK | #Lagu2000an #NostalgiaMuzik #Malaysia | Lagu-lagu era 2000-an punya aura tersendiri—sekali dengar terus terbayang zaman remaja dulu. | Muzik era 2000-an kekal malar segar dan sering menggamit memori indah zaman sekolah dan kolej. | UNSPLASH_VINYL_RETRO_AUDIO
+LIFE_SINGGAH_RNR | PERJALANAN_SANTAI | #JalanJauh #SinggahRnR #Malaysia | Nikmat berhenti sekejap di R&R waktu perjalanan jauh—regangkan badan, hirup udara segar dan pekena kopi. | Berhenti rehat sebentar ketika memandu jauh membantu menyegarkan mata dan menjadikan perjalanan lebih selamat. | UNSPLASH_NOSTALGIC_STREETS,UNSPLASH_COZY_COFFEE_DESK
+LIFE_BANGUN_AWAL | PAGI_MALAYSIA | #UdaraSegar #TenangPagi #Malaysia | Suasana tenang sebelum jalan raya mula sibuk—udara masih nyaman dan fikiran lebih lapang. | Suasana awal hari yang tenang memberi ruang untuk menyusun langkah dengan lebih teratur. | UNSPLASH_NATURE_SERENITY
+LIFE_TIDUR_TENANG | REHAT_MALAM | #RehatSecukupnya #MalamMalaysia #Story24Jam | Bila mata dah mula berat, letak telefon tepi dan bagi badan rehat secukupnya untuk tenaga esok. | Tidur dan rehat yang berkualiti ialah pelaburan paling mudah untuk kesihatan fizikal dan mental. | UNSPLASH_RAINY_NIGHT_MOOD
+LIFE_KEDAI_RUNCIT_LAMA | MEMORI_KAMPUNG | #KedaiRuncit #ZamanKanakKanak #Nostalgia | Kenangan kayuh basikal petang-petang pergi kedai runcit kampung semata-mata nak beli ais krim Malaysia. | Kegembiraan zaman kanak-kanak era 90-an dan 2000-an sering datang daripada perkara paling ringkas di kejiranan. | UNSPLASH_NATURE_SERENITY,UNSPLASH_NOSTALGIC_STREETS
+LIFE_CYBER_CAFE_2000 | NOSTALGIA_2000AN | #CyberCafe #Zaman2000an #KenanganLama | Suasana riuh kafe siber zaman dulu—bunyi papan kekunci diketuk laju dan kawan sebelah menjerit minta tolong. | Kafe siber era 2000-an menjadi pusat komuniti anak muda sebelum internet jalur lebar masuk ke setiap rumah. | UNSPLASH_DESK_SETUP_RGB,UNSPLASH_CYBER_NEON_CITY
+LIFE_TV_KOTAK_RUANG_TAMU | NOSTALGIA_RUMAH | #TVKotak #RuangTamu #Nostalgia2000an | Duduk bersila depan TV kotak ruang tamu dengan bunyi statik skrin kaca yang sentiasa menggamit memori. | TV CRT ruang tamu menjadi titik tumpuan seisi keluarga berkumpul menonton rancangan atau bermain bersama. | UNSPLASH_ARCADE_CRT,UNSPLASH_RETRO_GAMING
+LIFE_MINUM_PETANG | SANTAI_PETANG | #MinumPetang #GorengPisang #Malaysia | Waktu petang paling ngam bila dapat pekena pisang goreng panas dengan secawan teh o kosong. | Budaya minum petang dengan kuih tempatan ialah cara santai melepaskan lelah selepas waktu kerja. | UNSPLASH_COZY_COFFEE_DESK
+LIFE_SYUKUR_HARI_INI | RENUNGAN_SANTAI | #SyukurSelalu #TenangHati #Malaysia | Walaupun jadual harian padat, sempat tarik nafas dan bersyukur dengan rezeki hari ni sudah cukup bermakna. | Menghargai detik tenang di tengah kesibukan menjadikan hidup terasa lebih seimbang. | UNSPLASH_NATURE_SERENITY
+LIFE_PEMANDANGAN_HIJAU | ALAM_SEMULAJADI | #HijauAlam #TenangMata #Malaysia | Sekali-sekala tengok pemandangan pokok hijau dan langit luas memang mujarab sejukkan mata yang penat menghadap skrin. | Melihat kehijauan alam semula jadi membantu mengurangkan keletihan mata dan menyegarkan minda. | UNSPLASH_NATURE_SERENITY
+LIFE_LAMPU_BANDAR_MALAM | SUASANA_KOTA | #MalamKota #NeonVibes #Santai | Lampu jalan dan bangunan bandar waktu malam nampak tenang bila dilihat sambil memandu perlahan pulang ke rumah. | Pemandangan cahaya lampu kota pada waktu malam sering mencetuskan rasa tenang selepas hari yang panjang. | UNSPLASH_CYBER_NEON_CITY
+TECH_KHAZANAH_LAMA | KOLEKSI_BERHARGA | #KhazanahLama #KoleksiRetro #Nostalgia | Barang lama yang dijaga elok bukan sekadar objek, tapi menyimpan cerita zaman kita membesar. | Barangan klasik era 2000-an mempunyai nilai sentimental yang tinggi bagi generasi berusia 30-an. | UNSPLASH_VINYL_RETRO_AUDIO,UNSPLASH_RETRO_GAMING
+RETRO_NOSTALGIA_TOUCH | NOSTALGIA_RETRO | #PS2Malaysia #RetroGaming #Story24Jam | Bunyi kipas konsol klasik dan skrin TV lama sentiasa ada tempat istimewa dalam memori geng era 2000-an. | Konsol klasik PlayStation 2 menjadi simbol hiburan ruang tamu paling ikonik bagi generasi 2000-an. | UNSPLASH_RETRO_GAMING,UNSPLASH_ARCADE_CRT
+RETRO_MAIN_BERDUA | LEPAK_RETRO | #PS2RetroNostalgia #LepakRumah #Malaysia | Seronoknya zaman lepak main berdua depan satu skrin TV tanpa perlu sambungan internet laju. | Hiburan luar talian bersama adik-beradik dan kawan di ruang tamu mencipta kemeriahan sebenar. | UNSPLASH_RETRO_GAMING,UNSPLASH_DESK_SETUP_RGB
+LIFE_TANYA_KHABAR_KOMUNITI | SEMBANG_KOMUNITI | #SembangSantai #KomunitiMY #MastodonMY | Apa satu perkara kecil hari ni yang buat korang tersenyum atau rasa lega? | Berkongsi cerita ringkas harian mengeratkan hubungan santai sesama pengikut komuniti. | UNSPLASH_COZY_COFFEE_DESK,UNSPLASH_NATURE_SERENITY
+LIFE_PILIHAN_HIBURAN | GAYA_SANTAI | #MasaLapang #SantaiRumah #Malaysia | Bila ada masa terluang sejam dua kat rumah, korang lagi suka layan muzik, tonton filem, atau sambung hobi? | Setiap orang ada cara tersendiri untuk mengisi masa rehat ringkas di rumah. | UNSPLASH_DESK_SETUP_RGB,UNSPLASH_VINYL_RETRO_AUDIO
+
+# [VERSUS_POLLS_24]
+VS_KOPI_TEH | Waktu santai macam ni, korang geng mana satu? | KOPI PANAS KAW | TEH TARIK AIS
+VS_HUJAN_MODE | Bila luar hujan lebat, mana lagi syok buat? | TARIK SELIMUT TIDUR | LAYAN FILEM / MUZIK
+VS_LEPAK_PORT | Malam minggu korang lagi suka port mana? | LEPAK KEDAI MAMAK | SANTAI KAT RUMAH
+VS_CUTI_ESCAPE | Kalau dapat cuti 3 hari, mana pilihan hati? | PANTAI & ANGIN LAUT | BUKIT & HUTAN SEJUK
+VS_JADUAL_HIDUP | Korang sebenarnya jenis yang mana satu? | BANGUN AWAL PAGI | BURUNG HANTU MALAM
+VS_MAKAN_MALAM | Menu wajib bila perut lapar lewat malam? | NASI GORENG KAMPUNG | MI SEGERA KARI TELUR
+VS_SARAPAN_PAGI | Sarapan pagi paling padu kat Malaysia? | NASI LEMAK BUNGKUS | ROTI CANAI BANJIR
+VS_LAGU_MOOD | Tengah memandu jauh, lagu mana lagi layan? | LAGU ERA 2000-AN | MUZIK CHILL SANTAI
+VS_BALIK_KAMPUNG | Kalau balik kampung, korang lagi suka laluan mana? | LEBUHRAYA TERUS | JALAN LAMA SANTAI
+VS_CUACA_MALAYSIA | Suasana mana paling kena dengan mood korang? | PETANG REDUP BERANGIN | MALAM SUNYI TENANG
+VS_HIBURAN_MALAM | Lepas penat kerja seharian, mana pilihan korang? | TENGOK BOLA LIVE | REHAT AWAL KAT BILIK
+VS_ERA_HIBURAN | Hiburan mana yang paling melekat kat jiwa? | KLASIK ERA 2000-AN | MODEN SERBA PANTAS
+VS_GAYA_MAIN | Bila layan game klasik, mana lagi seronok? | MAIN SORANG FOKUS | BERDUA KECOH SEKALI
+VS_KONSOL_LEGEND | Peminat retro Malaysia, mana pilihan korang? | PS2 FAT (LEGEND) | PS2 SLIM (RINGKAS)
+VS_MINUMAN_PETANG | Minum petang paling ngam pekena apa? | PISANG GORENG PANAS | KARIPAP & TEH O
+VS_GAYA_CUTI | Hujung minggu ideal bagi korang macam mana? | JALAN CARI MAKAN | REHAT PENUH KAT RUMAH
+VS_AIS_PANAS | Pesan air kat kedai makan, korang jenis mana? | MINUMAN PANAS | MINUMAN AIS SEJUK
+VS_PEDAS_MANIS | Selera makan korang lebih condong ke mana? | PEDAS BERAPI | MANIS BERLEMAK
+VS_WAYANG_RUMAH | Tonton filem hujung minggu, mana lagi syok? | PAWAGAM SKRIN BESAR | SOFA RUMAH SENDIRI
+VS_KERETA_MOTOR | Kalau jalan santai ambil angin petang? | RONDA NAIK MOTOR | MEMANDU KERETA SANTAI
+VS_BUBUR_ROTI | Waktu hujan sejuk, mana lagi menyelerakan? | BUBUR AYAM PANAS | ROTI BAKAR & KAYA
+VS_LAGU_TEMPATAN | Senarai lagu karaoke atau memandu malam? | ROCK KAPAK 90-AN | POP BALADA 2000-AN
+VS_TELEFON_PC | Lepas waktu kerja, korang lagi banyak hadap apa? | SKRIN TELEFON | KOMPUTER / TV
+VS_PERCUTIAN | Kalau bercuti dalam Malaysia, mana pilihan utama? | PULAU & PANTAI | TANAH TINGGI SEJUK
