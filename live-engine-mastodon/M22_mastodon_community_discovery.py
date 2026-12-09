@@ -9,18 +9,20 @@
 # 3. TIER_3_INDONESIA     (~12%): Sedikit komuniti santai/retro/teknologi Indonesia.
 # 4. TIER_4_INTERNATIONAL (~13%): Komuniti antarabangsa (English) PS2/Retro/AI/Linux.
 #
+# PENALAAN AI & KATA KUNCI:
+# - 70% Kata Kunci daripada LLM (`Qwen3.5-4B-Q4_K_M.gguf`, `n_ctx=8192`, `5000`
+#   token thinking, `llm.reset()` setiap panggilan, 4 mood stabil `temp=0.30-0.52`)
+#   + 30% Kata Kunci daripada templat kurasi (36 kata kunci per larian).
+# - Had Pangkalan Data Kata Kunci: Maksimum 100 kata kunci dalam `.db`; apabila
+#   mencapai/melepasi 100, kata kunci sedia ada dibenarkan untuk digunakan semula.
+#
 # SASARAN PER RUN (LALAI: 25 FOLLOW + 25 LIKE):
 # - Fasa 1: 25 Like pos segar (<= 45 hari) + 15 Follow terus daripada pemilik pos
 #           yang terbukti aktif (<= 60 hari) & terbuka (locked=False).
 # - Fasa 2: 10 Follow daripada Kolam Calon Layak (termasuk senarai follower yang
-#           dituai daripada calon aktif & pengulas/penekan favourite pos).
+#           dituai daripada calon aktif).
 # - Fasa 3: Pusingan ulangan (Repeat Fallback) menyemak akaun aktif lain &
 #           follower mereka sehingga kuota 25 Follow penuh.
-#
-# INFRASTRUKTUR TERASING:
-# - SQLite Eksklusif: `data/ps2_mastodon_community_discovery.db` (auto-vacuum + auto-split).
-# - Redis 10-Akaun: `F03_scraper_redis_sharded.py` (`PS2ART_REDIS_MULTI_ACCOUNTS`).
-# - Sifar Vector DB & Sifar penulisan ke `ps2n_ledger_001.db`.
 # ==============================================================================
 
 import os
@@ -102,10 +104,10 @@ def _load_module(mod_name: str, file_path: Path) -> Any:
     return mod
 
 
-fcfg = _load_module("F01_scraper_config", ENGINE_F_DIR / "F01_scraper_config.py")
-f03 = _load_module("F03_scraper_redis_sharded", ENGINE_F_DIR / "F03_scraper_redis_sharded.py")
+fcfg: Any = _load_module("F01_scraper_config", ENGINE_F_DIR / "F01_scraper_config.py")
+f03: Any = _load_module("F03_scraper_redis_sharded", ENGINE_F_DIR / "F03_scraper_redis_sharded.py")
 
-ps2art_redis = f03.ps2art_redis
+ps2art_redis: Any = getattr(f03, "ps2art_redis")
 
 # ==============================================================================
 # KONFIGURASI PENEMUAN KOMUNITI MASTODON (M22)
@@ -130,16 +132,56 @@ MAX_INACTIVE_DAYS: int = 60
 MAX_LIKE_POST_AGE_DAYS: int = 45
 MIN_STATUSES_REQUIRED: int = 1
 KEYWORD_REUSE_HOURS: int = 48
+DB_MAX_KEYWORDS: int = 100  # Had maksimum 100 kata kunci dalam .db; melepasi 100 boleh diguna semula
 LIKED_POSTS_RETENTION_DAYS: int = 90
 DB_MAX_SPLIT_BYTES: int = 30 * 1024 * 1024
 
-AI_KEYWORD_RATIO: float = 0.65
-ROUND1_KEYWORD_BUDGET: int = 36
-ROUND2_KEYWORD_BUDGET: int = 20
+AI_KEYWORD_RATIO: float = 0.70        # 70% kata kunci dari LLM + 30% dari templat sedia ada
+ROUND1_KEYWORD_BUDGET: int = 36         # 36 kata kunci per run (25 AI + 11 Templat)
+ROUND2_KEYWORD_BUDGET: int = 20         # 20 kata kunci tambahan jika kolam belum mencukupi
 MAX_QUALIFIED_CANDIDATES: int = 400
 MIN_QUALIFIED_POOL_TARGET: int = 120
-LIKE_TO_FOLLOW_SHARE: float = 0.60  # 15 Follow via Like + 10 Follow via Kolam/Follower = 25 Follow
+LIKE_TO_FOLLOW_SHARE: float = 0.60      # 15 Follow via Like + 10 Follow via Kolam/Follower = 25 Follow
 MAX_TOPUP_ROUNDS: int = 3
+
+M22_N_CTX: int = 8192
+M22_THINKING_MAX_TOKENS: int = 5000
+
+# 4 Mood Penalaan Stabil untuk Text-Only (temp=0.30 hingga 0.52)
+M22_4_MOOD_PRESETS: List[Dict[str, Any]] = [
+    {
+        "code": "M1_TEPAT_FOKUS",
+        "name": "Mood 1 :: Tepat & Berfakta",
+        "temperature": 0.30,
+        "top_p": 0.80,
+        "top_k": 25,
+        "repeat_penalty": 1.15,
+    },
+    {
+        "code": "M2_SEIMBANG_KURATOR",
+        "name": "Mood 2 :: Seimbang & Natural",
+        "temperature": 0.38,
+        "top_p": 0.84,
+        "top_k": 30,
+        "repeat_penalty": 1.16,
+    },
+    {
+        "code": "M3_SEMBANG_HARIAN",
+        "name": "Mood 3 :: Sembang Harian Komuniti",
+        "temperature": 0.45,
+        "top_p": 0.86,
+        "top_k": 35,
+        "repeat_penalty": 1.15,
+    },
+    {
+        "code": "M4_KREATIF_NOSTALGIA",
+        "name": "Mood 4 :: Kreatif & Nostalgia",
+        "temperature": 0.52,
+        "top_p": 0.88,
+        "top_k": 40,
+        "repeat_penalty": 1.16,
+    },
+]
 
 TIER_ORDER: List[str] = [
     "TIER_1_MELAYU",
@@ -155,7 +197,6 @@ TIER_LABELS: Dict[str, str] = {
     "TIER_4_INTERNATIONAL": "4. Antarabangsa (EN)",
 }
 
-# Nisbah sasaran kuota 4 peringkat (Jumlah = 1.00)
 TIER_QUOTA_SHARES: Dict[str, float] = {
     "TIER_1_MELAYU": 0.45,
     "TIER_2_MALAYSIA": 0.30,
@@ -243,7 +284,7 @@ def load_m22_sources_txt() -> Dict[str, List[str]]:
     return pools
 
 
-def load_m22_filters_txt() -> Dict[str, Any]:
+def load_m22_filters_txt() -> Dict[str, re.Pattern[str]]:
     spam_tokens: List[str] = []
     malay_words: List[str] = []
     my_markers: List[str] = []
@@ -294,7 +335,7 @@ def load_m22_filters_txt() -> Dict[str, Any]:
     }
 
 
-FILTERS_BUNDLE = load_m22_filters_txt()
+FILTERS_BUNDLE: Dict[str, re.Pattern[str]] = load_m22_filters_txt()
 
 
 def strip_html_tags(raw_html: str) -> str:
@@ -318,7 +359,7 @@ def classify_account_or_post_tier(
     2. TIER_2_MALAYSIA
     3. TIER_3_INDONESIA
     4. TIER_4_INTERNATIONAL
-    Memulangkan None jika spam/toksik atau aksara asing tidak berkaitan.
+    Memulangkan None jika spam/NSFW/Tagalog atau aksara asing tidak berkaitan.
     """
     combined = f"{acct} {text_blob}".strip()
     if not combined:
@@ -327,29 +368,30 @@ def classify_account_or_post_tier(
         return None
     if FILTERS_BUNDLE["re_spam"].search(combined):
         return None
+    if len(re.findall(r"\b(?:ang|mga|nang|yung|dito|siya|niya|namin|natin|kayo)\b", combined, re.IGNORECASE)) >= 2:
+        return None
 
     low = combined.lower()
+    acct_low = acct.lower()
     malay_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_malay"].finditer(low)})
     my_loc_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_my_loc"].finditer(low)})
     id_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_id_loc"].finditer(low)})
     intl_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_intl"].finditer(low)})
-    has_dot_my = bool(re.search(r"\.my(?:\b|$)", acct.lower()))
 
-    # Peringkat 1: Melayu (Bahasa Melayu Malaysia tulen / dominan tanpa penanda Indonesia)
-    if (lang_hint.lower() == "ms" or malay_hits >= 2) and id_hits == 0:
+    is_id_domain = (".my.id" in acct_low) or bool(re.search(r"\.id(?:\b|$)", acct_low))
+    has_dot_my = (not is_id_domain) and bool(re.search(r"\.my(?:\b|$)", acct_low))
+
+    if (lang_hint.lower() == "ms" or malay_hits >= 2) and id_hits == 0 and not is_id_domain:
         return "TIER_1_MELAYU"
 
-    # Peringkat 2: Malaysia (Melayu atau Inggeris dengan identiti/lokasi Malaysia)
-    if has_dot_my or my_loc_hits >= 1 or (malay_hits >= 1 and id_hits == 0):
+    if has_dot_my or (my_loc_hits >= 1 and not is_id_domain) or (malay_hits >= 1 and id_hits == 0 and not is_id_domain):
         return "TIER_2_MALAYSIA"
 
-    # Peringkat 3: Sedikit Indonesia (Hanya jika berkaitan retro/hobi/santai & lulus tapisan spam)
-    if id_hits >= 1 or lang_hint.lower() == "id":
+    if is_id_domain or id_hits >= 1 or lang_hint.lower() == "id":
         if intl_hits >= 1 or any(w in low for w in ("retro", "ps2", "game", "musik", "kopi", "teknologi", "linux")):
             return "TIER_3_INDONESIA"
         return None
 
-    # Peringkat 4: Antarabangsa (Bahasa Inggeris sehaluan topik PS2/Retro/Tech/AI/Linux)
     if intl_hits >= 1 or default_tier == "TIER_4_INTERNATIONAL":
         if len(re.findall(r"[A-Za-z]{3,}", combined)) >= 3:
             return "TIER_4_INTERNATIONAL"
@@ -408,11 +450,33 @@ class MastodonDiscoveryStore:
                     status_id TEXT PRIMARY KEY,
                     status_sha256 TEXT NOT NULL,
                     author_id TEXT NOT NULL,
+                    author_acct TEXT DEFAULT '',
+                    author_display_name TEXT DEFAULT '',
+                    post_text TEXT DEFAULT '',
+                    post_url TEXT DEFAULT '',
+                    post_created_at TEXT DEFAULT '',
+                    has_media INTEGER DEFAULT 0,
+                    media_urls_json TEXT DEFAULT '[]',
                     tier TEXT NOT NULL,
                     liked_at_iso TEXT NOT NULL
                 )
                 """
             )
+            existing_liked_cols = {
+                str(r[1]) for r in conn.execute("PRAGMA table_info(liked_posts)").fetchall()
+            }
+            for col_name, col_def in (
+                ("author_acct", "TEXT DEFAULT ''"),
+                ("author_display_name", "TEXT DEFAULT ''"),
+                ("post_text", "TEXT DEFAULT ''"),
+                ("post_url", "TEXT DEFAULT ''"),
+                ("post_created_at", "TEXT DEFAULT ''"),
+                ("has_media", "INTEGER DEFAULT 0"),
+                ("media_urls_json", "TEXT DEFAULT '[]'"),
+            ):
+                if col_name not in existing_liked_cols:
+                    conn.execute(f"ALTER TABLE liked_posts ADD COLUMN {col_name} {col_def}")
+
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS keyword_history (
@@ -430,6 +494,8 @@ class MastodonDiscoveryStore:
 
             cutoff_like_iso = (datetime.now(tz=MYT) - timedelta(days=LIKED_POSTS_RETENTION_DAYS)).isoformat()
             conn.execute("DELETE FROM liked_posts WHERE liked_at_iso < ?", (cutoff_like_iso,))
+
+            self._enforce_100_keyword_cap_conn(conn)
             conn.commit()
             conn.execute("PRAGMA incremental_vacuum;")
             conn.commit()
@@ -437,30 +503,74 @@ class MastodonDiscoveryStore:
             conn.close()
         _clean_wal(self.db_path)
 
+    def _enforce_100_keyword_cap_conn(self, conn: sqlite3.Connection) -> None:
+        """Memastikan jadual keyword_history hanya menyimpan maksimum 100 kata kunci sahaja."""
+        total = int(conn.execute("SELECT COUNT(*) FROM keyword_history").fetchone()[0])
+        if total > DB_MAX_KEYWORDS:
+            excess = total - DB_MAX_KEYWORDS
+            conn.execute(
+                """
+                DELETE FROM keyword_history
+                WHERE keyword IN (
+                    SELECT keyword FROM keyword_history
+                    ORDER BY last_used_epoch ASC, times_used ASC
+                    LIMIT ?
+                )
+                """,
+                (excess,),
+            )
+
+    def get_total_keywords_count(self) -> int:
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            return int(conn.execute("SELECT COUNT(*) FROM keyword_history").fetchone()[0])
+        finally:
+            conn.close()
+
+    def is_keyword_reuse_unlocked(self) -> bool:
+        """Jika rekod dalam .db sudah mencapai/melepasi 100 kata kunci, ia boleh digunakan semula."""
+        return self.get_total_keywords_count() >= DB_MAX_KEYWORDS
+
     def sync_curated_keywords(self, sources_cfg: Dict[str, List[str]]) -> None:
         conn = sqlite3.connect(str(self.db_path))
         try:
+            current_total = int(conn.execute("SELECT COUNT(*) FROM keyword_history").fetchone()[0])
             for tier_key, kw_list in sources_cfg.items():
                 for kw in kw_list:
                     kw_norm = kw.strip().lower()
                     if not kw_norm:
                         continue
-                    conn.execute(
-                        """
-                        INSERT INTO keyword_history (keyword, tier, source, times_used, last_used_epoch, hits_found)
-                        VALUES (?, ?, 'CURATED', 0, 0, 0)
-                        ON CONFLICT(keyword) DO UPDATE SET
-                            tier = excluded.tier
-                        WHERE keyword_history.source = 'CURATED'
-                        """,
-                        (kw_norm, tier_key),
-                    )
+                    exists = conn.execute(
+                        "SELECT 1 FROM keyword_history WHERE keyword = ? LIMIT 1",
+                        (kw_norm,),
+                    ).fetchone()
+                    if exists:
+                        conn.execute(
+                            "UPDATE keyword_history SET tier = ? WHERE keyword = ? AND source = 'CURATED'",
+                            (tier_key, kw_norm),
+                        )
+                    elif current_total < DB_MAX_KEYWORDS:
+                        conn.execute(
+                            """
+                            INSERT INTO keyword_history (keyword, tier, source, times_used, last_used_epoch, hits_found)
+                            VALUES (?, ?, 'CURATED', 0, 0, 0)
+                            """,
+                            (kw_norm, tier_key),
+                        )
+                        current_total += 1
+            self._enforce_100_keyword_cap_conn(conn)
             conn.commit()
         finally:
             conn.close()
         _clean_wal(self.db_path)
 
     def get_active_cooldown_keywords(self, cooldown_hours: int = KEYWORD_REUSE_HOURS) -> Set[str]:
+        """
+        Jika bilangan kata kunci dalam .db sudah >= 100, pulangkan set kosong supaya
+        semua 100 kata kunci dalam .db bebas digunakan semula mengikut giliran tertua.
+        """
+        if self.is_keyword_reuse_unlocked():
+            return set()
         cutoff = int(time.time()) - (cooldown_hours * 3600)
         conn = sqlite3.connect(str(self.db_path))
         try:
@@ -477,6 +587,7 @@ class MastodonDiscoveryStore:
         tier_filter: str,
         count: int,
         exclude_keywords: Set[str],
+        sources_cfg: Optional[Dict[str, List[str]]] = None,
     ) -> List[Tuple[str, str, str]]:
         cooldown_set = self.get_active_cooldown_keywords(KEYWORD_REUSE_HOURS)
         conn = sqlite3.connect(str(self.db_path))
@@ -484,54 +595,63 @@ class MastodonDiscoveryStore:
             if tier_filter != "auto" and tier_filter in TIER_ORDER:
                 rows = conn.execute(
                     """
-                    SELECT keyword, tier FROM keyword_history
-                    WHERE source = 'CURATED' AND tier = ?
-                    ORDER BY times_used ASC, last_used_epoch ASC, RANDOM()
+                    SELECT keyword, tier, source FROM keyword_history
+                    WHERE tier = ?
+                    ORDER BY CASE WHEN source = 'CURATED' THEN 0 ELSE 1 END, times_used ASC, last_used_epoch ASC, RANDOM()
                     LIMIT ?
                     """,
-                    (tier_filter, count * 5),
+                    (tier_filter, count * 6),
                 ).fetchall()
             else:
                 rows = conn.execute(
                     """
-                    SELECT keyword, tier FROM keyword_history
-                    WHERE source = 'CURATED'
-                    ORDER BY times_used ASC, last_used_epoch ASC, RANDOM()
+                    SELECT keyword, tier, source FROM keyword_history
+                    ORDER BY CASE WHEN source = 'CURATED' THEN 0 ELSE 1 END, times_used ASC, last_used_epoch ASC, RANDOM()
                     LIMIT ?
                     """,
-                    (count * 8,),
+                    (count * 10,),
                 ).fetchall()
         finally:
             conn.close()
 
-        by_tier: Dict[str, List[Tuple[str, str]]] = {t: [] for t in TIER_ORDER}
-        for kw, t_name in rows:
+        by_tier: Dict[str, List[Tuple[str, str, str]]] = {t: [] for t in TIER_ORDER}
+        for kw, t_name, src_name in rows:
             k_str = str(kw)
             t_str = str(t_name)
+            s_str = str(src_name or "CURATED")
             if k_str in exclude_keywords or k_str in cooldown_set:
                 continue
             if t_str in by_tier:
-                by_tier[t_str].append((k_str, t_str))
+                by_tier[t_str].append((k_str, t_str, s_str))
+
+        if sources_cfg:
+            for t_key, kw_list in sources_cfg.items():
+                if tier_filter != "auto" and t_key != tier_filter:
+                    continue
+                shuffled = list(kw_list)
+                random.shuffle(shuffled)
+                for k_raw in shuffled:
+                    if k_raw not in exclude_keywords and not any(x[0] == k_raw for x in by_tier[t_key]):
+                        by_tier[t_key].append((k_raw, t_key, "CURATED"))
 
         chosen: List[Tuple[str, str, str]] = []
         if tier_filter != "auto" and tier_filter in TIER_ORDER:
-            for kw, t_str in by_tier[tier_filter][:count]:
-                chosen.append((kw, t_str, "CURATED"))
+            for item in by_tier[tier_filter][:count]:
+                chosen.append(item)
             return chosen
 
-        # Agihkan mengikut keutamaan 4 peringkat
         for t_key in TIER_ORDER:
             share_cnt = max(1, round(count * TIER_QUOTA_SHARES[t_key]))
-            for kw, t_str in by_tier[t_key][:share_cnt]:
-                if len(chosen) < count:
-                    chosen.append((kw, t_str, "CURATED"))
+            for item in by_tier[t_key][:share_cnt]:
+                if len(chosen) < count and not any(x[0] == item[0] for x in chosen):
+                    chosen.append(item)
 
         for t_key in TIER_ORDER:
-            for kw, t_str in by_tier[t_key]:
+            for item in by_tier[t_key]:
                 if len(chosen) >= count:
                     break
-                if not any(x[0] == kw for x in chosen):
-                    chosen.append((kw, t_str, "CURATED"))
+                if not any(x[0] == item[0] for x in chosen):
+                    chosen.append(item)
 
         return chosen[:count]
 
@@ -550,6 +670,7 @@ class MastodonDiscoveryStore:
                 """,
                 (kw_norm, tier, source, now_epoch, hits_found),
             )
+            self._enforce_100_keyword_cap_conn(conn)
             conn.commit()
         finally:
             conn.close()
@@ -621,15 +742,38 @@ class MastodonDiscoveryStore:
         author_id: str,
         tier: str,
         liked_at_iso: str,
+        author_acct: str = "",
+        author_display_name: str = "",
+        post_text: str = "",
+        post_url: str = "",
+        post_created_at: str = "",
+        media_urls: Optional[List[str]] = None,
     ) -> None:
+        m_list = list(media_urls or [])[:2]
         conn = sqlite3.connect(str(self.db_path))
         try:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO liked_posts (status_id, status_sha256, author_id, tier, liked_at_iso)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT OR IGNORE INTO liked_posts (
+                    status_id, status_sha256, author_id, author_acct, author_display_name,
+                    post_text, post_url, post_created_at, has_media, media_urls_json,
+                    tier, liked_at_iso
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (status_id, status_sha256, author_id, tier, liked_at_iso),
+                (
+                    status_id,
+                    status_sha256,
+                    author_id,
+                    author_acct,
+                    author_display_name,
+                    post_text,
+                    post_url,
+                    post_created_at,
+                    1 if m_list else 0,
+                    json.dumps(m_list, ensure_ascii=False),
+                    tier,
+                    liked_at_iso,
+                ),
             )
             conn.commit()
         finally:
@@ -638,7 +782,7 @@ class MastodonDiscoveryStore:
 
 
 # ==============================================================================
-# 3. PENJANA KATA KUNCI AI STATELESS (`Qwen3.5-4B-Q4_K_M.gguf` + `llm.reset()`)
+# 3. PENJANA KATA KUNCI AI STATELESS (`n_ctx=8192`, `5000` TOKEN THINKING, 4 MOOD)
 # ==============================================================================
 def _parse_ai_keywords_json(raw: str, default_tier: str) -> List[Tuple[str, str]]:
     cleaned = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", raw or "", flags=re.IGNORECASE).strip()
@@ -652,11 +796,21 @@ def _parse_ai_keywords_json(raw: str, default_tier: str) -> List[Tuple[str, str]
         except Exception:
             parsed_items = []
 
+    if not parsed_items and "[" in cleaned:
+        start = cleaned.find("[")
+        last_brace = cleaned.rfind("}")
+        if last_brace > start:
+            try:
+                parsed_items = json.loads(cleaned[start : last_brace + 1] + "]")
+            except Exception:
+                parsed_items = []
+
     out: List[Tuple[str, str]] = []
     for item in parsed_items:
         if isinstance(item, str):
             kw = re.sub(r"[^A-Za-z0-9\s-]", "", item).strip().lower()
-            if 2 <= len(kw) <= 36:
+            kw = re.sub(r"\s+", " ", kw)
+            if 2 <= len(kw) <= 36 and len(kw.split()) <= 4:
                 out.append((kw, default_tier))
             continue
         if not isinstance(item, dict):
@@ -678,7 +832,7 @@ def generate_ai_discovery_keywords(
     tier_filter: str,
     target_count: int,
     exclude_keywords: Set[str],
-    num_calls: int = 5,
+    num_calls: int = 8,
 ) -> List[Tuple[str, str, str]]:
     try:
         from llama_cpp import Llama
@@ -690,10 +844,12 @@ def generate_ai_discovery_keywords(
     llm: Any = None
     try:
         if model_path.exists():
-            console.print(f"[cyan]🧠 Memuatkan model GGUF tempatan untuk kata kunci M22 ({model_path.name})...[/cyan]")
+            console.print(
+                f"[cyan]🧠 Memuatkan model GGUF tempatan ({model_path.name} | n_ctx={M22_N_CTX} | thinking={M22_THINKING_MAX_TOKENS} tok)...[/cyan]"
+            )
             llm = Llama(
                 model_path=str(model_path),
-                n_ctx=2048,
+                n_ctx=M22_N_CTX,
                 n_threads=4,
                 n_batch=256,
                 n_gpu_layers=0,
@@ -703,7 +859,7 @@ def generate_ai_discovery_keywords(
             llm = Llama.from_pretrained(
                 repo_id=gguf_info["hf_repo_id"],
                 filename=gguf_info["hf_model_filename"],
-                n_ctx=2048,
+                n_ctx=M22_N_CTX,
                 n_threads=4,
                 n_batch=256,
                 verbose=False,
@@ -714,9 +870,10 @@ def generate_ai_discovery_keywords(
 
     all_angles = cast(List[Dict[str, str]], prompts_bundle["angles"])
     pool = [a for a in all_angles if tier_filter == "auto" or a["tier"] == tier_filter] or all_angles
+    reuse_unlocked = store.is_keyword_reuse_unlocked()
     cooldown_kws = store.get_active_cooldown_keywords(KEYWORD_REUSE_HOURS)
 
-    sys_prompt = prompts_bundle["keyword_system"]
+    sys_prompt = str(prompts_bundle["keyword_system"])
     accepted: List[Tuple[str, str, str]] = []
     _chat_fn: Any = cast(Any, llm.create_chat_completion)
 
@@ -725,13 +882,14 @@ def generate_ai_discovery_keywords(
             if len(accepted) >= target_count:
                 break
             ang = pool[idx % len(pool)]
-            avoid_str = ", ".join(list(exclude_keywords)[:10]) or "tiada"
+            mood = M22_4_MOOD_PRESETS[idx % len(M22_4_MOOD_PRESETS)]
+            avoid_str = ", ".join(list(exclude_keywords)[-12:]) or "tiada"
+            need_now = min(5, max(4, target_count - len(accepted)))
             usr_prompt = (
-                f"/no_think\n"
                 f"KEUTAMAAN TIER: {ang['tier']}\n"
                 f"SUDUT TOPIK: {ang['angle']}\n"
-                f"ELAKKAN: {avoid_str}\n"
-                "Jana 4 kata kunci pendek Mastodon dalam format JSON:"
+                f"ELAKKAN DALAM SESI INI: {avoid_str}\n"
+                f"Jana {need_now} kata kunci pendek (1-3 patah perkataan) dalam tatasusunan JSON sah selepas </think>:"
             )
             try:
                 llm.reset()
@@ -740,31 +898,39 @@ def generate_ai_discovery_keywords(
                         {"role": "system", "content": sys_prompt},
                         {"role": "user", "content": usr_prompt},
                     ],
-                    "temperature": 0.68,
-                    "top_p": 0.90,
-                    "top_k": 40,
-                    "repeat_penalty": 1.06,
-                    "max_tokens": 360,
+                    "temperature": float(mood["temperature"]),
+                    "top_p": float(mood["top_p"]),
+                    "top_k": int(mood["top_k"]),
+                    "repeat_penalty": float(mood["repeat_penalty"]),
+                    "max_tokens": M22_THINKING_MAX_TOKENS,
                 }
                 try:
-                    resp = _chat_fn(**call_kwargs, chat_template_kwargs={"enable_thinking": False})
+                    raw_resp = _chat_fn(**call_kwargs, chat_template_kwargs={"enable_thinking": True})
                 except TypeError:
-                    resp = _chat_fn(**call_kwargs)
-                raw_out = str(resp["choices"][0]["message"].get("content") or "")
+                    raw_resp = _chat_fn(**call_kwargs)
+                resp = cast(Dict[str, Any], raw_resp)
+                choices = cast(List[Dict[str, Any]], resp.get("choices") or [])
+                msg = cast(Dict[str, Any], choices[0].get("message") or {}) if choices else {}
+                raw_out = str(msg.get("content") or "")
                 pairs = _parse_ai_keywords_json(raw_out, default_tier=ang["tier"])
+                call_added: List[str] = []
                 for kw, t_val in pairs:
                     if len(accepted) >= target_count:
                         break
-                    if kw in exclude_keywords or kw in cooldown_kws:
+                    if kw in exclude_keywords:
                         continue
-                    try:
-                        dup_r, _ = ps2art_redis.is_duplicate_fingerprint(f"m22_kw:{kw}")
-                        if dup_r:
+                    if not reuse_unlocked:
+                        if kw in cooldown_kws:
                             continue
-                    except Exception:
-                        pass
+                        try:
+                            dup_r, _ = ps2art_redis.is_duplicate_fingerprint(f"m22_kw:{kw}")
+                            if dup_r:
+                                continue
+                        except Exception:
+                            pass
                     exclude_keywords.add(kw)
                     accepted.append((kw, t_val, "AI_QWEN"))
+                    call_added.append(f"{kw} ({TIER_LABELS.get(t_val, t_val)})")
                     try:
                         ps2art_redis.mark_dedup_fingerprint(
                             f"m22_kw:{kw}",
@@ -773,6 +939,11 @@ def generate_ai_discovery_keywords(
                         )
                     except Exception:
                         pass
+                if call_added:
+                    console.print(
+                        f"  [cyan]🔑 Panggilan AI #{idx + 1:02d} [{ang['id']} | temp={mood['temperature']}]:[/cyan] "
+                        f"[bold white]{', '.join(call_added)}[/bold white]"
+                    )
             except Exception:
                 continue
     finally:
@@ -784,7 +955,17 @@ def generate_ai_discovery_keywords(
         del llm
         gc.collect()
 
-    console.print(f"[green]✅ Penjanaan Kata Kunci AI Stateless siap: {len(accepted)} kata kunci baharu.[/green]")
+    if accepted:
+        ai_list_txt = ", ".join(f"{k} [{TIER_LABELS.get(t, t)}]" for k, t, _ in accepted)
+        console.print(
+            Panel(
+                f"[bold green]Kata Kunci AI Dijana ({len(accepted)}):[/bold green]\n[white]{ai_list_txt}[/white]",
+                border_style="green",
+            )
+        )
+    else:
+        console.print("[yellow]ℹ️ Tiada kata kunci AI baharu ditambah pada pusingan ini.[/yellow]")
+
     return accepted
 
 
@@ -831,7 +1012,7 @@ class MastodonDiscoveryClient:
     def verify_account(self) -> Dict[str, Any]:
         resp = requests.get(f"{self.base_url}/api/v1/accounts/verify_credentials", headers=self.headers, timeout=20)
         resp.raise_for_status()
-        acc = resp.json()
+        acc = cast(Dict[str, Any], resp.json())
         self.my_id = str(acc.get("id") or "")
         host = urlparse(self.base_url).netloc
         self.my_acct = f"@{acc.get('username', '')}@{host}"
@@ -859,9 +1040,11 @@ class MastodonDiscoveryClient:
                 r = requests.get(next_url, headers=self.headers, timeout=20)
                 if r.status_code != 200:
                     break
-                for acc in r.json():
-                    if isinstance(acc, dict):
-                        follows.append({"id": str(acc.get("id") or ""), "acct": str(acc.get("acct") or "")})
+                payload = r.json()
+                if isinstance(payload, list):
+                    for acc in payload:
+                        if isinstance(acc, dict):
+                            follows.append({"id": str(acc.get("id") or ""), "acct": str(acc.get("acct") or "")})
                 link_hdr = r.headers.get("Link") or ""
                 m_next = re.search(r'<([^>]+)>;\s*rel="next"', link_hdr)
                 next_url = m_next.group(1) if m_next else None
@@ -882,9 +1065,11 @@ class MastodonDiscoveryClient:
                     timeout=20,
                 )
                 if r.status_code == 200:
-                    for rel in r.json():
-                        if isinstance(rel, dict) and rel.get("id"):
-                            rel_map[str(rel["id"])] = rel
+                    payload = r.json()
+                    if isinstance(payload, list):
+                        for rel in payload:
+                            if isinstance(rel, dict) and rel.get("id"):
+                                rel_map[str(rel["id"])] = rel
             except Exception:
                 continue
         return rel_map
@@ -905,7 +1090,6 @@ class MastodonDiscoveryClient:
             hits_this_kw = 0
             tag_slug = re.sub(r"[^A-Za-z0-9]", "", kw)
 
-            # 1) Carian statuses & accounts melalui /api/v2/search
             code_s, data_s = self._get_json(
                 "/api/v2/search",
                 params={"q": kw, "limit": 30, "resolve": "false"},
@@ -914,10 +1098,9 @@ class MastodonDiscoveryClient:
             statuses_list: List[Dict[str, Any]] = []
             accounts_list: List[Dict[str, Any]] = []
             if code_s == 200 and isinstance(data_s, dict):
-                statuses_list.extend(data_s.get("statuses") or [])
-                accounts_list.extend(data_s.get("accounts") or [])
+                statuses_list.extend(cast(List[Dict[str, Any]], data_s.get("statuses") or []))
+                accounts_list.extend(cast(List[Dict[str, Any]], data_s.get("accounts") or []))
 
-            # 2) Garis masa hashtag merentas Fediverse (/api/v1/timelines/tag/:tag)
             if len(tag_slug) >= 2:
                 code_t, data_t = self._get_json(
                     f"/api/v1/timelines/tag/{quote(tag_slug)}",
@@ -925,18 +1108,18 @@ class MastodonDiscoveryClient:
                     timeout=20,
                 )
                 if code_t == 200 and isinstance(data_t, list):
-                    statuses_list.extend(data_t)
+                    statuses_list.extend(cast(List[Dict[str, Any]], data_t))
 
             for st in statuses_list:
                 if not isinstance(st, dict) or st.get("reblog") is not None:
                     continue
                 sid = str(st.get("id") or "")
-                acc = st.get("account") or {}
+                acc = cast(Dict[str, Any], st.get("account") or {})
                 aid = str(acc.get("id") or "")
                 acct = str(acc.get("acct") or "")
                 if not sid or not aid or aid == self.my_id:
                     continue
-                if bool(acc.get("locked")) or bool(acc.get("bot")):
+                if bool(st.get("sensitive")) or bool(acc.get("locked")) or bool(acc.get("bot")):
                     continue
 
                 txt = strip_html_tags(str(st.get("content") or ""))
@@ -979,24 +1162,35 @@ class MastodonDiscoveryClient:
                             "from_followers_pool": False,
                         },
                     )
-                    if TIER_ORDER.index(tier) < TIER_ORDER.index(entry["tier"]):
+                    if TIER_ORDER.index(tier) < TIER_ORDER.index(str(entry["tier"])):
                         entry["tier"] = tier
-                    if kw not in entry["matched_keywords"]:
-                        entry["matched_keywords"].append(kw)
+                    matched_kws = cast(List[str], entry["matched_keywords"])
+                    if kw not in matched_kws:
+                        matched_kws.append(kw)
 
                 if sid not in seen_status_ids and not bool(st.get("favourited")):
                     seen_status_ids.add(sid)
                     fav_cnt = int(st.get("favourites_count") or 0)
                     reb_cnt = int(st.get("reblogs_count") or 0)
                     rep_cnt = int(st.get("replies_count") or 0)
+                    img_urls: List[str] = []
+                    for att in cast(List[Any], st.get("media_attachments") or []):
+                        if isinstance(att, dict) and str(att.get("type") or "") == "image":
+                            u_img = str(att.get("preview_url") or att.get("url") or "").strip()
+                            if u_img and len(img_urls) < 2:
+                                img_urls.append(u_img)
                     fresh_posts.append(
                         {
                             "status_id": sid,
                             "sha256": compute_status_sha256(aid, txt),
                             "author_id": aid,
                             "author_acct": acct,
+                            "author_display_name": disp_name[:48],
+                            "post_url": str(st.get("url") or st.get("uri") or ""),
+                            "post_created_at": created_at,
+                            "media_urls": img_urls,
                             "tier": tier,
-                            "text": txt[:180],
+                            "text": txt[:500],
                             "age_days": round(age_days, 2),
                             "engagement": fav_cnt + (reb_cnt * 2) + (rep_cnt * 2),
                         }
@@ -1042,8 +1236,9 @@ class MastodonDiscoveryClient:
                         "from_followers_pool": False,
                     },
                 )
-                if kw not in entry["matched_keywords"]:
-                    entry["matched_keywords"].append(kw)
+                matched_kws = cast(List[str], entry["matched_keywords"])
+                if kw not in matched_kws:
+                    matched_kws.append(kw)
 
             store.record_keyword_usage(
                 keyword=kw,
@@ -1057,7 +1252,6 @@ class MastodonDiscoveryClient:
         return candidate_map, fresh_posts
 
     def verify_account_recent_activity(self, account_id: str, default_tier: str) -> Tuple[bool, str, Optional[str]]:
-        """Menyemak sama ada pemilik akaun mempunyai pos terkini (<= 60 hari) dan menentusahkan peringkatnya."""
         code, statuses = self._get_json(
             f"/api/v1/accounts/{account_id}/statuses",
             params={"limit": 6, "exclude_reblogs": "true"},
@@ -1067,16 +1261,18 @@ class MastodonDiscoveryClient:
             return False, "EMPTY_OR_REMOTE_HIDDEN", None
 
         now_utc = datetime.now(timezone.utc)
-        top_st = statuses[0]
+        top_st = cast(Dict[str, Any], statuses[0])
         created_at = str(top_st.get("created_at") or "")
         age_d = _parse_iso_age_days(created_at, now_utc)
         if age_d is None or age_d > MAX_INACTIVE_DAYS:
             return False, "INACTIVE_OVER_60D", None
 
         best_tier: Optional[str] = None
-        for st in statuses[:5]:
-            txt = strip_html_tags(str(st.get("content") or ""))
-            lang_h = str(st.get("language") or "")
+        for st_raw in statuses[:5]:
+            if not isinstance(st_raw, dict):
+                continue
+            txt = strip_html_tags(str(st_raw.get("content") or ""))
+            lang_h = str(st_raw.get("language") or "")
             t_cls = classify_account_or_post_tier(txt, lang_hint=lang_h, default_tier=default_tier)
             if t_cls is not None:
                 if best_tier is None or TIER_ORDER.index(t_cls) < TIER_ORDER.index(best_tier):
@@ -1094,7 +1290,6 @@ class MastodonDiscoveryClient:
         used_seed_ids: Set[str],
         max_seeds: int = 12,
     ) -> Tuple[int, int]:
-        """Menarik senarai follower daripada calon aktif & menapis ke dalam Kolam Calon Layak."""
         added = 0
         checked_seeds = 0
 
@@ -1196,7 +1391,7 @@ class MastodonDiscoveryClient:
             item["score"] = score
             ranked.append(item)
 
-        ranked.sort(key=lambda x: (TIER_ORDER.index(x["tier"]), -x["score"], -x["statuses_count"]))
+        ranked.sort(key=lambda x: (TIER_ORDER.index(str(x["tier"])), -int(x["score"]), -int(x["statuses_count"])))
         return ranked[:MAX_QUALIFIED_CANDIDATES]
 
     def favourite_status(self, status_id: str) -> bool:
@@ -1217,7 +1412,7 @@ class MastodonDiscoveryClient:
             timeout=20,
         )
         resp.raise_for_status()
-        rel = resp.json()
+        rel = cast(Dict[str, Any], resp.json())
         if bool(rel.get("following")):
             return "FOLLOWING"
         if bool(rel.get("requested")):
@@ -1231,11 +1426,12 @@ class MastodonDiscoveryClient:
 def _build_keyword_plan(
     store: MastodonDiscoveryStore,
     prompts_bundle: Dict[str, Any],
+    sources_cfg: Dict[str, List[str]],
     tier_filter: str,
     total_budget: int,
     use_ai: bool,
     exclude_keywords: Set[str],
-    num_ai_calls: int = 5,
+    num_ai_calls: int = 8,
 ) -> List[Tuple[str, str, str]]:
     plan: List[Tuple[str, str, str]] = []
     ai_target = round(total_budget * AI_KEYWORD_RATIO) if use_ai else 0
@@ -1252,16 +1448,18 @@ def _build_keyword_plan(
         )
         plan.extend(ai_kws)
 
+    still_needed = max(curated_target, total_budget - len(plan))
     curated_kws = store.pick_fresh_curated_keywords(
         tier_filter=tier_filter,
-        count=curated_target,
+        count=still_needed,
         exclude_keywords=exclude_keywords,
+        sources_cfg=sources_cfg,
     )
     for kw, t_str, src in curated_kws:
         exclude_keywords.add(kw)
         plan.append((kw, t_str, src))
 
-    return plan
+    return plan[:total_budget]
 
 
 def main() -> None:
@@ -1309,6 +1507,8 @@ def main() -> None:
 
         store = MastodonDiscoveryStore(DISCOVERY_DB_PATH)
         store.sync_curated_keywords(sources_cfg)
+        db_kw_count = store.get_total_keywords_count()
+        reuse_unlocked = store.is_keyword_reuse_unlocked()
         liked_ids, liked_hashes = store.get_liked_ids_and_hashes()
 
         client = MastodonDiscoveryClient(base_url=MASTODON_RAW_URL, access_token=MASTODON_ACCESS_TOKEN)
@@ -1317,8 +1517,9 @@ def main() -> None:
         console.print(
             Panel.fit(
                 "[bold cyan]PS2-RETRO-NOSTALGIA :: PENEMUAN ORGANIK KOMUNITI MASTODON (M22)[/bold cyan]\n"
-                f"[dim]Persekitaran: {run_env} | Akaun: {client.my_acct} | Keutamaan: Melayu -> Malaysia -> Indonesia -> Antarabangsa\n"
-                f"Sasaran: {target_follows} Follow ({like_follow_quota} via Like + {pool_follow_quota} via Kolam/Follower) & {target_likes} Like[/dim]",
+                f"[dim]Persekitaran: {run_env} | Akaun: {client.my_acct} | Nisbah Kata Kunci: 70% AI : 30% Templat ({ROUND1_KEYWORD_BUDGET} kata kunci)\n"
+                f"Rekod Kata Kunci DB: {db_kw_count}/{DB_MAX_KEYWORDS} ({'MOD GUNA SEMULA AKTIF' if reuse_unlocked else 'MOD KUMPUL BAHARU'}) | "
+                f"Sasaran: {target_follows} Follow & {target_likes} Like[/dim]",
                 border_style="cyan",
             )
         )
@@ -1337,11 +1538,23 @@ def main() -> None:
         keyword_plan = _build_keyword_plan(
             store=store,
             prompts_bundle=prompts_bundle,
+            sources_cfg=sources_cfg,
             tier_filter=args.tier,
             total_budget=ROUND1_KEYWORD_BUDGET,
             use_ai=not args.no_ai,
             exclude_keywords=used_kw_set,
-            num_ai_calls=5,
+            num_ai_calls=8,
+        )
+
+        ai_cnt = sum(1 for _, _, s in keyword_plan if s == "AI_QWEN")
+        tpl_cnt = len(keyword_plan) - ai_cnt
+        kw_plan_preview = ", ".join(f"{k} [{src}]" for k, _, src in keyword_plan)
+        console.print(
+            Panel(
+                f"[bold yellow]Senarai Penuh Kata Kunci Imbasan ({len(keyword_plan)} | AI: {ai_cnt} [70%] : Templat: {tpl_cnt} [30%]):[/bold yellow]\n"
+                f"[white]{kw_plan_preview}[/white]",
+                border_style="yellow",
+            )
         )
 
         with console.status("[bold cyan]Mengimbas hantaran & akaun merentasi 4 peringkat keutamaan...[/bold cyan]"):
@@ -1353,7 +1566,6 @@ def main() -> None:
             )
             candidates = client.rank_qualified_candidates(candidate_map=cand_map, blocked_ids=_blocked_ids())
 
-        # Tuai senarai follower daripada calon aktif untuk memperkayakan Kolam Calon Layak
         used_seed_ids: Set[str] = set()
         if candidates:
             added_f, checked_s = client.harvest_followers_from_active_candidates(
@@ -1374,11 +1586,12 @@ def main() -> None:
             extra_plan = _build_keyword_plan(
                 store=store,
                 prompts_bundle=prompts_bundle,
+                sources_cfg=sources_cfg,
                 tier_filter=args.tier,
                 total_budget=ROUND2_KEYWORD_BUDGET,
                 use_ai=not args.no_ai,
                 exclude_keywords=used_kw_set,
-                num_ai_calls=3,
+                num_ai_calls=5,
             )
             if extra_plan:
                 c2, p2 = client.search_statuses_and_accounts(
@@ -1390,23 +1603,21 @@ def main() -> None:
                 for k_id, v_obj in c2.items():
                     if k_id not in cand_map:
                         cand_map[k_id] = v_obj
-                seen_s = {p["status_id"] for p in fresh_posts}
+                seen_s = {str(p["status_id"]) for p in fresh_posts}
                 for item_p in p2:
-                    if item_p["status_id"] not in seen_s:
+                    if str(item_p["status_id"]) not in seen_s:
                         fresh_posts.append(item_p)
-                        seen_s.add(item_p["status_id"])
+                        seen_s.add(str(item_p["status_id"]))
                 candidates = client.rank_qualified_candidates(candidate_map=cand_map, blocked_ids=_blocked_ids())
 
-        # Susun pos segar mengikut keutamaan 4 peringkat (Melayu -> Malaysia -> Indonesia -> Antarabangsa)
         fresh_posts.sort(
             key=lambda x: (
                 TIER_ORDER.index(str(x.get("tier") or "TIER_4_INTERNATIONAL")),
-                1 if x.get("author_id") not in already_followed_set else 2,
-                float(x.get("age_days", 30)),
+                1 if str(x.get("author_id") or "") not in already_followed_set else 2,
+                float(x.get("age_days") or 30.0),
             )
         )
 
-        # Papar jadual ringkasan 4 peringkat
         tier_counts: Dict[str, int] = {t: 0 for t in TIER_ORDER}
         for c in candidates:
             t_k = str(c.get("tier") or "")
@@ -1427,10 +1638,11 @@ def main() -> None:
 
         for idx, c in enumerate(candidates[:25], 1):
             src_lbl = "Follower Aktif" if c.get("from_followers_pool") else "Carian/Hashtag"
+            t_key = str(c.get("tier") or "")
             tbl.add_row(
                 str(idx),
                 f"@{c['acct']}",
-                TIER_LABELS.get(c["tier"], c["tier"]),
+                TIER_LABELS.get(t_key, t_key),
                 src_lbl,
                 str(c["statuses_count"]),
                 str(c["score"]),
@@ -1439,7 +1651,7 @@ def main() -> None:
         console.print(
             "[dim]Pecahan Kolam: "
             + " | ".join(f"{TIER_LABELS[t]}: {tier_counts[t]}" for t in TIER_ORDER)
-            + "[/dim]"
+            + f" | Kata Kunci DB: {store.get_total_keywords_count()}/{DB_MAX_KEYWORDS}[/dim]"
         )
 
         if not do_engage:
@@ -1465,7 +1677,7 @@ def main() -> None:
 
         eligible_posts = [
             p for p in fresh_posts
-            if p["status_id"] not in liked_ids and p["sha256"] not in liked_hashes
+            if str(p["status_id"]) not in liked_ids and str(p["sha256"]) not in liked_hashes
         ]
         rel_map_posts = client.get_relationships_map([str(p["author_id"]) for p in eligible_posts[:60]])
 
@@ -1496,10 +1708,16 @@ def main() -> None:
                         author_id=aid,
                         tier=tier,
                         liked_at_iso=datetime.now(tz=MYT).isoformat(),
+                        author_acct=acct,
+                        author_display_name=str(p.get("author_display_name") or ""),
+                        post_text=str(p.get("text") or ""),
+                        post_url=str(p.get("post_url") or ""),
+                        post_created_at=str(p.get("post_created_at") or ""),
+                        media_urls=cast(List[str], p.get("media_urls") or []),
                     )
                     console.print(
                         f"  [magenta]❤️ [{liked_done}/{target_likes}] Like @{acct} ({TIER_LABELS[tier]}):[/magenta] "
-                        f"[dim]{p['text'][:65]}...[/dim]"
+                        f"[dim]{str(p['text'])[:65]}...[/dim]"
                     )
                 except Exception as exc:
                     console.print(f"  [yellow]⚠️ Langkau like @{acct}: {exc}[/yellow]")
@@ -1623,6 +1841,7 @@ def main() -> None:
                 extra_kw = _build_keyword_plan(
                     store=store,
                     prompts_bundle=prompts_bundle,
+                    sources_cfg=sources_cfg,
                     tier_filter=args.tier,
                     total_budget=16,
                     use_ai=False,
@@ -1691,6 +1910,8 @@ def main() -> None:
             "run_at_iso": now_myt.isoformat(),
             "run_env": run_env,
             "tier_filter": args.tier,
+            "keywords_used": [k for k, _, _ in keyword_plan],
+            "db_keywords_count": store.get_total_keywords_count(),
             "candidates_qualified": len(candidates),
             "followed_new_count": followed_done,
             "followed_from_likes_count": followed_from_likes,
@@ -1706,6 +1927,7 @@ def main() -> None:
             f"Follow Baharu: [bold]{followed_done}/{target_follows}[/bold] "
             f"(Dari Like: [bold]{followed_from_likes}[/bold] + Kolam/Follower: [bold]{followed_from_pool}[/bold]) | "
             f"Like: [bold]{liked_done}/{target_likes}[/bold] | "
+            f"Kata Kunci DB: [bold]{store.get_total_keywords_count()}/{DB_MAX_KEYWORDS}[/bold] | "
             f"Saiz DB Ringan: [bold]{db_size_kb} KB[/bold]"
         )
     finally:
