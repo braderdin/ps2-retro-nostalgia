@@ -1133,6 +1133,9 @@ def _preserve_case(matched: str, replacement: str) -> str:
     return replacement
 
 
+_RE_TITLE_ABBR_END = re.compile(r"\b(?:dr|en|pn|cik|ir|prof|tn|hj|hjh|st|mt)\.$", re.IGNORECASE)
+
+
 def _clean_and_validate_reply(
     raw_text: str,
     reply_lang: str,
@@ -1172,6 +1175,8 @@ def _clean_and_validate_reply(
     stops = [m.end() for m in re.finditer(r"[.!?]", sliced)]
     for pos in reversed(stops):
         cand = sliced[:pos].strip()
+        if cand.endswith(".") and _RE_TITLE_ABBR_END.search(cand):
+            continue
         if REPLY_MIN_CHARS <= len(cand) <= REPLY_MAX_CHARS:
             words = re.findall(r"[a-zA-Z0-9\-]+", cand[:-1].lower())
             if not words or words[-1] not in DANGLING_END_WORDS:
@@ -1492,11 +1497,16 @@ class MastodonCommunityReplyClient:
             for st in cast(List[Dict[str, Any]], data_h):
                 _ingest_status(st, "TIER_1_MELAYU")
 
-        # Susun mengikut keutamaan 1 -> 2 -> 3 -> 4
+        # Susun mengikut keutamaan BM dahulu pada setiap tier, kemudian 1 -> 2 -> 3 -> 4
         ordered: List[Dict[str, Any]] = []
         for t_key in TIER_ORDER:
             items_t = by_tier[t_key]
-            items_t.sort(key=lambda x: float(x.get("age_days") or 7.0))
+            items_t.sort(
+                key=lambda x: (
+                    0 if str(x.get("reply_lang") or "") == "BM" else 1,
+                    float(x.get("age_days") or 7.0),
+                )
+            )
             ordered.extend(items_t)
         return ordered
 
@@ -1646,7 +1656,13 @@ def main() -> int:
                     seen_pool_aids.add(str(item_fb["author_id"]))
                     m22_fallback_added += 1
 
-        pool_candidates.sort(key=lambda x: (TIER_ORDER.index(str(x.get("tier") or "TIER_4_INTERNATIONAL")), float(x.get("age_days") or 7.0)))
+        pool_candidates.sort(
+            key=lambda x: (
+                0 if str(x.get("reply_lang") or "") == "BM" else 1,
+                TIER_ORDER.index(str(x.get("tier") or "TIER_4_INTERNATIONAL")),
+                float(x.get("age_days") or 7.0),
+            )
+        )
 
         # FASA 3: OCR M07 (`384px`, `2500` token, `1` gambar/proses, max `2` per pos) + Unload VLM
         safe_candidates, ocr_calls, dropped_visual = run_m07_ocr_for_candidates(
