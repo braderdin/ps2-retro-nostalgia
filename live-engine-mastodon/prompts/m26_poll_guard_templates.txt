@@ -1,0 +1,68 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - TEMPLAT & PENAPIS BAHASA MELAYU M26
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m26_poll_guard_templates.txt
+# ==============================================================================
+
+# [POST1_POLL_TEMPLATES]
+{em_a} {poll_question} {em_b}\n\n{hashtags}
+{em_a} {poll_question}\n\nJom undi pilihan korang kat bawah {em_b}\n{hashtags}
+{em_a} {poll_question} {em_b}\n\nUndi & kongsikan sebab pilihan korang kat ruangan balas:\n{hashtags}
+
+# [REPLY1_SHOPEE_TEMPLATES]
+{em_a} {cont_text} Nak hidupkan semula PS2 lama kat rumah tanpa pening lens rosak atau CD calar? Boleh semak {product_name} di Shopee:\n👉 {shopee_url} {em_b}\n\n{hashtags}
+{em_a} {cont_text} Bagi yang nak terus cucuk dan main koleksi klasik PS2 dengan mudah, rujuk {product_name} kat sini:\n👉 {shopee_url} {em_b}\n\n{hashtags}
+
+# [REPLY1_INTERACTION_TEMPLATES]
+{em_a} {cont_text} Korang undi yang mana satu tadi, dan apa kenangan paling epik masa layan game ni? Jom sembang kat bawah! {em_b}\n\n{hashtags}
+{em_a} {cont_text} Kalau ada tajuk PS2 lain yang korang nak tengok dalam undian seterusnya, tulis saja kat ruangan balas ya! {em_b}\n\n{hashtags}
+
+# [RETRO_EMOJIS]
+🎮 | 🕹️ | 📀 | 📺 | 💾 | 🏆 | 🎯
+
+# [POLL_EMOJIS]
+📊 | 🗳️ | 🤔 | ⚔️ | 🔥 | ✨
+
+# [SHOP_EMOJIS]
+🛒 | 📦 | ✨ | 🔥
+
+# [CHAT_EMOJIS]
+💬 | 😄 | 🌟 | 🙌
+
+# [PHRASE_FIXES]
+teman-teman => rakan-rakan
+tidak bisa => tak boleh
+nggak bisa => tak boleh
+enggak bisa => tak boleh
+gimana sih => macam mana
+keren banget => hebat sangat
+seru banget => seronok sangat
+bikin kangen => buat rindu
+mainin game => main game
+
+# [WORD_FIXES]
+ayo => jom
+yuk => jom
+bisa => boleh
+banget => sangat
+nggak => tak
+enggak => tak
+gak => tak
+kalian => korang
+seru => seronok
+keren => hebat
+bikin => buat
+sore => petang
+rusak => rosak
+cobain => cuba
+jaman => zaman
+inget => ingat
+gimana => macam mana
+kayak => macam
+doang => sahaja
+aja => saja
+makasih => terima kasih
+gue => saya
+gw => saya
+
+# [FORBIDDEN_TOKENS]
+cikgu, kalian, gue, gw, lo, lu, banget, nggak, enggak, gak, bikin, cobain, doang, gimana, jancok, kontol, memek, ngentot, bokep, slot, gacor, rtp, judi, kasino, fuck, shit, bitch, asshole, nsfw, porn

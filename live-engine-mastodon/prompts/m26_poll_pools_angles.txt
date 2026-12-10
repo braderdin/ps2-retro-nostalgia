@@ -1,0 +1,26 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - BANK KATEGORI & TOPIK UNDIAN (M26)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m26_poll_pools_angles.txt
+# ==============================================================================
+
+# [POLL_ARCHETYPES]
+HEAD_TO_HEAD_DUEL => Pertarungan Klasik 1v1 antara dua permainan PS2 daripada genre atau tahun keluaran yang sama (Single Choice, 24 jam).
+CATALOG_TRIVIA_QUIZ => Teka Fakta / Trivia Nostalgia berasaskan tahun rilis, pembangun, atau genre permainan PS2 (Single Choice, 24 jam, jawapan didedahkan pada Reply #1).
+MULTI_CHOICE_CHECKLIST => Senarai Semak Nostalgia 4 permainan ikonik dalam genre yang sama dengan pilihan berganda (Multiple Choice, 48 jam).
+HARDWARE_SETUP_POLL => Dilema Perkakasan & Cara Main PS2 Moden seperti Matrix MASS vs FMCB Fat vs OpenTuna Slim atau CRT vs HDMI (Single Choice, 48 jam, padanan produk Shopee pada Reply #1).
+COMMUNITY_PULSE_POLL => Undian isu atau perbincangan hangat daripada komuniti retro PS2 di Reddit / PSX-Place (Single Choice, 24 jam).
+
+# [HARDWARE_TOPICS]
+HW01 | MATRIX_ONLY | Konsol PS2 korang kat rumah jenis chip Matrix (keluar logo Matrix masa ON) atau standard yang perlukan Mod Memory Card FMCB/OpenTuna? | PS2 Chip Matrix (MASS) | PS2 Standard (FMCB/OpenTuna) | Ada dua-dua jenis | Tengah cari set PS2 | https://youtu.be/5h-xn-jy5LY
+HW02 | NON_MATRIX_OPL_SET | Kalau lens laser PS2 lama dah lemah atau tak baca CD, cara mana paling korang selesa guna sekarang untuk layan game PS2? | Cucuk Pendrive / HDD (OPL) | Tukar lens laser baru | Main emulator di PC/Phone | Simpan buat koleksi | https://youtu.be/R3aqk5WZpyE
+HW03 | NON_MATRIX_OPL_SET | Antara model konsol PlayStation 2 yang pernah korang miliki, versi mana paling tahan lasak dan paling melekat di hati? | PS2 Fat (SCPH 30000/50000) | PS2 Slim (SCPH 70000) | PS2 Slim (SCPH 90000) | Pernah guna Fat & Slim | https://youtu.be/sJL-FFk3KCw
+HW04 | UNIVERSAL_STORAGE | Untuk simpan koleksi game PS2 dalam OPL hari ini, kapasiti storan mana paling ngam dengan bajet dan senarai game pilihan korang? | Pendrive 32GB (5-15 game) | Pendrive 64GB (10-20 game) | Storan 128GB (30-40 game) | HDD 250GB-500GB (50+ game) | https://bit.ly/3fgGyQa
+HW05 | MOD_CARD_ONLY | Masa zaman kegemilangan PS2 dulu, aksesori mana paling wajib dijaga macam nyawa sendiri supaya save game tak hilang? | Memory Card 8MB Original | Controller DualShock 2 | Beg simpanan CD game | Multitap 4 pemain | https://youtu.be/R3aqk5WZpyE
+HW06 | UNIVERSAL_STORAGE | Kalau nak pasang PS2 kat TV moden ruang tamu sekarang, paparan mana menjadi pilihan utama korang untuk rasa feel retro sebenar? | TV CRT lama (AV Kabel) | HDMI Converter / Adapter | Kabel Component (YPbPr) | Monitor / Upscaler khas | https://youtu.be/5h-xn-jy5LY
+
+# [REDDIT_SUBREDDITS]
+ps2, retrogaming, crtgaming, PlayStation2
+
+# [PSX_PLACE_FEEDS]
+https://www.psx-place.com/forums/ps2-homebrew.127/index.rss
+https://www.psx-place.com/forums/open-ps2-loader-opl.77/index.rss
