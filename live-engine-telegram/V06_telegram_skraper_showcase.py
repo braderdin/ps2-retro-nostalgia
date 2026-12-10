@@ -92,7 +92,7 @@ f03: Any = _load_module("F03_scraper_redis_sharded", ENGINE_F_DIR / "F03_scraper
 tg_cfg: Any = getattr(v01_mod, "tg_pub_config")
 tg_llm: Any = getattr(v02_mod, "tg_llm_engine")
 ps2art_redis: Any = getattr(f03, "ps2art_redis")
-b2_proxy_client: Any = getattr(f02, "b2_proxy_client", None) or getattr(f02, "scraper_b2_client", None)
+b2_proxy_client: Any = getattr(f02, "ps2art_b2_proxy", None)
 
 # ==============================================================================
 # 1. KONFIGURASI LALUAN, HAD TEKS POST #1 (500-850 AKSARA) & TELEGRAM API
