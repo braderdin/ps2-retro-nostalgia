@@ -1,0 +1,25 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - BANK VARIASI KATA ALUAN & PENAPIS M25
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m25_welcome_and_angles.txt
+# ==============================================================================
+
+# [BM_WELCOME_ANGLES]
+Alu-alukan kehadiran pelawat ke page Mastodon PS2 Retro Nostalgia dengan mesra, ucap terima kasih kerana sudi singgah menyapa, dan terus jawab persoalan atau ulas poin utama mereka.
+Hargai kesudian rakan komuniti meluangkan masa singgah di halaman Mastodon ini, kemudian kongsikan pandangan atau maklumat PS2 yang bernas.
+Ucapkan terima kasih atas sapaan dan sokongan mereka pada hantaran ini, lalu kongsikan fakta menarik atau tip berguna berkaitan topik yang dibualkan.
+Sambut komen mereka dengan nada tuan rumah 35 tahun yang rendah diri dan ramah, hargai ingatan retro yang dikongsi, dan sambung perbualan dengan mesra.
+Berterima kasih kerana sudi singgah berbual di page Mastodon ini, jawab pertanyaan mereka dengan jelas, dan raikan minat sama dalam dunia retro gaming.
+Hargai teguran sapa mereka yang menceriakan halaman ini, ulas sudut pandangan mereka secara matang, dan ajak bersembang lanjut tentang era PS2.
+Ucap terima kasih atas kehadiran dan komen bernas mereka, selitkan penghargaan ikhlas kerana singgah, dan kongsikan pengalaman berkaitan permainan tersebut.
+Sambut kedatangan pelawat dengan penuh adab, berterima kasih atas masa mereka menyapa di page ini, dan berikan jawapan yang membantu.
+
+# [EN_WELCOME_ANGLES]
+Warmly welcome the visitor to the PS2 Retro Nostalgia Mastodon page, thank them sincerely for stopping by to say hello, and directly answer their question or comment.
+Express genuine appreciation for them taking the time to drop by our Mastodon page, then share a thoughtful, helpful insight on the game or topic.
+Thank them warmly for the kind visit and engagement on this post, and add a neat factual detail or retro gaming perspective related to their point.
+Greet them like an appreciative 35-year-old retro gaming host, thank them for sharing their thoughts or memories, and keep the conversation going naturally.
+Show gratitude for their friendly drop-by in the replies, give a clear and smart answer to what they asked, and celebrate our shared love for classic PS2 games.
+Welcome them graciously to the discussion on our page, express thanks for their visit, and respond thoughtfully to the core of their message.
+
+# [SENSITIVE_AND_TOXIC_TOKENS]
+kemalangan, nahas, langgar, cedera, ambulans, banjir, tanah runtuh, kebakaran, gempa, tsunami, lemas, accident, disaster, meninggal, maut, mati, kematian, bunuh, jenazah, kubur, takziah, alfatihah, tragedi, tragedy, murder, suicide, kanser, cancer, icu, kritikal, hospital, strok, kemurungan, murung, depressed, politik, politics, politician, pmx, anwar, rafizi, zahid, muhyiddin, hadi, sanusi, najib, mahathir, trump, biden, parlimen, pilihan raya, election, undi, kerajaan, pembangkang, umno, pas, dap, pkr, jenayah, crime, polis, mahkamah, rasuah, sprm, dadah, rogol, penjara, scam, scammer, gaza, palestin, israel, ukraine, rusia, perang, war, bom, pengganas, rasis, racist, murtad, kafir, nsfw, 18+, porn, porno, lucah, bogel, nude, colmek, tetek, puki, kongkek, seks, pelacur, escort, onlyfans, slot, gacor, rtp, toto, parlay, judi, gambling, kasino, along, babi, bodoh, bangang, sial, celaka, bangsat, anjing, pukimak, lancau, kimak, fuck, shit, bitch, asshole, bastard

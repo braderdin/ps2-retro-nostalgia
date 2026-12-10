@@ -74,6 +74,23 @@ jobs:
           fi
           python3 live-engine-bsky/B25_bsky_own_post_smart_reply.py $EXTRA_ARGS
 
+      - name: 6B. Jalankan Balasan Pintar Pos Sendiri Mastodon (M25 - Tunggu 30 Saat Selepas Bluesky)
+        env:
+          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+          PS2N_MASTODON_CLIENT_SECRET: ${{ secrets.PS2N_MASTODON_CLIENT_SECRET }}
+          PS2N_MASTODON_CLIENT_KEY: ${{ secrets.PS2N_MASTODON_CLIENT_KEY }}
+          PS2N_MASTODON_ACCESS_TOKEN: ${{ secrets.PS2N_MASTODON_ACCESS_TOKEN }}
+          PS2N_MASTODON_INSTANCE_URL: ${{ secrets.PS2N_MASTODON_INSTANCE_URL }}
+        run: |
+          EXTRA_ARGS="--limit ${{ inputs.limit || '8' }}"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 30 saat selepas Bluesky sebelum balasan Mastodon (M25)..."
+            sleep 30
+          fi
+          python3 live-engine-mastodon/M25_mastodon_own_post_smart_reply.py $EXTRA_ARGS
+
       - name: 7. Auto-Commit & Sync Lejar SQLite B25 (.db) ke GitHub
         if: always() && inputs.dry_run != true
         run: |

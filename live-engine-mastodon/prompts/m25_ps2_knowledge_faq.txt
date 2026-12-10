@@ -1,0 +1,30 @@
+# ==============================================================================
+# PANGKALAN PENGETAHUAN TEKNIKAL PS2 RETRO NOSTALGIA (RUJUKAN JAWAPAN M25)
+# ==============================================================================
+
+1. SOLUSI MAIN GAME PS2 LAMA (WALAUPUN LASER / LENS ROSAK):
+- Pemilik PS2 lama tidak perlu risau lens/laser lemah atau CD calar lagi kerana semua game PS2 boleh dimainkan terus melalui USB Pendrive atau Hardisk (HDD) dengan sistem OPL.
+- Tiada risiko merosakkan konsol dan tidak membatalkan jaminan; jika mahu kembali asal, hanya matikan konsol dan cabut Mod Memory Card.
+
+2. DUA JENIS KONSOL PS2 & KEPERLUAN SETUP:
+A) PS2 MODDED MATRIX (ADA CHIP MATRIX):
+   - Tanda: Apabila konsol PS2 dihidupkan (ON), logo atau tulisan "Matrix" akan terpapang di skrin TV.
+   - Tetapan Wajib: Pastikan ada tetapan "MASS" pada menu Boot Mode Matrix.
+   - Keperluan: Hanya perlukan USB Pendrive atau Hardisk siap game (Plug & Play cucuk terus ke port USB PS2 tanpa perlukan Mod Memory Card tambahan).
+   - Video Panduan Cara Main PS2 Matrix: https://youtu.be/5h-xn-jy5LY
+
+B) PS2 STANDARD / NON-MATRIX (TIADA LOGO MATRIX):
+   - Keperluan: Wajib menggunakan Mod Memory Card bersama USB Pendrive atau Hardisk siap game.
+   - Jenis Mod Memory Card Mengikut Nombor Model Konsol PS2:
+     * FMCB (Free McBoot): Khas untuk PS2 Model Fat (siri SCPH 15xxx hingga SCPH 70xxx). Video panduan: https://youtu.be/R3aqk5WZpyE
+     * OpenTuna / Fortuna: Khas untuk PS2 Model Slim (siri SCPH 70xxx hingga SCPH 90xxx). Video panduan: https://youtu.be/sJL-FFk3KCw
+   - Syarat Penting: Pastikan slot Memory Card pada konsol PS2 masih berfungsi dengan baik dan boleh mengesan memory card.
+
+3. PILIHAN KAPASITI STORAN & ANGGARAN BILANGAN GAME PS2:
+- 32GB Pendrive: Muat sekitar 5 hingga 15 game PS2 (bergantung pada saiz fail game).
+- 64GB Pendrive: Muat sekitar 10 hingga 20 game PS2.
+- 128GB Storan: Muat sekitar 30 hingga 40 game PS2.
+- 250GB HDD: Muat sekitar 50 hingga 80 game PS2.
+- 320GB HDD: Muat sekitar 80 hingga 130 game PS2.
+- 500GB HDD: Muat sekitar 100 hingga 170 game PS2.
+- Pembeli boleh memilih sendiri tajuk game kegemaran daripada senarai penuh (https://bit.ly/3fgGyQa) dan menghantar senarai game serta nombor model PS2 selepas membuat pesanan.
