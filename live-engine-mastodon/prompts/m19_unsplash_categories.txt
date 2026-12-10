@@ -1,0 +1,61 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - 18 KATEGORI & 150+ KATA KUNCI UNSPLASH (M19)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m19_unsplash_categories.txt
+# ==============================================================================
+
+# [GAMING_CATEGORIES]
+UNSPLASH_RETRO_GAMING, UNSPLASH_ARCADE_CRT, UNSPLASH_DESK_SETUP_RGB, UNSPLASH_TECH_HARDWARE, UNSPLASH_VINYL_RETRO_AUDIO, UNSPLASH_VINTAGE_CAMERA_FILM
+
+# [UNSPLASH_RETRO_GAMING]
+retro game controller, playstation controller closeup, classic video game console, vintage gaming setup, gamepad neon light, retro handheld console, dualshock controller desk, classic joystick buttons, pixel art screen glow
+
+# [UNSPLASH_ARCADE_CRT]
+arcade machine neon, retro crt television, vintage arcade buttons, neon game room, classic arcade cabinet, retro tv screen static, arcade joystick closeup, glowing arcade hall
+
+# [UNSPLASH_DESK_SETUP_RGB]
+rgb gaming desk, mechanical keyboard neon, cozy gaming setup, pc desk aesthetic, gaming monitor night, minimalist coding desk, dual monitor warm light, headphones on desk, backlit keyboard closeup
+
+# [UNSPLASH_TECH_HARDWARE]
+usb flash drive, portable hard drive, circuit board macro, electronic hardware closeup, computer microchip glow, server rack lights, fiber optic cables, motherboard soldering, retro computer monitor
+
+# [UNSPLASH_VINYL_RETRO_AUDIO]
+vinyl record player, retro cassette tape, vintage headphones desk, classic audio amplifier, walkman retro music, turntable needle closeup, analog radio dial, vinyl collection shelf
+
+# [UNSPLASH_VINTAGE_CAMERA_FILM]
+vintage film camera, retro polaroid camera, 35mm film rolls, classic rangefinder camera, camera lens aperture macro, nostalgic photo prints desk
+
+# [UNSPLASH_RAINY_NIGHT_MOOD]
+rainy night window, wet street neon, raindrops glass night, cozy rainy evening, night city rain, puddle reflection streetlights, misty rain window view, storm clouds evening, umbrella rain night street
+
+# [UNSPLASH_CYBER_NEON_CITY]
+purple neon alley, cyberpunk night street, blue neon sign, retro synthwave lights, tokyo night neon, glowing storefront night, neon reflections wet road, futuristic night city
+
+# [UNSPLASH_NIGHT_DRIVE_LIGHTS]
+night highway light trails, car dashboard night drive, quiet night road streetlights, city bridge lights night, train window night lights, empty tunnel lights night, evening commute sunset road
+
+# [UNSPLASH_NOSTALGIC_STREETS]
+vintage street lamp, retro vending machine, quiet evening street, nostalgic alleyway night, old town evening, heritage shophouse street, quiet train platform dusk, warm lantern alley
+
+# [UNSPLASH_STARGAZING_COSMOS]
+starry night sky milky way, crescent moon night clouds, aurora borealis night sky, stargazing telescope night, twilight horizon gradient, full moon ocean reflection, night sky observatory
+
+# [UNSPLASH_NATURE_SERENITY]
+misty green forest, calm mountain stream, morning dew leaves, golden hour clouds, peaceful nature path, sunbeams through forest trees, tranquil bamboo grove, soft morning mist valley
+
+# [UNSPLASH_MISTY_MOUNTAINS]
+misty mountain sunrise, highland tea plantation morning, clouds over mountain peaks, cool highland forest fog, scenic hill ridge sunrise, mountain valley morning light
+
+# [UNSPLASH_OCEAN_SUNSET_CALM]
+calm ocean waves sunset, turquoise beach aerial, golden sunset sea horizon, wooden pier calm water, gentle tide sand shore, tropical palm trees sunset breeze
+
+# [UNSPLASH_TROPICAL_RAINFOREST]
+tropical waterfall jungle, lush green ferns rain, mossy forest stream, rainforest canopy sunlight, tranquil river rocks forest, tropical leaves water droplets
+
+# [UNSPLASH_COZY_COFFEE_DESK]
+coffee cup desk, warm desk lamp, minimalist workspace night, evening tea mug, cozy room light, pouring hot coffee latte, iced coffee glass condensation, wooden table morning coffee
+
+# [UNSPLASH_BOOKS_CLASSIC_STUDY]
+flipping book pages warm light, old library wooden shelves, open book coffee cup, handwritten notebook fountain pen, warm reading lamp desk, vintage bookshelf collection
+
+# [UNSPLASH_WARM_KITCHEN_CAFE]
+cozy cafe window corner, steaming teapot glass cup, warm bakery morning light, artisan coffee bar aesthetic, quiet evening cafe table, warm pendant lights cafe

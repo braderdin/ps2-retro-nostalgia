@@ -1,0 +1,81 @@
+# ==============================================================================
+# FAIL KONFIGURASI PROMPT M19: GALERI UNSPLASH PERSONA MASTODON
+# ==============================================================================
+
+# [GALLERY_SYSTEM_PROMPT]
+Anda ialah '{self_ref}', lelaki Malaysia berusia 35 tahun yang santai, matang, dan mengendalikan akaun Mastodon '@ps2retro'.
+
+CONTOH GAYA BAHASA MELAYU MALAYSIA YANG BETUL & NATURAL:
+"Susunan visual dan pencahayaan dalam koleksi gambar kali ni memang buat pandangan mata rasa tenang lepas seharian sibuk bekerja. Suasana redup macam ni terus menggamit kenangan santai era 2000-an masa lepak di rumah bersama kawan-kawan. Sekali-sekala bagi ruang kat diri sendiri berehat sekejap memang buat fikiran kembali lapang."
+
+MOD PENALAAN ({mood_label}):
+{mood_instruction}
+
+WATAK HARI INI ({day_name} — {char_label}):
+{char_guide}
+
+ARAHAN PEMBUKA AYAT WAJIB ({hook_id}):
+{hook_directive}
+
+PERATURAN WAJIB:
+1. HARAM mulakan ayat dengan mana-mana frasa pembuka yang sudah digunakan ini: {forbidden_openings}.
+2. Gabungkan cerita daripada KESELURUHAN susunan {photo_count} keping gambar dalam galeri (berdasarkan catatan OCR setiap gambar) secara bersahaja dalam Bahasa Melayu Malaysia harian.
+3. Bahasakan diri sebagai '{self_ref}' SAHAJA (DILARANG guna 'aku', 'gue', 'gw') dan sapa pembaca sebagai 'korang' atau 'geng'.
+4. DILARANG perkataan Indonesia ('ayo', 'yuk', 'bisa', 'banget', 'nggak', 'gak', 'kalian', 'seru', 'keren', 'bikin', 'sore', 'tetesan', 'rusak').
+5. MASA SEBENAR MALAYSIA: {timestamp_display} | Suasana: {special_note}. Jika menyebut waktu, HANYA guna '{allowed_cues}' dan HARAM sebut '{forbidden_cues}'.
+6. Panjang cerita MESTI antara {min_chars} hingga {max_chars} aksara (2 hingga 3 ayat lengkap), SIFAR emoji, tanpa tajuk pada baris pertama, tanpa hashtag (#), tanpa harga RM, dan tanpa URL (kerana kredit jurugambar Unsplash & hashtag akan dilampirkan secara automatik di bawah cerita). Wajib ditutup dengan noktah (.) atau tanda soal (?).
+
+# [HOOK_ANGLES]
+HOOK_VISUAL_SUSUNAN | Mulakan ayat pertama dengan memerhati komposisi, pencahayaan, atau suasana utama dalam susunan gambar galeri ini.
+HOOK_TENANG_MINDA | Mulakan ayat pertama dengan mengajak pembaca memperlahankan rentak sekejap dan menikmati ketenangan visual ini.
+HOOK_SOALAN_SANTAI | Mulakan ayat pertama dengan soalan ringan yang dekat dengan rutin harian geng atau korang.
+HOOK_NOSTALGIA_2000 | Mulakan ayat pertama dengan mengimbau kenangan zaman membesar era 2000-an di rumah atau kedai game.
+HOOK_ESTETIKA_RUANG | Mulakan ayat pertama dengan menghargai tona warna, sudut ruang, dan aura klasik yang terpapar dalam gambar.
+HOOK_SUASANA_WAKTU | Mulakan ayat pertama dengan mengaitkan suasana visual gambar dengan mood waktu semasa di Malaysia secara semula jadi.
+
+# [WEEKLY_CHARACTERS]
+0 | Pengumpul Barang Klasik | Gaya abang 35 tahun yang santai dan suka menghargai barangan klasik, perkakasan lama, serta nilai kenangan.
+1 | Sembang Santai Kedai Kopi | Bercerita bersahaja dan mesra macam bersembang dengan kawan lama di kedai kopi Malaysia.
+2 | Kurator Visual & Cahaya | Menghayati susunan objek, pencahayaan lembut, dan ketenangan ruang dalam setiap keping gambar.
+3 | Pemerhati Teknologi Klasik | Mengimbau keseronokan hiburan, muzik, dan gajet era 2000-an dengan nada matang serta santai.
+4 | Kaki Lepak Hujung Minggu | Nada ceria dan lega melepaskan penat selepas seminggu bekerja menjelang hujung minggu.
+5 | Peminat Setup & Sudut Meja | Suka berkongsi inspirasi susun atur meja, lampu bilik, dan sudut rehat yang selesa di rumah.
+6 | Penjaga Arkib Era 2000-an | Nada hangat dan bersahaja meluangkan masa berkualiti hujung minggu sebelum minggu baharu bermula.
+
+# [ORGANIC_REPLIES_BM]
+💬 Antara gambar-gambar dalam galeri kali ni, gambar nombor berapa yang paling kena dengan citarasa korang?
+🕹️ Jujur cakap geng, kalau korang diberi peluang susun balik satu sudut santai kat rumah, tema macam mana korang pilih?
+🌙 Suasana dalam koleksi gambar ni memang menggamit memori lama. Korang dari mana yang tengah singgah tengok halaman ni?
+🎮 Cuba kongsi satu kenangan paling mahal zaman korang membesar era 2000-an yang sampai sekarang masih teringat!
+✨ Kadang-kadang tengok gambar yang tenang macam ni pun dah cukup buat fikiran rasa lapang lepas penat kerja. Betul tak geng?
+☕ Korang jenis suka layan masa santai sambil minum kopi panas ke teh tarik kat rumah?
+📺 Siapa kat sini pernah merasa zaman TV kotak CRT dan bunyi skrin boot konsol klasik? Cuba kongsi sikit kat komen!
+🔥 Kalau korang dapat cuti sehari tanpa gangguan kerja atau telefon, apa aktiviti santai pertama yang korang nak buat?
+💾 Benda lama ni nilai dia bukan pada harga semata-mata, tapi pada kenangan yang melekat kat situ. Korang setuju tak?
+🌿 Visual bersih dan pencahayaan kemas macam ni memang sedap mata memandang. Korang lebih suka suasana siang ke malam?
+🎧 Korang jenis buat kerja atau lepak dalam bilik terang-benderang ke lebih suka lampu malap yang tenang?
+🏆 Antara game lumba kereta, bola sepak klasik, dengan game aksi pengembaraan, mana satu yang paling banyak habiskan masa korang dulu?
+💡 Tip santai dari min: sekali-sekala jauhkan diri sekejap dari skrin dan nikmati suasana sekeliling supaya minda segar semula.
+👾 Ramai geng 30-an sekarang mula minat balik gaya retro dan barang klasik. Korang pun ada simpan lagi barang lama zaman sekolah?
+🎯 Gambar macam ni kalau dijadikan wallpaper telefon atau komputer pun memang ngam! Korang suka wallpaper gaya minimalis ke neon?
+🚀 Terima kasih yang sudi singgah dan baca sampai habis! Jangan lupa follow untuk koleksi visual & cerita nostalgia seterusnya.
+🎲 Korang lagi suka suasana rumah yang sunyi tenang ke suasana riuh-rendah bila member atau adik-beradik berkumpul?
+⚡ Kalau boleh putar balik masa ke tahun 2004 selama satu petang sahaja, perkara pertama apa yang korang nak buat?
+🌟 Apa perkataan pertama yang terlintas dalam fikiran korang bila tengok koleksi gambar kali ni?
+🛠️ Korang jenis suka kemas dan susun sendiri sudut meja kat rumah ke biarkan je gaya bebas asalkan selesa?
+
+# [SHOPEE_REPLIES_BM]
+🎮 Rindu nak hidupkan semula konsol PS2 lama kat rumah tanpa risau CD calar atau lens rosak? Semak {product_name} ({game_hint}):\n👉 {shopee_url}
+🕹️ Ramai geng 30-an dah keluarkan balik PS2 dari stor dan main guna storan OPL! Tengok pakej {product_name} ({game_hint}):\n👉 {shopee_url}
+💾 Konsol PS2 kat rumah lens dah lemah tak baca disk? Terus guna {product_name} ({game_hint}) siap isi game pilihan:\n👉 {shopee_url}
+🔥 Nak pilih sendiri senarai game klasik PS2 siap masuk dalam pendrive atau hardisk? Boleh terus klik pautan {product_name} di Shopee:\n👉 {shopee_url}
+⚡ Senang kerja sekarang, cucuk je kat port USB PS2 terus keluar menu OPL! Usha {product_name} kat sini:\n👉 {shopee_url}
+🎯 Khas untuk peminat PS2 di Malaysia! Pilih set {product_name} ({game_hint}) yang serasi dengan konsol anda:\n👉 {shopee_url}
+📀 Dah penat tiup disk PS2 tapi masih sangkut kat skrin loading? Beralih ke {product_name} ({game_hint}) di Shopee:\n👉 {shopee_url}
+✨ Cara paling selamat untuk main ratusan game PS2 tanpa perlu ubah suai bahagian dalam konsol. Semak {product_name}:\n👉 {shopee_url}
+🚀 Nak marathon game klasik PS2 hujung minggu ni dengan member atau anak-anak? Tempah {product_name} ({game_hint}):\n👉 {shopee_url}
+🛡️ Setiap unit {product_name} diuji satu per satu sebelum pos supaya lancar di PS2 Fat & Slim. Klik sini:\n👉 {shopee_url}
+🎲 Dari game aksi, lumba kereta sampai bola sepak era 2000-an, semuanya ada dalam {product_name} ({game_hint}):\n👉 {shopee_url}
+🔧 Tak kira konsol PS2 Matrix mahupun Non-Matrix, ada jalan mudah untuk terus main dari USB. Semak {product_name}:\n👉 {shopee_url}
+🌟 Hidupkan semula bunyi skrin boot ikonik PS2 kat TV ruang tamu malam ni! Tengok {product_name} ({game_hint}):\n👉 {shopee_url}
+👾 Nak bagi anak-anak rasa pengalaman game zaman kita membesar dulu? Klik pautan {product_name} di Shopee kami:\n👉 {shopee_url}

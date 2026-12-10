@@ -273,8 +273,8 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           else
-            echo "⏳ Menunggu 60 saat selepas Facebook sebelum siaran Galeri Bluesky (B19)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat selepas Facebook sebelum siaran Galeri Bluesky (B19)..."
+            sleep 30
           fi
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.force }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --force"
@@ -311,8 +311,8 @@ jobs:
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           else
-            echo "⏳ Menunggu 60 saat selepas Bluesky sebelum siaran Galeri Threads (T19)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat selepas Bluesky sebelum siaran Galeri Threads (T19)..."
+            sleep 30
           fi
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.force }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --force"
@@ -327,6 +327,40 @@ jobs:
             EXTRA_ARGS="$EXTRA_ARGS --promo-mode ${{ github.event.inputs.promo_mode }}"
           fi
           eval "python3 live-engine-threads/T19_threads_unsplash_persona_poster.py $EXTRA_ARGS"
+
+      - name: 9D. Terbitkan Galeri Unsplash ke Mastodon (M19 - Tunggu 30 Saat Selepas Threads)
+        id: mastodon_unsplash_post
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
+        env:
+          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+          PS2N_UNSPLASH_APPLICATION_ID: ${{ secrets.PS2N_UNSPLASH_APPLICATION_ID }}
+          PS2N_UNSPLASH_ACCESS_KEY: ${{ secrets.PS2N_UNSPLASH_ACCESS_KEY }}
+          PS2N_UNSPLASH_SECRET_KEY: ${{ secrets.PS2N_UNSPLASH_SECRET_KEY }}
+          PS2N_MASTODON_CLIENT_SECRET: ${{ secrets.PS2N_MASTODON_CLIENT_SECRET }}
+          PS2N_MASTODON_CLIENT_KEY: ${{ secrets.PS2N_MASTODON_CLIENT_KEY }}
+          PS2N_MASTODON_ACCESS_TOKEN: ${{ secrets.PS2N_MASTODON_ACCESS_TOKEN }}
+          PS2N_MASTODON_INSTANCE_URL: ${{ secrets.PS2N_MASTODON_INSTANCE_URL }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 30 saat selepas Threads sebelum siaran Galeri Mastodon (M19)..."
+            sleep 30
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.force }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force"
+          fi
+          if [ -n "${{ github.event.inputs.query }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --query \"${{ github.event.inputs.query }}\""
+          fi
+          if [ -n "${{ github.event.inputs.photos }}" ] && [ "${{ github.event.inputs.photos }}" != "0" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --photos ${{ github.event.inputs.photos }}"
+          fi
+          if [ -n "${{ github.event.inputs.promo_mode }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --promo-mode ${{ github.event.inputs.promo_mode }}"
+          fi
+          eval "python3 live-engine-mastodon/M19_mastodon_unsplash_persona_poster.py $EXTRA_ARGS"
 
       - name: 10. Auto-Commit & Auto-Rebase Pangkalan Data SQLite (<30MB)
         if: always() && steps.check_daily_quota.outputs.allow_run == 'true'

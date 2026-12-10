@@ -1,0 +1,80 @@
+# ==============================================================================
+# PENAPIS WAJAH, ISU SENSITIF & PEMETAAN BAHASA MELAYU MALAYSIA (M19)
+# ==============================================================================
+
+# [FACE_AND_CROWD_HINTS]
+selfie, portrait, headshot, crowd, audience, group of people, many people, facing camera, looking at camera, human face, man face, woman face, person smiling, close up face, wajah, muka, ramai orang, kumpulan orang, potret wajah
+
+# [SENSITIVE_AND_TOXIC_TOKENS]
+kemalangan, nahas, langgar, cedera, ambulans, banjir, tanah runtuh, kebakaran, gempa, tsunami, accident, disaster, meninggal, maut, mati, kematian, bunuh, jenazah, kubur, takziah, alfatihah, tragedi, tragedy, murder, suicide, kanser, cancer, hospital, strok, kemurungan, murung, depressed, politik, politics, pilihan raya, election, jenayah, crime, polis, mahkamah, rasuah, dadah, rogol, penjara, scam, gaza, palestin, israel, ukraine, rusia, perang, war, bom, pengganas, terrorist, nsfw, 18+, porn, porno, lucah, bogel, nude, seks, pelacur, escort, onlyfans, slot, gacor, judi, kasino, babi, bodoh, bangang, sial, celaka, pukimak, lancau, kimak, fuck, shit, bitch, asshole
+
+# [PHRASE_FIXES]
+nggak usah => tak payah
+gak usah => tak payah
+tidak usah => tak payah
+selamat sore => selamat petang
+sore hari => waktu petang
+apa kabar => apa khabar
+game ini => game ni
+teman-teman => kawan-kawan
+lewat masuk => menembusi
+
+# [WORD_FIXES]
+ayo => jom
+yuk => jom
+bisa => boleh
+banget => sangat
+nggak => tak
+gak => tak
+enggak => tak
+ngak => tak
+udah => dah
+capek => penat
+kangen => rindu
+bareng => bersama
+nongkrong => lepak
+gimana => macam mana
+bentar => sekejap
+doang => sahaja
+aja => je
+bikin => buat
+gampang => senang
+cobain => cuba
+coba => cuba
+cocok => sesuai
+kalian => korang
+keren => hebat
+seru => menarik
+keseruan => keseronokan
+kayak => macam
+kalo => kalau
+pake => guna
+pakai => guna
+temen => kawan
+beneran => betul-betul
+emang => memang
+gue => saya
+gw => saya
+lu => korang
+loe => korang
+jadul => klasik
+rusak => rosak
+kerusakan => kerosakan
+sore => petang
+tetesan => titisan
+tetes => titis
+senario => suasana
+berputur => berputar
+deh => lah
+sih => pun
+dong => lah
+nih => ni
+tuh => tu
+maupun => mahupun
+beda => berbeza
+berbeda => berbeza
+autentik => asli
+nyata => sebenar
+legendaris => legenda
+jugak => juga
+pasal => tentang
