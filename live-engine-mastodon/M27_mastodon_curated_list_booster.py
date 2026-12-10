@@ -671,6 +671,72 @@ class MastodonListBoosterClient:
             }
         return resolved
 
+    def fetch_live_following_and_followers(self) -> Tuple[List[Dict[str, str]], Set[str]]:
+        """Menarik senarai sah following & followers terus dari Mastodon API."""
+        if not self.my_id:
+            return [], set()
+        accounts_out: List[Dict[str, str]] = []
+        follower_ids: Set[str] = set()
+        seen_ids: Set[str] = set()
+
+        for ep, is_fol in (
+            (f"{self.base_url}/api/v1/accounts/{self.my_id}/followers?limit=80", True),
+            (f"{self.base_url}/api/v1/accounts/{self.my_id}/following?limit=80", False),
+        ):
+            next_url: Optional[str] = ep
+            for _ in range(5):
+                if not next_url:
+                    break
+                try:
+                    r = requests.get(next_url, headers=self.headers, timeout=20)
+                    if r.status_code != 200 or not isinstance(r.json(), list):
+                        break
+                    for acc in cast(List[Dict[str, Any]], r.json()):
+                        aid = str(acc.get("id") or "").strip()
+                        acct = str(acc.get("acct") or "").strip()
+                        if not aid or not acct or aid == self.my_id:
+                            continue
+                        if is_fol:
+                            follower_ids.add(aid)
+                        if aid not in seen_ids:
+                            seen_ids.add(aid)
+                            note = strip_html_tags(str(acc.get("note") or ""))
+                            disp = strip_html_tags(str(acc.get("display_name") or ""))
+                            accounts_out.append(
+                                {
+                                    "account_id": aid,
+                                    "acct": acct,
+                                    "bio_blob": f"{acct} {disp} {note}".lower(),
+                                }
+                            )
+                    link_hdr = r.headers.get("Link") or ""
+                    m_next = re.search(r'<([^>]+)>;\s*rel="next"', link_hdr)
+                    next_url = m_next.group(1) if m_next else None
+                except Exception:
+                    break
+        return accounts_out, follower_ids
+
+    def filter_confirmed_following_ids(self, account_ids: List[str]) -> Set[str]:
+        """Mengesahkan ID yang benar-benar berstatus following=True pada pelayan Mastodon."""
+        confirmed: Set[str] = set()
+        unique_ids = [aid for aid in dict.fromkeys(account_ids) if aid]
+        for i in range(0, len(unique_ids), 40):
+            chunk = unique_ids[i : i + 40]
+            try:
+                r = requests.get(
+                    f"{self.base_url}/api/v1/accounts/relationships",
+                    headers=self.headers,
+                    params=[("id[]", aid) for aid in chunk],
+                    timeout=20,
+                )
+                if r.status_code == 200 and isinstance(r.json(), list):
+                    for rel in cast(List[Dict[str, Any]], r.json()):
+                        if isinstance(rel, dict) and bool(rel.get("following")) and rel.get("id"):
+                            confirmed.add(str(rel["id"]))
+            except Exception:
+                continue
+        return confirmed
+
     def add_account_to_list(self, list_id: str, account_id: str) -> bool:
         if not list_id or list_id.startswith("DRY_RUN_") or not account_id:
             return False
@@ -972,8 +1038,29 @@ def main() -> None:
         unsynced_accounts = store.load_unsynced_m22_accounts_readonly(
             already_synced_ids=synced_ids,
             lists_bundle=lists_bundle,
-            max_fetch=sync_quota * 3,
+            max_fetch=120,
         )
+        live_accs, follower_ids = client.fetch_live_following_and_followers()
+        existing_cand_ids = {x["account_id"] for x in unsynced_accounts}
+        my_hints_l = [str(x).lower() for x in cast(List[str], lists_bundle["my_hints"])]
+        for l_acc in live_accs:
+            aid_l = l_acc["account_id"]
+            if aid_l in synced_ids or aid_l in existing_cand_ids:
+                continue
+            blob = l_acc.get("bio_blob", "")
+            l_key = "LIST_MY_COMMUNITY" if any(h in blob for h in my_hints_l) else "LIST_RETRO_GAMING"
+            unsynced_accounts.append(
+                {
+                    "account_id": aid_l,
+                    "acct": l_acc["acct"],
+                    "tier": "FOLLOWER_PRIORITY" if aid_l in follower_ids else "SYNCED_LIVE",
+                    "list_key": l_key,
+                }
+            )
+
+        confirmed_following = client.filter_confirmed_following_ids([x["account_id"] for x in unsynced_accounts])
+        unsynced_accounts = [x for x in unsynced_accounts if x["account_id"] in confirmed_following]
+        unsynced_accounts.sort(key=lambda x: 0 if x["account_id"] in follower_ids else 1)
 
         synced_now: List[Dict[str, str]] = []
         for acc_item in unsynced_accounts:
@@ -1025,6 +1112,9 @@ def main() -> None:
             )
             raw_candidates.extend(items)
 
+        for rc in raw_candidates:
+            if str(rc.get("author_id") or "") in follower_ids:
+                rc["pre_score"] = int(rc["pre_score"]) + 40
         raw_candidates.sort(key=lambda x: (-int(x["pre_score"]), float(x["age_hours"])))
         screened_candidates, ocr_calls = run_m07_ocr_screen(raw_candidates[:10], max_scan=6)
 
