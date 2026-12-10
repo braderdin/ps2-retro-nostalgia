@@ -1,0 +1,19 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - TEMPLAT ALUAN & BALASAN GROUP TELEGRAM (V25)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-telegram/prompts/v25_group_templates.txt
+# ==============================================================================
+
+# [WELCOME_NEW_MEMBER_BM]
+👋 Selamat datang {member_name} ke Komuniti & Sembang PS2 Retro! Jom sembang pasal game legenda PlayStation 2 kat sini.\n\n📋 Senarai Penuh Game PS2: https://bit.ly/3fgGyQa\n🕹️ Kedai Shopee PS2: https://my.shp.ee/ChYR95yu\n📺 Panduan Setup: Matrix (https://youtu.be/5h-xn-jy5LY) | FMCB Fat (https://youtu.be/R3aqk5WZpyE) | OpenTuna Slim (https://youtu.be/sJL-FFk3KCw)
+
+# [REPLY_WITH_SHOPEE_BM]
+🎮 {ai_reply}\n\n🛒 Rujukan Pakej Berkaitan:\n{cta_comment_template}\n\n📋 Senarai Game: {game_list_url}
+
+# [REPLY_WITH_SHOPEE_EN]
+🎮 {ai_reply}\n\n🛒 Related PS2 Plug & Play Option:\n📦 {product_name} ({game_count_hint})\n👉 {shopee_url}\n\n📋 Full Game List: {game_list_url}
+
+# [REPLY_ORGANIC_BM]
+🕹️ {ai_reply}
+
+# [REPLY_ORGANIC_EN]
+🕹️ {ai_reply}

@@ -1,0 +1,45 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - PENAPIS ANTI-SPAM & BAHASA GROUP TELEGRAM (V25)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-telegram/prompts/v25_group_guard.txt
+# ==============================================================================
+
+# [SPAM_DELETE_KEYWORDS]
+slot gacor, judi online, maxwin, rtp live, kasino, togel, forex signal, crypto pump, binary option, pinjaman wang, ah long, ubat kuat, sex toys, bokep, porno, porn, nsfw, hack akaun, t.me/+, join channel aku, free usdt, airdrop crypto
+
+# [PHRASE_FIXES]
+teman-teman => rakan-rakan
+tidak bisa => tak boleh
+nggak bisa => tak boleh
+enggak bisa => tak boleh
+keren banget => hebat sangat
+seru banget => seronok sangat
+
+# [WORD_FIXES]
+ayo => jom
+yuk => jom
+bisa => boleh
+banget => sangat
+nggak => tak
+enggak => tak
+gak => tak
+kalian => korang
+seru => seronok
+keren => hebat
+bikin => buat
+sore => petang
+rusak => rosak
+cobain => cuba
+jaman => zaman
+inget => ingat
+gimana => macam mana
+kayak => macam
+doang => sahaja
+aja => saja
+gue => saya
+gw => saya
+
+# [FORBIDDEN_TOKENS]
+cikgu, kalian, gue, gw, lo, lu, banget, nggak, enggak, gak, bikin, cobain, doang, gimana, jancok, kontol, memek, ngentot, bokep, slot, gacor, rtp, judi, kasino, fuck, shit, bitch, asshole, nsfw, porn
+
+# [INTENT_PRODUCT_TRIGGERS]
+beli, harga, berapa, shopee, link, pautan, pendrive, hardisk, hdd, memory card, mc, fmcb, opentuna, fortuna, matrix, lens, laser, calar, tak baca, fat, slim, plug and play, pilih game, senarai game, order, tempah, cod, pos, buy, price, where to get, usb, boot
