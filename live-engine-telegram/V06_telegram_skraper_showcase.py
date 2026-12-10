@@ -95,7 +95,7 @@ ps2art_redis: Any = getattr(f03, "ps2art_redis")
 b2_proxy_client: Any = getattr(f02, "b2_proxy_client", None) or getattr(f02, "scraper_b2_client", None)
 
 # ==============================================================================
-# 1. KONFIGURASI LALUAN, HAD TEKS POST #1 (500-750 AKSARA) & TELEGRAM API
+# 1. KONFIGURASI LALUAN, HAD TEKS POST #1 (500-850 AKSARA) & TELEGRAM API
 # ==============================================================================
 MYT = timezone(timedelta(hours=8))
 
@@ -119,7 +119,7 @@ SHOPEE_STORE_SHORT_URL: str = "https://my.shp.ee/ChYR95yu"
 DEFAULT_GAME_LIST_URL: str = "https://bit.ly/3fgGyQa"
 
 POST1_AI_MIN_CHARS: int = 500
-POST1_AI_MAX_CHARS: int = 750
+POST1_AI_MAX_CHARS: int = 850
 TG_CAPTION_HARD_LIMIT: int = 1015
 TG_MAX_VIDEO_BYTES: int = 49_000_000
 DB_MAX_SAFE_BYTES: int = 26 * 1024 * 1024
@@ -157,6 +157,8 @@ def load_v06_prompts_txt() -> Dict[str, Any]:
         "BM_CONT": [],
         "EN_CONT": [],
     }
+    daily_bm: Dict[str, str] = {}
+    daily_en: Dict[str, str] = {}
     openers: List[Dict[str, str]] = []
     sec = ""
 
@@ -173,11 +175,23 @@ def load_v06_prompts_txt() -> Dict[str, Any]:
                     sec = "BM_CONT"
                 elif "[POST2_EN_CONT_SYSTEM]" in up:
                     sec = "EN_CONT"
+                elif "[DAILY_PROMPTS_BM]" in up:
+                    sec = "DAY_BM"
+                elif "[DAILY_PROMPTS_EN]" in up:
+                    sec = "DAY_EN"
                 elif "[OPENER_STYLES]" in up:
                     sec = "OP"
                 continue
             if sec in sections:
                 sections[sec].append(raw)
+            elif sec == "DAY_BM" and "=>" in s:
+                dk, dv = [x.strip() for x in s.split("=>", 1)]
+                if dk and dv:
+                    daily_bm[dk.upper()] = dv
+            elif sec == "DAY_EN" and "=>" in s:
+                dk, dv = [x.strip() for x in s.split("=>", 1)]
+                if dk and dv:
+                    daily_en[dk.upper()] = dv
             elif sec == "OP" and "=>" in s:
                 oid, guide = [x.strip() for x in s.split("=>", 1)]
                 if oid and guide:
@@ -196,6 +210,8 @@ def load_v06_prompts_txt() -> Dict[str, Any]:
         "en_story_system": "\n".join(sections["EN_STORY"]).strip(),
         "bm_cont_system": "\n".join(sections["BM_CONT"]).strip(),
         "en_cont_system": "\n".join(sections["EN_CONT"]).strip(),
+        "daily_bm": daily_bm,
+        "daily_en": daily_en,
         "openers": openers,
     }
 
@@ -229,14 +245,14 @@ def load_v06_templates_txt() -> Dict[str, str]:
                 buckets[sec].append(s.replace("\\n", "\n"))
 
     defaults = {
-        "ALBUM_POST1_BM": "🎮 <b>{title}</b> ({region}, {release_year})\n{alt_line}🏢 {developer} / {publisher} | 🕹️ {genre} | 👥 {players_label}{rating_line}\n\n{story_text}",
-        "ALBUM_POST1_EN": "🎮 <b>{title}</b> ({region}, {release_year})\n{alt_line}🏢 {developer} / {publisher} | 🕹️ {genre} | 👥 {players_label}{rating_line}\n\n{story_text}",
-        "VIDEO_POST2_SHOPEE_70_BM": "🎬 <b>Sedutan Gameplay PS2 :: {title}</b>\n\n{cont_text}\n\n{cta_comment_template}\n\n📋 Senarai Game: {game_list_url}",
-        "VIDEO_POST2_SHOPEE_70_EN": "🎬 <b>PS2 Gameplay Clip :: {title}</b>\n\n{cont_text}\n\n🛒 <b>{product_name}</b> ({game_count_hint})\n👉 {shopee_url}",
-        "VIDEO_POST2_INTERACTION_30_BM": "🎬 <b>Sedutan Gameplay PS2 :: {title}</b>\n\n{cont_text}\n\n💬 Korang pernah layan {title} masa zaman PS2 dulu? Komen kat bawah! 👇",
-        "VIDEO_POST2_INTERACTION_30_EN": "🎬 <b>PS2 Gameplay Clip :: {title}</b>\n\n{cont_text}\n\n💬 Did you play {title} back on the PlayStation 2? Share your memories below! 👇",
-        "GROUP_COMMENT_SHOPEE_70_BM": "🕹️ Nak main <b>{title}</b> kat PS2 tanpa pening CD calar?\n\n{cta_comment_template}",
-        "GROUP_COMMENT_INTERACTION_30_BM": "🎮 Siapa pernah tamatkan <b>{title}</b> zaman PS2 dulu? Komen pengalaman korang! 👇",
+        "ALBUM_POST1_BM": "🎮 {title} ({region}, {release_year})\n{alt_line}🏢 {developer} / {publisher} | 🕹️ {genre} | 👥 {players_label}{rating_line}\n\n{story_text}",
+        "ALBUM_POST1_EN": "🎮 {title} ({region}, {release_year})\n{alt_line}🏢 {developer} / {publisher} | 🕹️ {genre} | 👥 {players_label}{rating_line}\n\n{story_text}",
+        "VIDEO_POST2_SHOPEE_70_BM": "🎬 Sedutan Gameplay PS2 :: {title}\n\n{cont_text}\n\n{cta_comment_template}\n\n📋 Senarai Game: {game_list_url}",
+        "VIDEO_POST2_SHOPEE_70_EN": "🎬 PS2 Gameplay Clip :: {title}\n\n{cont_text}\n\n🛒 {product_name} ({game_count_hint})\n👉 {shopee_url}",
+        "VIDEO_POST2_INTERACTION_30_BM": "🎬 Sedutan Gameplay PS2 :: {title}\n\n{cont_text}\n\n💬 Korang pernah layan {title} masa zaman PS2 dulu? Komen kat bawah! 👇",
+        "VIDEO_POST2_INTERACTION_30_EN": "🎬 PS2 Gameplay Clip :: {title}\n\n{cont_text}\n\n💬 Did you play {title} back on the PlayStation 2? Share your memories below! 👇",
+        "GROUP_COMMENT_SHOPEE_70_BM": "🕹️ Nak main {title} kat PS2 tanpa pening CD calar?\n\n{cta_comment_template}",
+        "GROUP_COMMENT_INTERACTION_30_BM": "🎮 Siapa pernah tamatkan {title} zaman PS2 dulu? Komen pengalaman korang! 👇",
         "GROUP_COMMENT_EN": "🎮 Browse our full PS2 game catalog here: https://bit.ly/3fgGyQa",
     }
 
@@ -302,6 +318,64 @@ GUARD_RULES = load_v06_guard_txt()
 # ==============================================================================
 # 3. PEMBERSIH TEKS, EKSTRAK SEMUA KOLUM KATALOG & PENJAGA BAHASA
 # ==============================================================================
+def _tg_html_safe(text: str) -> str:
+    """Membersihkan semua entiti HTML (&amp;, &#x27;) dan membuang sebarang tanda tag <...>."""
+    clean = normalize_mojibake(text or "")
+    clean = re.sub(r"<[^>]+>", "", clean)
+    return clean.replace("<", "").replace(">", "").strip()
+
+
+def _format_english_product_labels(product: Dict[str, Any]) -> Tuple[str, str]:
+    """Menyediakan nama produk & kapasiti 100% dalam Bahasa Inggeris apabila giliran siaran EN."""
+    raw_tier = str(product.get("storage_tier") or "PS2 USB Storage").replace("_", " ").strip()
+    raw_tier = re.sub(r"\bOr\b", "/", raw_tier, flags=re.IGNORECASE)
+    raw_tier = re.sub(r"\b(\d+)gb\b", lambda m: f"{m.group(1)}GB", raw_tier, flags=re.IGNORECASE)
+    if "multi" in raw_tier.lower():
+        raw_tier = "PS2 Pendrive / HDD (32GB - 500GB)"
+    compat = str(product.get("compatibility") or "")
+    if compat == "MATRIX_ONLY":
+        en_name = f"{raw_tier} for PS2 Matrix Chip"
+    elif compat == "NON_MATRIX_OPL_SET":
+        en_name = f"{raw_tier} + FMCB / OpenTuna Mod Card Set"
+    elif compat == "MOD_CARD_ONLY":
+        en_name = "PS2 OPL Mod Memory Card (FMCB / OpenTuna + Code Breaker)"
+    else:
+        en_name = f"{raw_tier} Plug & Play PS2 Game Drive"
+
+    raw_hint = normalize_mojibake(str(product.get("game_count_hint") or "Custom PS2 Games"))
+    en_hint = re.sub(r"\bhingga\b", "to", raw_hint, flags=re.IGNORECASE)
+    en_hint = re.sub(r"\bgame\b", "games", en_hint, flags=re.IGNORECASE)
+    return en_name, en_hint
+
+
+def select_weekly_bilingual_language(now_myt: datetime, recent: List[Dict[str, Any]], forced_lang: str = "") -> str:
+    """
+    Putaran mingguan 70% Bahasa Melayu (10/14 slot) & 30% English (4/14 slot)
+    secara bergilir tanpa mengulang bahasa yang sama terlalu lama.
+    """
+    if forced_lang in ("BM", "EN"):
+        return forced_lang
+    # Jadual 7 hari x 2 slot (Pagi/Siang < 14:00 MYT vs Petang/Malam >= 14:00 MYT): 10 BM, 4 EN
+    weekly_matrix = {
+        0: ("BM", "EN"),  # Isnin
+        1: ("BM", "BM"),  # Selasa
+        2: ("EN", "BM"),  # Rabu
+        3: ("BM", "BM"),  # Khamis
+        4: ("BM", "EN"),  # Jumaat
+        5: ("BM", "BM"),  # Sabtu
+        6: ("EN", "BM"),  # Ahad
+    }
+    slot_idx = 0 if now_myt.hour < 14 else 1
+    scheduled_lang = weekly_matrix.get(now_myt.weekday(), ("BM", "BM"))[slot_idx]
+
+    last_2 = [str(r.get("lang_code") or "") for r in recent[:2] if r.get("lang_code")]
+    if len(last_2) >= 2 and last_2[0] == "EN" and last_2[1] == "EN":
+        return "BM"
+    if len(last_2) >= 3 and all(x == "BM" for x in last_2[:3]):
+        return "EN"
+    return scheduled_lang
+
+
 def normalize_mojibake(text: str) -> str:
     if not text:
         return ""
@@ -341,7 +415,7 @@ def clean_generated_narrative(raw_text: str, lang: str, self_ref: str) -> str:
     )
     txt = re.sub(r"#\w+", "", txt)
     txt = re.sub(r"https?://\S+", "", txt)
-    txt = re.sub(r"<[^>]+>", "", txt)
+    txt = re.sub(r"<[^>]*>", "", txt).replace("<", "").replace(">", "")
     txt = txt.strip().strip('"').strip("'")
     txt = re.sub(
         r"^(?:kapsyen|cerita|ulasan|hasil|output|post|ayat|admin|min|caption|overview)\s*[:\-]\s*",
@@ -422,14 +496,9 @@ def trim_to_complete_sentence(text: str, max_chars: int) -> str:
 
 
 def extract_full_catalog_metadata(game: Dict[str, Any], lang: str) -> Dict[str, str]:
-    """Mengoptimumkan SEMUA kolum dalam `ps2_skraper_catalog.db` + `synopsis_en` PENUH tanpa pemotongan."""
+    # perubahan fungsi: manfaatkan semua sumber berharga katalog (tanpa ID teknikal bising) & bersihkan sinopsis penuh
     title = str(game.get("clean_title") or _clean_skraper_title(str(game.get("title") or ""))).strip()
-    game_uid = str(game.get("game_uid") or "").strip()
-    ss_game_id = str(game.get("ss_game_id") or "").strip()
-    norm_key = str(game.get("norm_key") or "").strip()
-    iso_filename = str(game.get("iso_filename") or "").strip()
     region = str(game.get("region") or "USA").strip()
-    batch_folder = str(game.get("batch_folder") or "").strip()
     release_year = str(game.get("release_year") or "Era PS2").strip()
     release_date = str(game.get("release_date") or "").strip()
     rel_date_label = release_date if len(release_date) >= 7 else release_year
@@ -440,7 +509,6 @@ def extract_full_catalog_metadata(game: Dict[str, Any], lang: str) -> Dict[str, 
     raw_genre = str(game.get("genre") or "Retro PS2").strip()
     genre_parts = list(dict.fromkeys(g.strip() for g in raw_genre.split(",") if g.strip()))
     genre_full = ", ".join(genre_parts) if genre_parts else "Retro PS2"
-    genre_id = str(game.get("genre_id") or "").strip()
 
     raw_alt = normalize_mojibake(str(game.get("alt_titles") or ""))
     alt_candidates = [a.strip() for a in raw_alt.split("|") if a.strip() and a.strip().lower() != title.lower()]
@@ -460,31 +528,32 @@ def extract_full_catalog_metadata(game: Dict[str, Any], lang: str) -> Dict[str, 
 
     wiki_url = str(game.get("wiki_url") or "").strip()
 
-    # Sinopsis PENUH tanpa sebarang pemotongan aksara (hanya normalkan mojibake)
-    full_synopsis = normalize_mojibake(str(game.get("synopsis_en") or ""))
+    # Sinopsis PENUH tanpa pemotongan aksara (buang artifak 'nnnn', rujukan [1], & jadual trek [edit])
+    raw_syn = normalize_mojibake(str(game.get("synopsis_en") or ""))
+    raw_syn = re.split(r"\[edit\]|\bArtist\s+Song\s+Title\b", raw_syn, flags=re.IGNORECASE)[0]
+    raw_syn = re.sub(r"\bn{3,}\b", " ", raw_syn)
+    raw_syn = re.sub(r"\[\d+\]", "", raw_syn)
+    full_synopsis = re.sub(r"\s+", " ", raw_syn).strip()
 
     alt_line = (
-        f"🏷️ <b>Tajuk Lain:</b> {html.escape(alt_joined)}\n"
+        f"🏷️ Tajuk Lain: {_tg_html_safe(alt_joined)}\n"
         if (alt_joined and lang == "BM")
-        else (f"🏷️ <b>Alt Title:</b> {html.escape(alt_joined)}\n" if alt_joined else "")
+        else (f"🏷️ Alt Title: {_tg_html_safe(alt_joined)}\n" if alt_joined else "")
     )
-    rating_line = f" | ⭐ <b>{rating_score}</b>" if rating_score else ""
+    rating_line = f" | ⭐ {rating_score}" if rating_score else ""
 
-    # Suapan lengkap semua kolum untuk LLM
+    alt_fact = f"- Tajuk Alternatif / Wilayah Lain: {alt_joined}\n" if alt_joined else ""
+    rat_fact = f"- Penarafan Arkib Komuniti: {rating_score}\n" if rating_score else ""
     full_fact_sheet = (
-        f"ID Katalog: {game_uid} (ScreenScraper ID: {ss_game_id} | Key: {norm_key})\n"
-        f"Tajuk Rasmi: {title}\n"
-        f"Tajuk Alternatif: {alt_joined or 'Tiada'}\n"
-        f"Fail ISO Arkib: {iso_filename} (Batch: {batch_folder})\n"
-        f"Wilayah (Region): {region}\n"
-        f"Tarikh Keluaran: {rel_date_label} (Tahun: {release_year})\n"
-        f"Pembangun (Developer): {developer}\n"
-        f"Penerbit (Publisher): {publisher}\n"
-        f"Genre: {genre_full} (Genre ID: {genre_id or '-'})\n"
-        f"Bilangan Pemain: {players_label}\n"
-        f"Penarafan Arkib: {rating_score or 'Tiada rekod'}\n"
-        f"Rujukan Wikipedia: {wiki_url or 'Tiada'}\n"
-        f"SINOPSIS RASMI PENUH (TANPA POTONGAN):\n{full_synopsis}"
+        f"- Tajuk Rasmi Permainan: {title}\n"
+        f"{alt_fact}"
+        f"- Wilayah & Tarikh Terbitan: {region} ({rel_date_label})\n"
+        f"- Pembangun (Developer): {developer}\n"
+        f"- Penerbit (Publisher): {publisher}\n"
+        f"- Genre Permainan: {genre_full}\n"
+        f"- Mod & Bilangan Pemain: {players_label}\n"
+        f"{rat_fact}"
+        f"- SINOPSIS RASMI PENUH (WAJIB PETIK FAKTA SEBENAR DARI SINI):\n{full_synopsis}"
     )
 
     return {
@@ -844,7 +913,7 @@ class TelegramShowcaseStore:
 
 
 # ==============================================================================
-# 5. PENJANA TEKS DWIBAHASA STATELESS (`V02` | POST #1: 500-750 AKSARA)
+# 5. PENJANA TEKS DWIBAHASA STATELESS (`V02` | POST #1: 500-850 AKSARA)
 # ==============================================================================
 def _fit_story_500_to_750(text: str, min_c: int = POST1_AI_MIN_CHARS, max_c: int = POST1_AI_MAX_CHARS) -> Optional[str]:
     """Memastikan ulasan AI Post #1 tepat antara 500 hingga 750 aksara pada noktah lengkap."""
@@ -880,8 +949,15 @@ def generate_telegram_showcase_texts(
         if lang == "BM"
         else prompts_bundle["en_story_system"]
     )
+    day_key = f"DAY_{datetime.now(tz=MYT).weekday()}"
+    daily_directive = (
+        prompts_bundle.get("daily_bm", {}).get(day_key, "")
+        if lang == "BM"
+        else prompts_bundle.get("daily_en", {}).get(day_key, "")
+    )
+    daily_line = f"\nARAHAN KHAS HARI INI ({day_key}): {daily_directive}" if daily_directive else ""
     sys_p1 = (
-        f"{base_sys_1}\n\n"
+        f"{base_sys_1}{daily_line}\n\n"
         f"SUDUT PEMBUKA PILIHAN ({opener['opener_id']}): {opener['guide']}"
     )
 
@@ -927,7 +1003,7 @@ def generate_telegram_showcase_texts(
             rem_max = POST1_AI_MAX_CHARS - len(trimmed_under) - 1
             if rem_max >= 60:
                 console.print(
-                    f"[cyan]➕ Cubaan #{attempt} ({len(trimmed_under)} aksara): menambah 1 ayat penutup stateless supaya capai 500-750 aksara...[/cyan]"
+                    f"[cyan]➕ Cubaan #{attempt} ({len(trimmed_under)} aksara): menambah 1 ayat penutup stateless supaya capai 500-850 aksara...[/cyan]"
                 )
                 sys_ext = (
                     f"Anda ialah '{self_ref}'. Tulis 1 ayat tambahan dalam Bahasa Melayu Malaysia ({rem_min}-{rem_max} aksara) "
@@ -986,32 +1062,32 @@ def generate_telegram_showcase_texts(
 
     album_tpl = templates_bundle["ALBUM_POST1_BM" if lang == "BM" else "ALBUM_POST1_EN"]
     post1_caption = album_tpl.format(
-        title=html.escape(meta["title"]),
-        region=html.escape(meta["region"]),
-        release_year=html.escape(meta["release_year"]),
+        title=_tg_html_safe(meta["title"]),
+        region=_tg_html_safe(meta["region"]),
+        release_year=_tg_html_safe(meta["release_year"]),
         alt_line=meta["alt_line"],
-        developer=html.escape(meta["developer"]),
-        publisher=html.escape(meta["publisher"]),
-        genre=html.escape(meta["genre_full"]),
-        players_label=html.escape(meta["players_label"]),
+        developer=_tg_html_safe(meta["developer"]),
+        publisher=_tg_html_safe(meta["publisher"]),
+        genre=_tg_html_safe(meta["genre_full"]),
+        players_label=_tg_html_safe(meta["players_label"]),
         rating_line=meta["rating_line"],
-        story_text=html.escape(story_text),
+        story_text=_tg_html_safe(story_text),
     ).strip()
 
     if len(post1_caption) > TG_CAPTION_HARD_LIMIT:
         excess = len(post1_caption) - TG_CAPTION_HARD_LIMIT + 10
         shorter_story = trim_to_complete_sentence(story_text, max_chars=max(450, len(story_text) - excess))
         post1_caption = album_tpl.format(
-            title=html.escape(meta["title"]),
-            region=html.escape(meta["region"]),
-            release_year=html.escape(meta["release_year"]),
+            title=_tg_html_safe(meta["title"]),
+            region=_tg_html_safe(meta["region"]),
+            release_year=_tg_html_safe(meta["release_year"]),
             alt_line=meta["alt_line"],
-            developer=html.escape(meta["developer"]),
-            publisher=html.escape(meta["publisher"]),
-            genre=html.escape(meta["genre_full"]),
-            players_label=html.escape(meta["players_label"]),
+            developer=_tg_html_safe(meta["developer"]),
+            publisher=_tg_html_safe(meta["publisher"]),
+            genre=_tg_html_safe(meta["genre_full"]),
+            players_label=_tg_html_safe(meta["players_label"]),
             rating_line=meta["rating_line"],
-            story_text=html.escape(shorter_story),
+            story_text=_tg_html_safe(shorter_story),
         ).strip()
 
     # --- PANGGILAN STATELESS #2 (`V02`): Ayat Sambungan Post #2 (Video Gameplay) ---
@@ -1057,17 +1133,22 @@ def generate_telegram_showcase_texts(
 
     # Susun Post #2 (70% Shopee / 30% Interaksi) + Balasan Group
     if post2_mode == "PROMO_SHOP_70" and product:
-        p_name = html.escape(str(product.get("product_name") or "Set PS2 Plug & Play"))
-        g_hint = html.escape(str(product.get("game_count_hint") or "Koleksi Game PS2"))
+        if lang == "EN":
+            en_p_name, en_g_hint = _format_english_product_labels(product)
+            p_name = _tg_html_safe(en_p_name)
+            g_hint = _tg_html_safe(en_g_hint)
+        else:
+            p_name = _tg_html_safe(str(product.get("product_name") or "Set PS2 Plug & Play"))
+            g_hint = _tg_html_safe(str(product.get("game_count_hint") or "Koleksi Game PS2"))
         s_url = str(product.get("shopee_url") or SHOPEE_STORE_SHORT_URL).strip()
         g_list = str(product.get("game_list_url") or DEFAULT_GAME_LIST_URL).strip()
         cta_raw = str(product.get("cta_comment_template") or "").strip()
-        cta_html = html.escape(cta_raw) if cta_raw else f"👉 {s_url}"
+        cta_html = _tg_html_safe(cta_raw) if cta_raw else f"👉 {s_url}"
 
         tpl_v2 = templates_bundle["VIDEO_POST2_SHOPEE_70_BM" if lang == "BM" else "VIDEO_POST2_SHOPEE_70_EN"]
         post2_caption = tpl_v2.format(
-            title=html.escape(meta["title"]),
-            cont_text=html.escape(cont_text),
+            title=_tg_html_safe(meta["title"]),
+            cont_text=_tg_html_safe(cont_text),
             cta_comment_template=cta_html,
             product_name=p_name,
             game_count_hint=g_hint,
@@ -1077,28 +1158,28 @@ def generate_telegram_showcase_texts(
 
         if lang == "BM":
             group_comment = templates_bundle["GROUP_COMMENT_SHOPEE_70_BM"].format(
-                title=html.escape(meta["title"]),
+                title=_tg_html_safe(meta["title"]),
                 cta_comment_template=cta_html,
             ).strip()
         else:
             group_comment = templates_bundle["GROUP_COMMENT_EN"].format(
-                title=html.escape(meta["title"]),
+                title=_tg_html_safe(meta["title"]),
             ).strip()
     else:
         tpl_v2_int = templates_bundle["VIDEO_POST2_INTERACTION_30_BM" if lang == "BM" else "VIDEO_POST2_INTERACTION_30_EN"]
         post2_caption = tpl_v2_int.format(
-            title=html.escape(meta["title"]),
-            release_year=html.escape(meta["release_year"]),
-            cont_text=html.escape(cont_text),
+            title=_tg_html_safe(meta["title"]),
+            release_year=_tg_html_safe(meta["release_year"]),
+            cont_text=_tg_html_safe(cont_text),
         ).strip()
 
         if lang == "BM":
             group_comment = templates_bundle["GROUP_COMMENT_INTERACTION_30_BM"].format(
-                title=html.escape(meta["title"]),
+                title=_tg_html_safe(meta["title"]),
             ).strip()
         else:
             group_comment = templates_bundle["GROUP_COMMENT_EN"].format(
-                title=html.escape(meta["title"]),
+                title=_tg_html_safe(meta["title"]),
             ).strip()
 
     if len(post2_caption) > TG_CAPTION_HARD_LIMIT:
@@ -1164,7 +1245,6 @@ class TelegramShowcaseClient:
                 "type": "photo",
                 "media": "attach://photo_box2d",
                 "caption": caption_html,
-                "parse_mode": "HTML",
             },
             {
                 "type": "photo",
@@ -1202,7 +1282,6 @@ class TelegramShowcaseClient:
             data={
                 "chat_id": self.channel_id,
                 "caption": caption_html,
-                "parse_mode": "HTML",
                 "supports_streaming": "true",
                 "reply_markup": json.dumps(reply_markup, ensure_ascii=False),
             },
@@ -1259,8 +1338,7 @@ class TelegramShowcaseClient:
                 json={
                     "chat_id": self.group_id,
                     "text": comment_html,
-                    "parse_mode": "HTML",
-                    "reply_to_message_id": linked_group_msg_id,
+                        "reply_to_message_id": linked_group_msg_id,
                     "disable_web_page_preview": True,
                 },
                 timeout=20,
@@ -1277,7 +1355,7 @@ class TelegramShowcaseClient:
 # ==============================================================================
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="V06: Penerbit Katalog PS2 Telegram Channel & Group (500-750 Aksara + Media Asal Tanpa Kompress)"
+        description="V06: Penerbit Katalog PS2 Telegram Channel & Group (500-850 Aksara + Media Asal Tanpa Kompress)"
     )
     parser.add_argument("--dry-run", action="store_true", help="Simulasi tanpa terbit ke Telegram.")
     parser.add_argument("--game", type=str, default="", help="Paksa tajuk permainan tertentu dari katalog.")
@@ -1320,17 +1398,8 @@ def main() -> None:
         prompts_bundle = load_v06_prompts_txt()
         templates_bundle = load_v06_templates_txt()
 
-        # 1. Tentukan Bahasa Siaran (BM untuk slot Malaysia, bergilir dengan EN untuk komuniti global)
-        if args.lang in ("BM", "EN"):
-            lang = args.lang
-        else:
-            last_lang = str(recent[0].get("lang_code") or "") if recent else ""
-            if last_lang == "BM" and (now_myt.hour >= 22 or now_myt.hour <= 6):
-                lang = "EN"
-            elif last_lang == "EN":
-                lang = "BM"
-            else:
-                lang = "BM" if random.random() < 0.70 else "EN"
+        # 1. Tentukan Bahasa Siaran (Putaran Mingguan 70% BM / 30% EN & bergilir kemas)
+        lang = select_weekly_bilingual_language(now_myt=now_myt, recent=recent, forced_lang=args.lang)
 
         # 2. Pilih Game daripada ps2_skraper_catalog.db?mode=ro (Semua kolum + sinopsis penuh)
         game, cycle_no = store.select_next_game_readonly(forced_title=args.game)
@@ -1375,13 +1444,13 @@ def main() -> None:
                 "[bold cyan]PS2-RETRO-NOSTALGIA :: PAMERAN KATALOG TELEGRAM (V06)[/bold cyan]\n"
                 f"[dim]Mod: {'SIMULASI (--dry-run)' if args.dry_run else 'LIVE TELEGRAM'} | Bahasa: {lang} | "
                 f"Sinopsis Penuh: {len(meta['full_synopsis'])} aksara (Tanpa Potong & Tanpa OCR)\n"
-                f"Sasaran Teks AI Post #1: 500-750 aksara | Post #2: {post2_mode} | "
+                f"Sasaran Teks AI Post #1: 500-850 aksara | Post #2: {post2_mode} | "
                 f"Media B2: Asal Tanpa Kompress[/dim]",
                 border_style="cyan",
             )
         )
 
-        # 5. Jana Teks Post #1 (500-750 aksara) & Post #2 melalui V02 Stateless
+        # 5. Jana Teks Post #1 (500-850 aksara) & Post #2 melalui V02 Stateless
         try:
             gen = generate_telegram_showcase_texts(
                 meta=meta,
@@ -1423,7 +1492,7 @@ def main() -> None:
 
         console.print(
             Panel(
-                f"[bold yellow]1/2 POST ALBUM (Box 2D + Screenshot Tanpa Kompress | Teks AI: {gen['story_chars']} aksara [500-750]):[/bold yellow]\n"
+                f"[bold yellow]1/2 POST ALBUM (Box 2D + Screenshot Tanpa Kompress | Teks AI: {gen['story_chars']} aksara [500-850]):[/bold yellow]\n"
                 f"[white]{gen['post1_caption']}[/white]\n\n"
                 f"[bold green]2/2 POST VIDEO GAMEPLAY ({post2_mode} | {len(gen['post2_caption'])} aksara):[/bold green]\n"
                 f"[cyan]{gen['post2_caption']}[/cyan]\n\n"
