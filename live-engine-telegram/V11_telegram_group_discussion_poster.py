@@ -1437,12 +1437,14 @@ def generate_v11_group_discussion(
                 game_list_url=g_list,
             )
 
+    s_blk = f"\n\n{source_block.strip()}" if source_block.strip() else ""
+    p_blk = f"\n\n{shopee_block.strip()}" if shopee_block.strip() else ""
     main_tpl = templates_map["TEMPLATE_BM_FULL" if lang == "BM" else "TEMPLATE_EN_FULL"]
     final_msg = main_tpl.format(
         topic_title=_sanitize_plain_text(str(source_pkg["title"]))[:95],
         ai_body=ai_body,
-        source_block=source_block,
-        shopee_block=shopee_block,
+        source_block=s_blk,
+        shopee_block=p_blk,
     ).strip()
 
     return {
