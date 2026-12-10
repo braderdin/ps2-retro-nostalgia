@@ -1,0 +1,45 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - SUMBER DINAMIK & TEMPLAT GROUP (V11)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-telegram/prompts/v11_sources_and_templates.txt
+# ==============================================================================
+
+# [REDDIT_SUBREDDITS]
+ps2, retrogaming, PlayStation2, crtgaming, SBCGaming, gamecollecting, ConsoleRepair, emulation, gaming, hardware
+
+# [PSX_PLACE_FEEDS]
+https://www.psx-place.com/forums/ps2-homebrew.127/index.rss
+https://www.psx-place.com/forums/open-ps2-loader-opl.77/index.rss
+https://www.psx-place.com/forums/ps2-news-and-releases.126/index.rss
+
+# [WIKIPEDIA_TOPICS]
+PlayStation 2
+Emotion Engine
+PlayStation 2 Expansion Bay
+DualShock
+PCSX2
+PlayStation 2 technical specifications
+History of video game consoles (sixth generation)
+Memory card
+
+# [WIKIPEDIA_SEARCH_SEEDS]
+PlayStation 2 hardware homebrew
+PlayStation 2 classic game series
+retro console CRT gaming
+
+# [TEMPLATE_BM_FULL]
+🗣️ Sembang Komuniti :: {topic_title}\n\n{ai_body}{source_block}{shopee_block}
+
+# [TEMPLATE_EN_FULL]
+🗣️ Community Discussion :: {topic_title}\n\n{ai_body}{source_block}{shopee_block}
+
+# [SOURCE_BLOCK_BM]
+\n\n🔗 Baca perbincangan asal ({source_label}):\n{source_url}
+
+# [SOURCE_BLOCK_EN]
+\n\n🔗 Read the original thread ({source_label}):\n{source_url}
+
+# [SHOPEE_BLOCK_BM]
+\n\n🛒 Cadangan Setup PS2 Berkaitan:\n{cta_comment_template}\n📋 Senarai Game PS2: {game_list_url}
+
+# [SHOPEE_BLOCK_EN]
+\n\n🛒 Related PS2 Plug & Play Setup:\n📦 {product_name} ({game_count_hint})\n👉 {shopee_url}\n📋 Full PS2 Game List: {game_list_url}

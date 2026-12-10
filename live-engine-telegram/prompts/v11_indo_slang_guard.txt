@@ -1,0 +1,57 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - PENAPIS SLANG & LOGHAT PASAR INDONESIA SAHAJA (V11)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-telegram/prompts/v11_indo_slang_guard.txt
+#
+# NOTA POLISI BAHASA:
+# - Bahasa Melayu standard & Bahasa Melayu pasar/perbualan Malaysia dibenarkan.
+# - Bahasa Indonesia standard yang serumpun TIDAK disekat.
+# - HANYA slang pasar, bahasa rojak, dan loghat kasar Indonesia ditapis/diganti.
+# ==============================================================================
+
+# [INDO_SLANG_PHRASES]
+keren banget => hebat sangat
+seru banget => seronok sangat
+bikin kangen => buat rindu
+mainin game => main game
+nggak bisa => tak boleh
+enggak bisa => tak boleh
+gak bisa => tak boleh
+gimana sih => macam mana ni
+kayak gini => macam ni
+kayak gitu => macam tu
+
+# [INDO_SLANG_WORDS]
+gue => min
+gw => min
+lo => korang
+lu => korang
+lu orang => korang
+banget => sangat
+nggak => tak
+enggak => tak
+gak => tak
+bikin => buat
+cobain => cuba
+doang => sahaja
+gimana => macam mana
+kayak => macam
+aja => saja
+makasih => terima kasih
+beneran => betul-betul
+mantul => mantap betul
+santuy => santai
+mager => malas gerak
+gabut => bosan
+kepo => ingin tahu
+lebay => berlebihan
+baper => terbawa perasaan
+nyokap => mak
+bokap => ayah
+nongkrong => lepak
+ngobrol => bersembang
+nggak usah => tak payah
+udah => sudah
+emangnya => memangnya
+
+# [FORBIDDEN_SLANG_AND_NSFW]
+gue, gw, lo, lu, banget, nggak, enggak, gak, bikin, cobain, doang, gimana, kayak, beneran, mantul, santuy, mager, gabut, kepo, lebay, baper, cikgu, jancok, kontol, memek, ngentot, bokep, slot, gacor, rtp, judi, kasino, fuck, shit, bitch, asshole, nsfw, porn

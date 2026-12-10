@@ -1,0 +1,163 @@
+name: V11 - Telegram Group Dynamic Community Discussion (Every 2 Days Staggered MYT)
+
+on:
+#  schedule:
+    # Putaran masa sebulan (2 hari sekali sahaja antara jam 07:35 hingga 23:35 MYT pada minit :35)
+    # Tarikh ganjil/selang 2 hari dalam sebulan dengan jam MYT berbeza:
+    # 07:35 MYT = 23:35 UTC (hari sebelumnya)
+#    - cron: "35 23 1,19 * *"
+    # 09:35 MYT = 01:35 UTC
+#    - cron: "35 1 4,22 * *"
+    # 11:35 MYT = 03:35 UTC
+#    - cron: "35 3 6,24 * *"
+    # 13:35 MYT = 05:35 UTC
+#    - cron: "35 5 8,26 * *"
+    # 15:35 MYT = 07:35 UTC
+#    - cron: "35 7 10,28 * *"
+    # 17:35 MYT = 09:35 UTC
+#    - cron: "35 9 12,30 * *"
+    # 19:35 MYT = 11:35 UTC
+#    - cron: "35 11 14 * *"
+    # 21:35 MYT = 13:35 UTC
+#    - cron: "35 13 16 * *"
+    # 23:35 MYT = 15:35 UTC
+#    - cron: "35 15 18 * *"
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Jalankan dalam mod simulasi (--dry-run)?"
+        required: true
+        default: false
+        type: boolean
+      lang:
+        description: "Bahasa pilihan (kosongkan untuk putaran automatik 70% BM / 30% EN):"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - "BM"
+          - "EN"
+      source:
+        description: "Sumber pilihan (kosongkan untuk giliran automatik):"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - "REDDIT_COMMUNITY"
+          - "PSX_PLACE_FORUM"
+          - "WIKIPEDIA_API"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: v11-telegram-group-discussion-lock
+  cancel-in-progress: false
+
+jobs:
+  telegram-group-discussion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      TZ: Asia/Kuala_Lumpur
+      PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+      TELEGRAM_ALL_KEY_JSON: ${{ secrets.TELEGRAM_ALL_KEY_JSON }}
+      PS2XX_TG_BOT_LINK: ${{ secrets.PS2XX_TG_BOT_LINK }}
+      PS2XX_TG_CHANNEL_ID: ${{ secrets.PS2XX_TG_CHANNEL_ID }}
+      PS2XX_TG_GROUP_ID: ${{ secrets.PS2XX_TG_GROUP_ID }}
+
+    steps:
+      - name: 1. Checkout Repositori & Pangkalan Data (.db)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 2. Sediakan Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 3. Cache Model GGUF (Kongsi dengan F06/B25 - Qwen3.5-4B-Q4_K_M)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-qwen35-4b-vlm-v1
+
+      - name: 4. Pulihkan / Simpan Cache Pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-qwen35-prod-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-qwen35-prod-
+
+      - name: 5. Pasang Kebergantungan Python & llama-cpp-python (CPU Wheel)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.8" "huggingface-hub>=0.28.0"
+
+      - name: 6. Terbitkan Topik Perbincangan Dinamik ke Telegram Group (V11)
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          if [ -n "${{ inputs.lang }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --lang ${{ inputs.lang }}"
+          fi
+          if [ -n "${{ inputs.source }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --source ${{ inputs.source }}"
+          fi
+          python3 live-engine-telegram/V11_telegram_group_discussion_poster.py $EXTRA_ARGS
+
+      - name: 7. Auto-Commit & Sync Lejar SQLite V11 (.db) ke GitHub
+        if: always() && inputs.dry_run != true
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 -c '
+          import glob, os, sqlite3
+          for db_file in glob.glob("data/ps2_telegram_group_discussions*.db"):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+
+          git add -f data/ps2_telegram_group_discussions*.db 2>/dev/null || true
+
+          if ! git diff --cached --quiet; then
+            git commit -m "cron(v11): sync telegram group discussion sqlite db [skip ci]"
+            for i in 1 2 3; do
+              git fetch origin main
+              if git rebase origin/main && git push origin main; then
+                echo "✅ Berjaya sync lejar V11 ke GitHub!"
+                exit 0
+              fi
+              git rebase --abort 2>/dev/null || true
+              sleep 3
+            done
+          else
+            echo "ℹ️ Tiada perubahan lejar V11 baharu untuk di-commit."
+          fi
+
+      - name: 8. Muat Naik Laporan JSON V11
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v11-telegram-group-discussion-report
+          path: temp/v11_last_telegram_group_discussion.json
+          retention-days: 7
+          if-no-files-found: ignore
