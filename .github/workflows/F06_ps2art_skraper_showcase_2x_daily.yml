@@ -40,7 +40,7 @@ permissions:
 jobs:
   publish-ps2-catalog-showcase:
     runs-on: ubuntu-latest
-    timeout-minutes: 95
+    timeout-minutes: 360
 
     env:
       TZ: Asia/Kuala_Lumpur
@@ -174,7 +174,7 @@ jobs:
             python3 live-engine-telegram/V06_telegram_skraper_showcase.py
           fi
 
-      - name: 11. Auto-Commit & Auto-Rebase Pangkalan Data Katalog, Shopee & Bluesky
+      - name: 11. Auto-Commit & Auto-Rebase Pangkalan Data Katalog, Shopee, Sosmed & Telegram
         if: always() && github.event.inputs.dry_run != 'true'
         run: |
           git config user.name "github-actions[bot]"
@@ -193,11 +193,22 @@ jobs:
                   if os.path.exists(j):
                       os.remove(j)
           '
-          git add data/ps2_skraper_catalog.db data/ps2_shopee_products.db data/ps2_bsky_skraper_history.db data/ps2_threads_skraper_history.db
+          git add -f data/*.db 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(ps2art+b06): update skraper catalog, shopee & bsky showcase db [skip ci]"
-            git pull --rebase origin main || true
-            git push origin HEAD:main
+            git commit -m "chore(ps2art+showcase): update catalog, shopee, sosmed & telegram db [skip ci]"
           else
             echo "Tiada perubahan baharu pada pangkalan data."
           fi
+          git reset --hard HEAD
+          git clean -fd
+          for i in 1 2 3; do
+            git fetch origin main
+            if git rebase origin/main && git push origin HEAD:main; then
+              echo "✅ Berjaya sync & push semua pangkalan data ke GitHub!"
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          echo "❌ Gagal push ke origin/main selepas 3 cubaan."
+          exit 1
