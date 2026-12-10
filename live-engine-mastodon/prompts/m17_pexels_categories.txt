@@ -1,0 +1,52 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - KATEGORI & KATA KUNCI PEXELS PELBAGAI GAYA (M17)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m17_pexels_categories.txt
+# ==============================================================================
+
+# [PS2_RETRO_CONSOLE]
+retro video game controller, playstation controller close up, vintage game console, retro arcade machine, crt television static, retro gaming room, classic joystick buttons, pixel art screen, retro handheld game, old tv screen glow
+
+# [CYBER_NEON_VIBE]
+cyberpunk neon street night, purple blue neon lights, neon city rain reflection, synthwave grid aesthetic, glowing neon sign night, futuristic neon corridor, neon arcade lights, night city bokeh lights, dark neon room setup, glowing rgb lights desk
+
+# [COZY_RAIN_NIGHT]
+raindrops on window night, cozy rainy night window, rain falling street lights, wet asphalt neon reflection, thunderstorm night city, misty forest rain, water droplets glass macro, rainy evening cafe window, cozy lamp rain night, puddle reflection night
+
+# [DESK_SETUP_MINIMAL]
+minimalist desk setup night, mechanical keyboard rgb typing, warm desk lamp workspace, dual monitor coding setup, aesthetic study desk night, computer monitor code screen, clean wooden desk lamp, headphones on desk, laptop dark room glow, modern home office night
+
+# [HARDWARE_TECH_MACRO]
+circuit board macro, microchip processor close up, computer hardware motherboard, server rack blinking lights, fiber optic glowing cables, vintage cassette tape player, vinyl record spinning turntable, analog synthesizer knobs, retro radio dial, hard drive internal disk
+
+# [COFFEE_CAFE_CHILL]
+pouring hot coffee cup, latte art morning light, espresso machine extraction, iced coffee glass condensation, cozy coffee shop corner, steaming tea cup window, warm cafe ambient light, coffee beans roasting, wooden table coffee book, night coffee cup desk
+
+# [LATE_NIGHT_DRIVE]
+night highway driving lights, dashboard car lights night, city tunnel lights driving, windshield rain night drive, urban overpass traffic trails, quiet night road streetlights, train window night city, empty street lamp fog, Tokyo night street walk, late night convenience store
+
+# [NATURE_CALM_ESCAPE]
+misty mountain sunrise, calm ocean waves sunset, peaceful green forest sunlight, waterfall tropical jungle, starry night sky milky way, drifting clouds timelapse, calm lake reflection morning, bamboo forest wind, autumn leaves falling slow, golden hour meadow breeze
+
+# [ASTRO_SPACE_COSMOS]
+night sky stars timelapse, crescent moon clouds night, aurora borealis night sky, telescope stargazing night, galaxy nebula space art, twilight horizon gradient, full moon ocean reflection, observatory dome night
+
+# [URBAN_ARCHITECTURE_NIGHT]
+modern city skyline dusk, glowing skyscraper windows night, quiet alleyway lantern night, bridge lights water reflection, train station platform night, glass building sunset reflection, neon storefront street, peaceful courtyard lantern
+
+# [BOOKS_AND_NOSTALGIA]
+flipping book pages warm light, old library wooden shelves, vintage Polaroid camera desk, handwritten notebook fountain pen, warm candle light dark room, antique clock gears macro, nostalgic living room lamp, retro bookshelf collection
+
+# [FOOD_AND_WARM_KITCHEN]
+sizzling street food wok, steaming bowl noodles night, baking bread warm oven, pouring tea teapot glass, night market warm lights, sizzling grill pan close up, warm kitchen morning sunlight
+
+# [OCEAN_AND_BEACH_CALM]
+turquoise waves beach aerial, sunset beach silhouettes waves, gentle tide sand shore, rocky coastline ocean spray, pier sunset calm sea, tropical palm trees sunset breeze
+
+# [ABSTRACT_LIGHT_MOTION]
+bokeh lights abstract motion, prism light refraction rainbow, smoke ink water slow motion, glowing particles dark background, lava lamp glowing bubbles, geometric light shadows wall
+
+# [WORKSHOP_AND_CRAFT]
+soldering electronic circuit board, mechanical watch gears repair, woodworking hand plane shavings, pottery wheel clay hands, camera lens aperture blades, artist desk brushes warm light
+
+# [MORNING_SUNLIGHT_PEACE]
+sunbeams through window curtains, morning mist river valley, dew drops on green leaves, golden sunrise over hills, peaceful balcony morning coffee, soft morning light bedroom

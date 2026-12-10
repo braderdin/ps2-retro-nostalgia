@@ -228,6 +228,35 @@ jobs:
           fi
           eval "python3 live-engine-threads/T17_threads_reels_persona_poster.py $EXTRA_ARGS"
 
+      - name: 10D. Terbitkan Video Reels Menegak ke Mastodon (M17 - Tunggu 30 Saat Selepas Threads)
+        id: mastodon_reels_post
+        if: always()
+        env:
+          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+          PS2N_PEXELS_API_KEY: ${{ secrets.PS2N_PEXELS_API_KEY }}
+          PS2N_MASTODON_CLIENT_SECRET: ${{ secrets.PS2N_MASTODON_CLIENT_SECRET }}
+          PS2N_MASTODON_CLIENT_KEY: ${{ secrets.PS2N_MASTODON_CLIENT_KEY }}
+          PS2N_MASTODON_ACCESS_TOKEN: ${{ secrets.PS2N_MASTODON_ACCESS_TOKEN }}
+          PS2N_MASTODON_INSTANCE_URL: ${{ secrets.PS2N_MASTODON_INSTANCE_URL }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 30 saat selepas Threads sebelum siaran Mastodon Reels (M17)..."
+            sleep 30
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.force_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force"
+          fi
+          if [ -n "${{ inputs.query }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --query \"${{ inputs.query }}\""
+          fi
+          if [ -n "${{ inputs.promo_mode }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --promo-mode ${{ inputs.promo_mode }}"
+          fi
+          eval "python3 live-engine-mastodon/M17_mastodon_reels_persona_poster.py $EXTRA_ARGS"
+
       - name: 11. Auto-Commit & Sync Pangkalan Data SQLite (.db) ke GitHub (Auto-Rebase Safe)
         if: always() && inputs.dry_run != true
         run: |

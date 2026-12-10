@@ -22,9 +22,9 @@ on:
         default: false
         type: boolean
       limit:
-        description: "Bilangan balasan maksimum (lalai: 20):"
+        description: "Bilangan balasan maksimum (lalai: 10):"
         required: true
-        default: "20"
+        default: "10"
         type: string
 
 permissions:
