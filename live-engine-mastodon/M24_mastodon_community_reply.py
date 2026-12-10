@@ -422,6 +422,16 @@ def strip_html_tags(raw_html: str) -> str:
     return re.sub(r"\s+", " ", txt).strip()
 
 
+_RE_EN_STOPWORDS = re.compile(
+    r"\b(?:the|and|with|for|from|this|that|these|those|have|has|had|was|were|are|you|your|their|our|just|what|when|where|how|why|into|about|which|would|could|should|been|being|also|more|than|very|some|into|over|after|before)\b",
+    re.IGNORECASE,
+)
+_RE_EURO_NON_EN = re.compile(
+    r"\b(?:les|des|une|dans|pour|avec|sur|mais|vous|nous|est|sont|noticias|para|con|por|los|las|una|del|como|pero|und|der|die|das|mit|für|ist|sind|che|non|per|con|sono|della|degli|alla)\b",
+    re.IGNORECASE,
+)
+
+
 def classify_post_tier_and_reply_lang(
     text_blob: str,
     acct: str = "",
@@ -429,11 +439,10 @@ def classify_post_tier_and_reply_lang(
     default_tier: str = "TIER_2_MALAYSIA",
 ) -> Optional[Tuple[str, str]]:
     """
-    Mengelaskan pos kepada (tier, reply_lang):
-    - Jika pos dalam Bahasa Melayu, Indonesia, atau serantau Asia Tenggara (Brunei,
-      Sabah, Sarawak, dll.) -> reply_lang = 'BM' (balas dalam Bahasa Melayu).
-    - Jika pos dalam Bahasa Inggeris atau bahasa antarabangsa lain -> reply_lang = 'EN'.
-    - Memulangkan None jika isu sensitif/toksik/spam dikesan.
+    Mengelaskan pos kepada (tier, reply_lang) dengan perbandingan tepat kata tugas BM vs EN:
+    - Jika pos dominan Bahasa Melayu / Indonesia / serantau -> reply_lang = 'BM'.
+    - Jika pos dominan Bahasa Inggeris -> reply_lang = 'EN' (walaupun akaun dari Malaysia).
+    - Menolak berita bahasa Eropah bukan Inggeris serta isu sensitif.
     """
     combined = f"{acct} {text_blob}".strip()
     if not combined or len(text_blob.strip()) < 6:
@@ -441,32 +450,50 @@ def classify_post_tier_and_reply_lang(
     if FILTERS_BUNDLE["re_sensitive"].search(combined):
         return None
 
+    clean_text_only = re.sub(r"https?://\S+|#\w+|@[A-Za-z0-9._-]+", " ", text_blob).lower()
     low = combined.lower()
     acct_low = acct.lower()
-    malay_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_malay"].finditer(low)})
+    l_code = lang_hint.lower().strip()
+
+    if l_code in ("fr", "es", "de", "it", "pt", "nl", "ru", "ja", "ko", "zh", "ar"):
+        return None
+
+    malay_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_malay"].finditer(clean_text_only)})
+    en_hits = len({m.group(0).lower() for m in _RE_EN_STOPWORDS.finditer(clean_text_only)})
+    euro_hits = len({m.group(0).lower() for m in _RE_EURO_NON_EN.finditer(clean_text_only)})
     my_loc_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_my_loc"].finditer(low)})
     id_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_id_loc"].finditer(low)})
     sea_hits = len({m.group(0).lower() for m in FILTERS_BUNDLE["re_sea"].finditer(low)})
 
+    if euro_hits >= 2 and malay_hits == 0 and en_hits <= 1:
+        return None
+
     is_id_domain = (".my.id" in acct_low) or bool(re.search(r"\.id(?:\b|$)", acct_low))
     has_dot_my = (not is_id_domain) and bool(re.search(r"\.my(?:\b|$)", acct_low))
-    l_code = lang_hint.lower().strip()
 
-    # 1. Melayu & Serantau (Brunei, Sabah, Sarawak) -> Balas BM
-    if (l_code == "ms" or malay_hits >= 2 or sea_hits >= 1) and id_hits == 0 and not is_id_domain:
+    # Tentukan sama ada teks sebenar adalah BM atau EN
+    is_bm_dominant = (
+        l_code in ("ms", "id")
+        or (malay_hits >= 3 and malay_hits >= en_hits)
+        or (malay_hits >= 2 and en_hits <= 1)
+        or (sea_hits >= 1 and en_hits <= 1)
+    )
+
+    # 1. Melayu & Serantau (BM dominan, bukan Indonesia) -> Balas BM
+    if is_bm_dominant and id_hits == 0 and not is_id_domain:
         return "TIER_1_MELAYU", "BM"
 
-    # 2. Malaysia (Bahasa Melayu atau Inggeris)
+    # 2. Malaysia (Melayu atau Inggeris) -> Bahasa balasan ikut bahasa pos (BM atau EN)
     if has_dot_my or (my_loc_hits >= 1 and not is_id_domain):
-        r_lang = "BM" if (malay_hits >= 1 or l_code == "ms") else "EN"
+        r_lang = "BM" if is_bm_dominant else "EN"
         return "TIER_2_MALAYSIA", r_lang
 
     # 3. Sedikit Indonesia -> Balas BM (Bahasa Melayu Malaysia)
     if is_id_domain or id_hits >= 1 or l_code == "id":
         return "TIER_3_INDONESIA", "BM"
 
-    # 4. Antarabangsa (English atau bahasa asing lain) -> Balas EN
-    if default_tier in ("TIER_1_MELAYU", "TIER_2_MALAYSIA") and malay_hits >= 1:
+    # 4. Antarabangsa (English) -> Balas EN
+    if default_tier in ("TIER_1_MELAYU", "TIER_2_MALAYSIA") and is_bm_dominant:
         return "TIER_2_MALAYSIA", "BM"
 
     return "TIER_4_INTERNATIONAL", "EN"
@@ -1076,13 +1103,31 @@ def generate_dynamic_keywords_stateless(
         )
         raw_out = _call_llm_stateless_single_task(llm, sys_kw, usr_kw, mood)
         cleaned = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", raw_out, flags=re.IGNORECASE).strip()
+        items: List[Any] = []
         m = re.search(r"\{[\s\S]*\}", cleaned)
-        if not m:
-            continue
-        try:
-            obj = json.loads(m.group(0))
-            items = obj.get("keywords") or []
-        except Exception:
+        if m:
+            try:
+                obj = json.loads(m.group(0))
+                items = obj.get("keywords") or []
+            except Exception:
+                items = []
+        if not items:
+            for pair_m in re.finditer(r'\{\s*"t"\s*:\s*"([^"]+)"\s*,\s*"k"\s*:\s*"([^"]+)"\s*\}', cleaned):
+                items.append({"t": pair_m.group(1), "k": pair_m.group(2)})
+        if not items:
+            arr_m = re.search(r"\[[\s\S]*\]", cleaned)
+            if arr_m:
+                try:
+                    arr_obj = json.loads(arr_m.group(0))
+                    if isinstance(arr_obj, list):
+                        for elem in arr_obj:
+                            if isinstance(elem, str):
+                                items.append({"t": "TIER_1_MELAYU", "k": elem})
+                            elif isinstance(elem, dict):
+                                items.append(elem)
+                except Exception:
+                    pass
+        if not items:
             continue
 
         for it in items:
@@ -1093,7 +1138,19 @@ def generate_dynamic_keywords_stateless(
                 t_val = "TIER_1_MELAYU"
             kw = re.sub(r"[^A-Za-z0-9\s]", " ", str(it.get("k") or "")).strip().lower()
             kw = re.sub(r"\s+", " ", kw)
-            if len(kw) < 3 or len(kw) > 32 or len(kw.split()) > 3:
+            _ambiguous_my_map = {
+                "proton": ["proton wira", "proton saga", "proton perdana", "proton emas"],
+                "sabah": ["kota kinabalu sabah", "gunung kinabalu sabah", "sabah sarawak"],
+                "perak": ["ipoh perak", "negeri perak"],
+                "laptop": ["komputer riba", "laptop malaysia"],
+                "parcel": ["parcel shopee", "tunggu parcel"],
+                "bundle": ["kedai bundle", "bundle malaysia"],
+                "linux": ["komuniti linux", "linux malaysia"],
+                "kucing": ["kucing oyen", "anak bulus"],
+            }
+            if kw in _ambiguous_my_map:
+                kw = random.choice(_ambiguous_my_map[kw])
+            if len(kw) < 3 or len(kw) > 34 or len(kw.split()) > 4:
                 continue
             if kw in seen_norms or kw in active_100:
                 continue
@@ -1134,6 +1191,23 @@ def _preserve_case(matched: str, replacement: str) -> str:
 
 
 _RE_TITLE_ABBR_END = re.compile(r"\b(?:dr|en|pn|cik|ir|prof|tn|hj|hjh|st|mt)\.$", re.IGNORECASE)
+_RE_CLICHE_OPENERS = re.compile(
+    r"^(?:"
+    r"that['’]?s\s+(?:a|an|such|really|quite|so|truly|hilarious)|"
+    r"that\s+sounds\s+(?:like|really|so|truly)|"
+    r"it['’]?s\s+(?:fascinating|truly|really|amazing|great|wonderful)|"
+    r"it\s+is\s+(?:truly|absolutely|really|fascinating|wonderful|great|amazing)|"
+    r"it['’]?s\s+(?:wonderful|great)|"
+    r"what\s+a\s+(?:fascinating|great|wonderful|cool|fun|lovely|nice)|"
+    r"menarik\s+perkongsian|wah,\s*memang|kongsi\s+tips|salam\s+sejahtera"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_opening_prefix(text: str, num_words: int = 2) -> str:
+    words = re.findall(r"[a-zA-Z0-9'’]+", (text or "").lower())
+    return " ".join(words[:num_words])
 
 
 def _clean_and_validate_reply(
@@ -1142,6 +1216,8 @@ def _clean_and_validate_reply(
     self_ref: str,
     gender: str,
     allow_gaming_terms: bool,
+    allow_malaysia_mention: bool = False,
+    recent_openers: Optional[List[str]] = None,
 ) -> Optional[str]:
     txt = re.sub(r"<think>[\s\S]*?(?:</think>|$)", "", raw_text or "", flags=re.IGNORECASE).strip()
     txt = re.sub(r"```[a-zA-Z]*\s*|```\s*", "", txt)
@@ -1166,6 +1242,18 @@ def _clean_and_validate_reply(
 
     if not txt or len(txt) < REPLY_MIN_CHARS:
         return None
+    if _RE_CLICHE_OPENERS.search(txt):
+        return None
+    if recent_openers:
+        op_prefix = _extract_opening_prefix(txt, 2)
+        if op_prefix and op_prefix in recent_openers:
+            return None
+    if not allow_malaysia_mention:
+        txt = re.sub(r"\s+(?:in|for|across|around|di|ke|dari)\s+Malaysia\b", "", txt, flags=re.IGNORECASE)
+        txt = re.sub(r"\bMalaysia['’]?s\s+", "", txt, flags=re.IGNORECASE)
+        txt = re.sub(r"\bMalaysian\s+", "", txt, flags=re.IGNORECASE)
+        txt = re.sub(r"\s+,", ",", txt)
+        txt = re.sub(r"\s+", " ", txt).strip()
     if FILTERS_BUNDLE["re_sensitive"].search(txt):
         return None
     if not allow_gaming_terms and _RE_UNSOLICITED_GAMING.search(txt):
@@ -1187,21 +1275,30 @@ def _clean_and_validate_reply(
 def _build_safe_fallback_reply(post_text: str, reply_lang: str, self_ref: str, gender: str) -> str:
     low = post_text.lower()
     if reply_lang == "EN":
+        en_pool = [
+            "Reading details like this always adds good context to how things are progressing. Which part stood out most to you?",
+            "Seeing practical updates shared straight from hands-on experience makes a big difference. How long have you been following this?",
+            "Good points raised here, especially looking at how everyday habits and tools fit together. What are you planning to try next?",
+            "Nice snapshot of the moment, definitely brings a calm break to the feed. How has your day been shaping up so far?",
+        ]
         if any(k in low for k in ("space", "nasa", "astronomy", "science")):
-            return "Always fascinating reading updates on space and science discoveries like this. What aspect caught your interest most?"
-        if any(k in low for k in ("ai", "llm", "linux", "code", "open source", "tech")):
-            return "Really interesting take on how these tools and setups are evolving right now. Have you tried this in your daily workflow yet?"
-        if any(k in low for k in ("coffee", "food", "cat", "pet", "weekend")):
-            return "Such a pleasant and wholesome share, definitely brings a nice vibe to the timeline. How is your week going so far?"
-        return "Interesting perspective to read today, always great seeing thoughtful updates like this on Mastodon. What inspired this post?"
+            return "Space and astronomy updates always put daily routines into a wider perspective. Which mission or discovery are you watching closest?"
+        if any(k in low for k in ("ai", "llm", "linux", "code", "open source", "tech", "retro", "crt", "ps2")):
+            return "Hands-on hardware and software tinkering like this keeps classic and modern setups fun to explore. How is it running for you so far?"
+        return random.choice(en_pool)
 
-    if any(k in low for k in ("pc", "gpu", "laptop", "ai", "llm", "linux", "teknologi", "gajet")):
+    bm_pool = [
+        f"Baca catatan santai macam ni buat hari rasa lebih ringan, {self_ref} pun suka tengok perkongsian harian yang bersahaja. Macam mana suasana hari ni?",
+        f"Seronok tengok perkembangan dan pengalaman yang dikongsikan ni, banyak benda kecil yang boleh dijadikan panduan. Apa rancangan seterusnya?",
+        f"Santai betul suasana yang diceritakan tu, sesuai sangat untuk ambil masa bertenang sekejap. Selalu luangkan masa macam ni ke?",
+    ]
+    if any(k in low for k in ("pc", "gpu", "laptop", "ai", "llm", "linux", "teknologi", "gajet", "ps2", "retro")):
         sapa = " bro" if gender == "LELAKI" else ""
-        return f"Menarik perkongsian tentang teknologi dan setup ni{sapa}, {self_ref} pun suka ikuti perkembangan semasa macam ni. Selalu guna untuk tugasan apa sekarang?"
+        return f"Perkembangan teknologi dan setup macam ni memang seronok diikuti{sapa}, {self_ref} pun suka tengok hasil kerja kemas begini. Guna untuk projek apa sekarang?"
     if any(k in low for k in ("makan", "nasi", "roti", "mamak", "kopi", "teh", "sarapan", "sedap")):
         sapa_w = " sis" if gender == "WANITA" else ""
-        return f"Nampak menyelerakan betul hidangan tu{sapa_w}, {self_ref} pun rasa berselera bila tengok. Kat kawasan mana tu, memang sesuai untuk santai?"
-    return f"Menarik juga perkongsian santai kali ni, {self_ref} pun tumpang seronok baca cerita macam ni. Macam mana perkembangan hari ni?"
+        return f"Hidangan dan minuman santai macam ni memang kena dengan selera{sapa_w}, {self_ref} pun rasa berselera bila tengok. Port biasa singgah ke tu?"
+    return random.choice(bm_pool)
 
 
 def generate_community_reply_stateless(
@@ -1210,10 +1307,12 @@ def generate_community_reply_stateless(
     post_item: Dict[str, Any],
     prompts_bundle: Dict[str, str],
     date_only_ctx: str,
+    recent_openers: Optional[List[str]] = None,
 ) -> Tuple[str, str]:
     reply_lang = str(post_item.get("reply_lang") or "BM")
     self_ref = "I" if reply_lang == "EN" else random.choice(["saya", "min"])
     gender = str(post_item.get("gender") or "NEUTRAL")
+    acct = str(post_item.get("author_acct") or "")
     post_text = str(post_item.get("text") or "").strip()
     ocr_summary = str(post_item.get("ocr_summary") or "").strip()
     c_title = str(post_item.get("card_title") or "").strip()
@@ -1221,6 +1320,7 @@ def generate_community_reply_stateless(
 
     full_blob = f"{post_text} {ocr_summary} {c_title} {c_desc}"
     is_gaming = bool(_RE_SOURCE_IS_GAMING.search(full_blob))
+    allow_malaysia = bool(FILTERS_BUNDLE["re_my_loc"].search(f"{acct} {full_blob}")) or bool(re.search(r"\.my(?:\b|$)", acct.lower()))
 
     if reply_lang == "EN":
         sys_prompt = prompts_bundle["reply_en_system"].format(
@@ -1243,12 +1343,15 @@ def generate_community_reply_stateless(
 
     link_part = f"\nRingkasan Pautan: {c_title} - {c_desc}" if (c_title or c_desc) else ""
     ocr_part = f"\nBacaan Visual / Video OCR M07: {ocr_summary}" if ocr_summary else ""
+    avoid_open_txt = ", ".join(f"'{o}'" for o in (recent_openers or [])[-8:])
+    avoid_open_line = f"Elakkan mulakan ayat dengan frasa ini: {avoid_open_txt}\n" if avoid_open_txt else ""
     usr_prompt = (
         f"Rujukan Hari & Bulan: {date_only_ctx}\n"
-        f"Peringkat: {post_item.get('tier')} | Bahasa Balasan Wajib: {reply_lang}\n"
+        f"Bahasa Balasan Wajib: {reply_lang}\n"
+        f"{avoid_open_line}"
         f"Hantaran Penulis: \"{post_text}\"{link_part}{ocr_part}\n\n"
-        f"Fikirkan dalam <think>...</think> supaya balasan ceria, neutral, dan menepati topik, "
-        f"kemudian tulis 1 hingga 2 ayat balasan dalam bahasa {reply_lang} ({REPLY_MIN_CHARS}-{REPLY_MAX_CHARS} aksara):"
+        f"Fikirkan dalam <think>...</think> supaya balasan neutral, terus merujuk isi sumber tanpa meniru mana-mana templat pembuka, "
+        f"dan jangan sebut Malaysia kecuali disebut dalam hantaran penulis. Kemudian tulis 1 hingga 2 ayat balasan dalam bahasa {reply_lang} ({REPLY_MIN_CHARS}-{REPLY_MAX_CHARS} aksara):"
     )
 
     for _ in range(1, 5):
@@ -1259,6 +1362,8 @@ def generate_community_reply_stateless(
             self_ref=self_ref,
             gender=gender,
             allow_gaming_terms=is_gaming,
+            allow_malaysia_mention=allow_malaysia,
+            recent_openers=recent_openers,
         )
         if fitted:
             return fitted, self_ref
@@ -1491,11 +1596,37 @@ class MastodonCommunityReplyClient:
                         _ingest_status(st, tier_hint)
             time.sleep(0.12)
 
+        # Sapuan khusus garis masa hashtag spesifik Malaysia & Melayu sahaja
+        my_hashtags_sweep = [
+            "Malaysia", "KualaLumpur", "Selangor", "PulauPinang", "Penang", "JohorBahru",
+            "Sarawak", "Kuching", "KotaKinabalu", "GunungKinabalu", "SabahSarawak",
+            "Kelantan", "Terengganu", "Melaka", "IpohPerak", "NegeriPerak",
+            "Putrajaya", "Cyberjaya", "Melayu", "BahasaMelayu",
+            "NasiLemak", "TehTarik", "RotiCanai", "Mamak", "KopiLokal", "Kopitiam",
+            "LepakSantai", "MakanSedap", "JalanJalanCariMakan",
+            "PS2Malaysia", "RetroMalaysia", "PeroduaMyvi", "Myvi",
+            "ProtonSaga", "ProtonWira", "ProtonX50", "ProtonEmas",
+            "KucingOyen", "AnakBulus", "RakitPC", "GajetMY", "KomunitiMY",
+        ]
+        random.shuffle(my_hashtags_sweep)
+        for h_tag in my_hashtags_sweep[:24]:
+            if len(by_tier["TIER_1_MELAYU"]) + len(by_tier["TIER_2_MALAYSIA"]) >= target_pool_size:
+                break
+            t_default = "TIER_1_MELAYU" if h_tag.lower() in {
+                "melayu", "bahasamelayu", "nasilemak", "tehtarik", "roticanai", "mamak",
+                "kopilokal", "kopitiam", "lepaksantai", "makansedap", "kucingoyen", "anakbulus", "rakitpc"
+            } else "TIER_2_MALAYSIA"
+            code_ht, data_ht = self._get_json(f"/api/v1/timelines/tag/{quote(h_tag)}", params={"limit": 30})
+            if code_ht == 200 and isinstance(data_ht, list):
+                for st in cast(List[Dict[str, Any]], data_ht):
+                    _ingest_status(st, t_default)
+            time.sleep(0.09)
+
         # Tambah dari Home Timeline (komuniti yang telah di-follow oleh M22)
         code_h, data_h = self._get_json("/api/v1/timelines/home", params={"limit": 40})
         if code_h == 200 and isinstance(data_h, list):
             for st in cast(List[Dict[str, Any]], data_h):
-                _ingest_status(st, "TIER_1_MELAYU")
+                _ingest_status(st, "TIER_4_INTERNATIONAL")
 
         # Susun mengikut keutamaan BM dahulu pada setiap tier, kemudian 1 -> 2 -> 3 -> 4
         ordered: List[Dict[str, Any]] = []
@@ -1603,17 +1734,55 @@ def main() -> int:
             del llm_kw
             gc.collect()
 
-        # Tambah beberapa kata kunci sauh mengikut keutamaan jika hasil LLM < 14
-        anchor_seeds: List[Tuple[str, str]] = [
-            ("nasi lemak", "TIER_1_MELAYU"),
-            ("teh tarik", "TIER_1_MELAYU"),
-            ("balik kerja", "TIER_1_MELAYU"),
-            ("malaysia", "TIER_2_MALAYSIA"),
-            ("ps2 malaysia", "TIER_2_MALAYSIA"),
-            ("retro gaming indonesia", "TIER_3_INDONESIA"),
-            ("playstation 2", "TIER_4_INTERNATIONAL"),
-            ("retrogaming", "TIER_4_INTERNATIONAL"),
+        # Pelbagaikan kata kunci carian spesifik Malaysia merentasi 12+ kategori (tiada kata tunggal kabur)
+        broad_category_pool: List[Tuple[str, str]] = [
+            # 1. Makanan & Kopi Malaysia (BM)
+            ("nasi lemak", "TIER_1_MELAYU"), ("roti canai", "TIER_1_MELAYU"), ("teh tarik", "TIER_1_MELAYU"),
+            ("kopi ais", "TIER_1_MELAYU"), ("kedai mamak", "TIER_1_MELAYU"), ("nasi kandar", "TIER_1_MELAYU"),
+            ("kopitiam", "TIER_1_MELAYU"), ("sarapan pagi", "TIER_1_MELAYU"), ("makan malam", "TIER_1_MELAYU"),
+            ("pisang goreng", "TIER_1_MELAYU"), ("keropok lekor", "TIER_1_MELAYU"), ("air batu campur", "TIER_1_MELAYU"),
+            ("nasi kerabu", "TIER_1_MELAYU"), ("mee goreng mamak", "TIER_1_MELAYU"),
+            # 2. Automotif Spesifik Malaysia (Proton & Perodua)
+            ("proton wira", "TIER_2_MALAYSIA"), ("proton saga", "TIER_2_MALAYSIA"),
+            ("proton perdana", "TIER_2_MALAYSIA"), ("proton emas", "TIER_2_MALAYSIA"),
+            ("proton x50", "TIER_2_MALAYSIA"), ("proton persona", "TIER_2_MALAYSIA"),
+            ("perodua myvi", "TIER_2_MALAYSIA"), ("perodua bezza", "TIER_2_MALAYSIA"), ("perodua axia", "TIER_2_MALAYSIA"),
+            # 3. Negeri & Lokasi Spesifik Malaysia (termasuk Sabah & Sarawak)
+            ("kota kinabalu sabah", "TIER_2_MALAYSIA"), ("gunung kinabalu sabah", "TIER_2_MALAYSIA"),
+            ("sabah sarawak", "TIER_2_MALAYSIA"), ("kundasang sabah", "TIER_2_MALAYSIA"),
+            ("kuching sarawak", "TIER_2_MALAYSIA"), ("kuala lumpur", "TIER_2_MALAYSIA"),
+            ("lembah klang", "TIER_2_MALAYSIA"), ("shah alam selangor", "TIER_2_MALAYSIA"),
+            ("pulau pinang", "TIER_2_MALAYSIA"), ("georgetown penang", "TIER_2_MALAYSIA"),
+            ("johor bahru", "TIER_2_MALAYSIA"), ("ipoh perak", "TIER_2_MALAYSIA"),
+            ("negeri perak", "TIER_2_MALAYSIA"), ("kota bharu kelantan", "TIER_2_MALAYSIA"),
+            ("kuala terengganu", "TIER_2_MALAYSIA"), ("bandar melaka", "TIER_2_MALAYSIA"),
+            ("kuantan pahang", "TIER_2_MALAYSIA"), ("alor setar kedah", "TIER_2_MALAYSIA"),
+            ("putrajaya", "TIER_2_MALAYSIA"), ("cyberjaya", "TIER_2_MALAYSIA"),
+            # 4. Teknologi, PC, AI & Gajet Malaysia (BM)
+            ("rakit pc", "TIER_1_MELAYU"), ("komputer riba", "TIER_1_MELAYU"), ("gajet malaysia", "TIER_1_MELAYU"),
+            ("telefon pintar", "TIER_1_MELAYU"), ("meja kerja", "TIER_1_MELAYU"),
+            ("komuniti linux", "TIER_1_MELAYU"), ("perisian terbuka", "TIER_1_MELAYU"),
+            # 5. Gaming & Retro Malaysia (BM/MY)
+            ("main game", "TIER_1_MELAYU"), ("layan game", "TIER_1_MELAYU"), ("konsol retro", "TIER_1_MELAYU"),
+            ("ps2 malaysia", "TIER_2_MALAYSIA"), ("retro malaysia", "TIER_2_MALAYSIA"), ("handheld gaming", "TIER_2_MALAYSIA"),
+            # 6. Sembang Harian, Peniaga Kecil & Gaya Hidup Malaysia (BM)
+            ("korang", "TIER_1_MELAYU"), ("lepak santai", "TIER_1_MELAYU"), ("balik kerja", "TIER_1_MELAYU"),
+            ("hujung minggu", "TIER_1_MELAYU"), ("hujan lebat", "TIER_1_MELAYU"), ("zaman sekolah", "TIER_1_MELAYU"),
+            ("shopee malaysia", "TIER_1_MELAYU"), ("lazada malaysia", "TIER_1_MELAYU"), ("parcel shopee", "TIER_1_MELAYU"),
+            ("kedai bundle", "TIER_1_MELAYU"), ("preloved malaysia", "TIER_1_MELAYU"), ("peniaga kecil", "TIER_1_MELAYU"),
+            # 7. Sukan, Kucing, Hiburan & Ilmu (BM)
+            ("badminton malaysia", "TIER_1_MELAYU"), ("harimau malaya", "TIER_2_MALAYSIA"), ("liga super malaysia", "TIER_2_MALAYSIA"),
+            ("kucing oyen", "TIER_1_MELAYU"), ("anak bulus", "TIER_1_MELAYU"), ("berkebun rumah", "TIER_1_MELAYU"),
+            ("filem melayu", "TIER_1_MELAYU"), ("lagu melayu", "TIER_1_MELAYU"), ("cadangan buku", "TIER_1_MELAYU"),
+            ("fakta sains", "TIER_1_MELAYU"), ("sejarah malaysia", "TIER_1_MELAYU"), ("penerokaan angkasa", "TIER_1_MELAYU"),
+            # 8. Nusantara & Antarabangsa (ID / EN)
+            ("retro gaming indonesia", "TIER_3_INDONESIA"), ("ps2 indonesia", "TIER_3_INDONESIA"),
+            ("playstation 2", "TIER_4_INTERNATIONAL"), ("retrogaming", "TIER_4_INTERNATIONAL"),
+            ("crt gaming", "TIER_4_INTERNATIONAL"), ("localllama", "TIER_4_INTERNATIONAL"),
+            ("space exploration", "TIER_4_INTERNATIONAL"), ("desk setup", "TIER_4_INTERNATIONAL"),
         ]
+        random.shuffle(broad_category_pool)
+        anchor_seeds = broad_category_pool[:32]
         seen_kw_set = {k for k, _ in keyword_plan}
         for ak, at in anchor_seeds:
             if ak not in seen_kw_set:
@@ -1674,6 +1843,7 @@ def main() -> int:
         llm_rep = load_qwen_llm()
         sent_rows: List[Dict[str, str]] = []
         session_authors: Set[str] = set()
+        recent_openers: List[str] = []
         mood_cursor = 0
         if last_mood_id:
             for i, m in enumerate(M24_4_MOOD_PRESETS):
@@ -1700,9 +1870,13 @@ def main() -> int:
                     post_item=item,
                     prompts_bundle=prompts_bundle,
                     date_only_ctx=date_only_ctx,
+                    recent_openers=recent_openers,
                 )
                 if not reply_txt:
                     continue
+                op_key = _extract_opening_prefix(reply_txt, 2)
+                if op_key:
+                    recent_openers.append(op_key)
 
                 pub_res = {"id": "DRY_RUN", "url": "DRY_RUN"}
                 if not args.dry_run:

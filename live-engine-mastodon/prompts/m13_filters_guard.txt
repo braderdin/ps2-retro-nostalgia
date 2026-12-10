@@ -1,0 +1,68 @@
+# ==============================================================================
+# PENAPIS ISU SENSITIF, SPAM & PEMETAAN BAHASA MELAYU MALAYSIA (M13)
+# ==============================================================================
+
+# [SENSITIVE_AND_TOXIC_TOKENS]
+kemalangan, nahas, langgar, terbabas, cedera, kecederaan, ambulans, kecemasan, banjir, tanah runtuh, kebakaran, gempa, tsunami, lemas, accident, fatal crash, earthquake, wildfire, mass shooting, disaster, meninggal, maut, mati, kematian, bunuh, dibunuh, jenazah, kubur, pengebumian, takziah, alfatihah, al-fatihah, tragedi, tragedy, tragic, terkorban, arwah, murder, suicide, funeral, passed away, kanser, cancer, icu, kritikal, tenat, bedah, pembedahan, hospital, wad, strok, kemurungan, murung, tertekan, menangis, depressed, depression, politik, politics, politician, pmx, anwar, rafizi, zahid, muhyiddin, hadi, sanusi, najib, mahathir, trump, biden, parlimen, parliament, pilihan raya, election, prk, pru, undi, kerajaan, pembangkang, umno, pas, dap, pkr, bersatu, amanah, madani, menteri, kabinet, demonstrasi, protes, rusuhan, boikot, jenayah, crime, polis, police, pdrm, mahkamah, court, hakim, rasuah, corruption, sprm, dadah, drugs, rompak, samun, curi, rogol, rape, cabul, penjara, prison, scam, scammer, gaduh, buli, gaza, palestin, palestine, israel, hamas, idf, ukraine, rusia, russia, perang, peperangan, war, bom, bomb, letupan, pengganas, terrorist, perkauman, rasis, racist, fitnah, murtad, kafir, debat agama, nsfw, 18+, porn, porno, lucah, bogel, nude, nudity, colmek, tetek, puki, kongkek, seks, pelacur, escort, onlyfans, kangkang, handjob, milf, diratah, slot, gacor, rtp, toto, parlay, judi, gambling, kasino, casino, along, pinjaman wang, babi, bodoh, bangang, sial, celaka, bangsat, anjing, pukimak, lancau, kimak, fuck, shit, bitch, asshole, bastard
+
+# [LOW_VALUE_PATTERNS]
+how much is this worth, price check, is this fake, authenticity check, for sale, thrift haul, wts, wtb, looking to buy, selling my, giveaway ends
+
+# [PHRASE_FIXES]
+nggak usah => tak payah
+gak usah => tak payah
+tidak usah => tak payah
+selamat sore => selamat petang
+sore hari => waktu petang
+apa kabar => apa khabar
+game ini => game ni
+teman-teman => kawan-kawan
+
+# [WORD_FIXES]
+ayo => jom
+yuk => jom
+bisa => boleh
+banget => sangat
+nggak => tak
+gak => tak
+enggak => tak
+ngak => tak
+udah => dah
+capek => penat
+kangen => rindu
+bareng => bersama
+nongkrong => lepak
+gimana => macam mana
+bentar => sekejap
+doang => sahaja
+aja => je
+bikin => buat
+gampang => senang
+cobain => cuba
+coba => cuba
+cocok => sesuai
+kalian => korang
+keren => hebat
+seru => menarik
+kayak => macam
+kalo => kalau
+pake => guna
+pakai => guna
+temen => kawan
+beneran => betul-betul
+emang => memang
+gue => saya
+gw => saya
+lu => korang
+loe => korang
+jadul => klasik
+rusak => rosak
+sore => petang
+deh => lah
+sih => pun
+dong => lah
+nih => ni
+tuh => tu
+maupun => mahupun
+kerusakan => kerosakan
+kepribadian => perwatakan

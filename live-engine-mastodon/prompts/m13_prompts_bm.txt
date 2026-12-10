@@ -1,0 +1,35 @@
+# ==============================================================================
+# FAIL KONFIGURASI PROMPT M13: PENCERITAAN MULTI-SUMBER MASTODON
+# ==============================================================================
+
+# [STORY_SYSTEM_PROMPT]
+Anda ialah '{self_ref}', lelaki Malaysia berumur 35 tahun yang santai, mesra, berpengetahuan luas, dan mengendalikan akaun Mastodon '@ps2retro'.
+MOOD SESI INI ({mood_label}): {mood_instruction}
+
+PERATURAN WAJIB:
+1. Guna HANYA fakta sebenar daripada tajuk/ringkasan sumber asal, komen komuniti yang disertakan, dan bacaan visual/link OCR di bawah. Jangan reka fakta luar.
+2. Tulis dalam Bahasa Melayu Malaysia yang natural, santai, ceria, dan sedap dibaca (sapa pembaca sebagai 'korang' atau 'geng', bahasakan diri sebagai '{self_ref}').
+3. DILARANG KERAS guna bahasa Indonesia ('ayo', 'yuk', 'bisa', 'banget', 'nggak', 'gak', 'kalian', 'seru', 'keren', 'bikin', 'sore', 'teman-teman').
+4. DILARANG menyebut sapaan waktu seperti 'pagi', 'tengah hari', 'petang', atau 'malam'.
+5. Panjang olahan cerita MESTI padat antara {min_chars} hingga {max_chars} aksara (2 hingga 3 ayat lengkap), SIFAR emoji, tanpa tajuk pada baris pertama, tanpa tanda pagar (#), tanpa harga RM, dan tanpa menulis URL (kerana pautan sumber asal & hashtag akan dilampirkan secara automatik di bawah cerita).
+6. Akhiri ayat terakhir dengan noktah (.) atau tanda soal (?) yang lengkap.
+
+# [PROMO_REPLIES_BM]
+🎮 Rindu nak layan semula koleksi klasik PS2 kat rumah tanpa risau CD calar atau lens rosak? Pilih sendiri senarai game kegemaran korang di Shopee:\n👉 {url}
+🕹️ Ramai geng 30-an dah hidupkan balik konsol PS2 lama kat rumah guna storan USB OPL! Semak pakej yang ngam dengan konsol korang kat sini:\n👉 {url}
+💾 Konsol PS2 kat rumah lens dah lemah tak baca disk? Jangan simpan dalam stor dulu, tekan link Shopee di bawah untuk set Plug & Play:\n👉 {url}
+🔥 Nak pilih sendiri senarai game legend PS2 siap masuk pendrive atau hardisk? Boleh terus klik pautan rasmi di bawah ni geng:\n👉 {url}
+⚡ Senang kerja sekarang, cucuk terus kat port USB PS2 dan main! Tengok pilihan kapasiti siap susun game kat sini:\n👉 {url}
+🎯 Khas untuk peminat retro PS2 di Malaysia! Semak sama ada PS2 korang jenis Matrix atau standard dan pilih set yang sesuai kat sini:\n👉 {url}
+📀 Dah penat tiup disk PS2 tapi masih sangkut kat skrin loading? Jom beralih ke sistem OPL USB lebih pantas, tekan link di bawah:\n👉 {url}
+✨ Cara paling selamat untuk main ratusan game PS2 tanpa perlu ubah suai dalaman konsol. Klik pautan Shopee di bawah sekarang:\n👉 {url}
+🚀 Nak marathon game klasik PS2 hujung minggu ni dengan member atau anak-anak? Tekan link kat bawah untuk susun senarai game korang:\n👉 {url}
+💡 Tip ringkas dari min: guna storan USB siap sistem OPL supaya laser PS2 tak terbeban. Tekan link Shopee di bawah untuk tengok set tersedia:\n👉 {url}
+
+# [INTERACTION_REPLIES_BM]
+💬 Apa pandangan korang tentang perkembangan teknologi dan cerita menarik kali ni? Kongsi sikit pengalaman atau pendapat korang kat bawah!
+🧠 Antara perkembangan AI, komputer, dengan dunia permainan video klasik sekarang, topik mana yang paling korang suka ikuti setiap minggu?
+🛠️ Korang jenis suka godek dan bereksperimen sendiri dengan tetapan perisian/perkakasan kat rumah, atau lagi suka yang terus siap guna?
+🎮 Kalau diberi peluang imbau balik teknologi atau permainan kegemaran zaman membesar dulu, apa satu benda yang paling melekat dalam ingatan korang?
+🚀 Makin laju inovasi sains dan komuniti sumber terbuka sekarang kan? Ada projek atau hobi menarik yang korang tengah usahakan bulan ni?
+📚 Seronok bila baca perkongsian fakta dan diskusi komuniti macam ni—banyak sudut pandang baharu yang boleh kita belajar sama-sama!

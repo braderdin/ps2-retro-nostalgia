@@ -1,0 +1,48 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - SUMBER MULTI-SALURAN M13 (56 SUBREDDIT, PSX, WIKI)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m13_sources_50subs.txt
+# ==============================================================================
+
+# [SUBREDDITS_50_PLUS]
+# --- Retro Console, PlayStation & Handhelds (16) ---
+ps2, ps2homebrew, PlayStation2, ps1, psx, psp, vita, retrogaming, RetroConsole, crtgaming, consolemodding, SBCGaming, anbernic, RG35XX, MiyooMini, retroid
+# --- PC Gaming, Indie & Game Design (10) ---
+pcgaming, IndieGaming, patientgamers, TrueGaming, emulation, pcsx2, RetroArch, gamecollecting, Handhelds, SteamDeck
+# --- Teknologi, IT, Linux & Homelab (12) ---
+technology, hardware, pcmasterrace, linux, linuxhardware, homelab, selfhosted, MechanicalKeyboards, battlestations, gadgets, cybersecurity, programming
+# --- AI, Local LLM & Perisian Terbuka (8) ---
+LocalLLaMA, artificial, MachineLearning, singularity, OpenAI, ChatGPT, opensource, Python
+# --- Sains, Angkasa & Kejuruteraan (5) ---
+space, astronomy, science, Futurology, engineering
+# --- Gaya Hidup Ceria, Kucing, Buku & Hobi (5) ---
+cozyplaces, Cats, Cooking, books, photography
+
+# [PSX_PLACE_FEEDS]
+https://www.psx-place.com/articles/index.rss
+https://www.psx-place.com/forums/-/index.rss
+
+# [WIKIPEDIA_TOPICS]
+PlayStation_2
+Emotion_Engine
+DualShock
+DVD
+Compact_Disc
+Cathode-ray_tube
+History_of_video_games
+Home_video_game_console
+Arcade_game
+Pixel_art
+Chiptune
+Artificial_intelligence
+Large_language_model
+Open-source_software
+Linux
+Supercomputer
+Voyager_1
+Voyager_2
+Apollo_11
+International_Space_Station
+Hubble_Space_Telescope
+James_Webb_Space_Telescope
+Mars_Exploration_Rover
+Synthetic_aperture_radar

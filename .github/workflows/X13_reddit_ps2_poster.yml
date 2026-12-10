@@ -57,7 +57,7 @@ permissions:
 jobs:
   publish-reddit-ps2-vision-post:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
 
     steps:
       - name: 0. Semak Kuota Harian QStash (Maksimum 2x Sehari MYT — Abaikan Larian Manual)
@@ -237,10 +237,29 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           else
-            echo "⏳ Menunggu 60 saat selepas Bluesky sebelum siaran Threads (T13)..."
-            sleep 60
+            echo "⏳ Menunggu 30 saat selepas Bluesky sebelum siaran Threads (T13)..."
+            sleep 30
           fi
           python3 live-engine-threads/T13_threads_reddit_story_poster.py $EXTRA_ARGS
+
+      - name: 9D. Terbit Hantaran Cerita Multi-Sumber ke Mastodon (M13 - Tunggu 30 Saat Selepas Threads)
+        id: mastodon_story_post
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
+        env:
+          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+          PS2N_MASTODON_CLIENT_SECRET: ${{ secrets.PS2N_MASTODON_CLIENT_SECRET }}
+          PS2N_MASTODON_CLIENT_KEY: ${{ secrets.PS2N_MASTODON_CLIENT_KEY }}
+          PS2N_MASTODON_ACCESS_TOKEN: ${{ secrets.PS2N_MASTODON_ACCESS_TOKEN }}
+          PS2N_MASTODON_INSTANCE_URL: ${{ secrets.PS2N_MASTODON_INSTANCE_URL }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          else
+            echo "⏳ Menunggu 30 saat selepas Threads sebelum siaran Mastodon (M13)..."
+            sleep 30
+          fi
+          python3 live-engine-mastodon/M13_mastodon_multi_source_story_poster.py $EXTRA_ARGS
 
       - name: 10. Hantar Laporan Siaran atau Amaran Ralat ke Telegram Channel (X12)
         if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
