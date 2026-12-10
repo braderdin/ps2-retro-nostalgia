@@ -1,0 +1,10 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - PENAPIS KESELAMATAN & KEUTAMAAN BOOST (M27)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m27_booster_filters_guard.txt
+# ==============================================================================
+
+# [REJECT_SENSITIVE_AND_SPAM]
+kemalangan, nahas, meninggal, maut, kematian, jenazah, kubur, takziah, tragedi, kanser, icu, strok, politik, politics, politician, pmx, anwar, rafizi, zahid, muhyiddin, hadi, sanusi, najib, mahathir, trump, biden, parlimen, pilihan raya, election, umno, pas, dap, pkr, jenayah, mahkamah, rasuah, sprm, dadah, rogol, penjara, scam, scammer, gaza, palestin, israel, ukraine, rusia, perang, war, bom, rasis, racist, nsfw, 18+, porn, porno, lucah, bogel, nude, slot, gacor, rtp, toto, parlay, judi, gambling, kasino, along, babi, bodoh, bangang, sial, celaka, pukimak, lancau, kimak, fuck, shit, bitch, asshole, bastard, promosi murah, klik link di bio, dropship
+
+# [BOOST_PRIORITY_KEYWORDS]
+ps2, playstation 2, playstation, ps1, psx, retro gaming, retrogaming, opl, open ps2 loader, fmcb, opentuna, fortuna, dualshock, memory card, crt, trinitron, anbernic, miyoo, pcsx2, retroarch, malaysia, kuala lumpur, selangor, penang, johor, kampung, teh tarik, nasi lemak, linux, homelab

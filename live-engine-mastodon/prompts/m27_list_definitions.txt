@@ -1,0 +1,14 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - DEFINISI SENARAI CURATED MASTODON (M27)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-mastodon/prompts/m27_list_definitions.txt
+# ==============================================================================
+
+# [MASTODON_LISTS]
+LIST_MY_COMMUNITY | Rakan Komuniti Malaysia | TIER_1_MELAYU, TIER_2_MALAYSIA | home
+LIST_RETRO_GAMING | Komuniti Retro & PS2 | TIER_3_INDONESIA, TIER_4_INTERNATIONAL | home
+
+# [SYNCED_LIVE_MY_HINTS]
+malaysia, selangor, kuala lumpur, penang, johor, perak, kelantan, terengganu, sabah, sarawak, melaka, kedah, pahang, putrajaya, cyberjaya, korang, geng, mamak, teh tarik, nasi lemak, .my
+
+# [SYNCED_LIVE_RETRO_HINTS]
+ps2, playstation, ps1, psx, retro, retrogaming, crtgaming, opl, fmcb, opentuna, handheld, anbernic, miyoo, emulation, console, linux, homelab
