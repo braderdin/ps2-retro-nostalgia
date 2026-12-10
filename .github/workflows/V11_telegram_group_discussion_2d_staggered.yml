@@ -1,5 +1,7 @@
 name: V11 - Telegram Group Dynamic Community Discussion (Every 2 Days Staggered MYT)
 
+run-name: ${{ inputs.trigger_source == 'qstash' && '[QSTASH] V11 - Telegram Group Discussion (2d Staggered)' || 'V11 - Telegram Group Discussion (Manual)' }}
+
 on:
 #  schedule:
     # Putaran masa sebulan (2 hari sekali sahaja antara jam 07:35 hingga 23:35 MYT pada minit :35)
@@ -25,6 +27,19 @@ on:
 
   workflow_dispatch:
     inputs:
+      trigger_source:
+        description: "Sumber pencetus (biarkan 'manual' jika klik sendiri di GitHub)"
+        required: false
+        default: "manual"
+        type: choice
+        options:
+          - manual
+          - qstash
+      force_run:
+        description: "Paksa larian segera (abaikan kuota harian & selang 2 hari)?"
+        required: false
+        default: false
+        type: boolean
       dry_run:
         description: "Jalankan dalam mod simulasi (--dry-run)?"
         required: true
@@ -71,23 +86,81 @@ jobs:
       PS2XX_TG_GROUP_ID: ${{ secrets.PS2XX_TG_GROUP_ID }}
 
     steps:
+      - name: 0. Semak Kuota Harian QStash (Maksimum 2x Sehari MYT — Abaikan Larian Manual)
+        id: check_daily_quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          FORCE_RUN: ${{ inputs.force_run }}
+          TRIGGER_SOURCE: ${{ inputs.trigger_source }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, json
+          from datetime import datetime, timezone, timedelta
+
+          trigger_src = str(os.getenv("TRIGGER_SOURCE", "manual")).strip().lower()
+          force_run = str(os.getenv("FORCE_RUN", "false")).strip().lower() == "true"
+
+          if trigger_src != "qstash" or force_run:
+              mode_txt = "FORCE_RUN" if force_run else "MANUAL (Klik Sendiri di GitHub)"
+              print(f"Mod Larian: {mode_txt} -> Bebas ujian, kuota QStash 2/2 tidak dikira.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                  f.write("allow_run=true\n")
+              raise SystemExit(0)
+
+          myt = timezone(timedelta(hours=8))
+          today_myt = datetime.now(myt).strftime("%Y-%m-%d")
+          current_run_id = int(os.getenv("RUN_ID", "0"))
+          url = "https://api.github.com/repos/braderdin/ps2-retro-nostalgia/actions/workflows/V11_telegram_group_discussion_2d_staggered.yml/runs?event=workflow_dispatch&per_page=30"
+          req = urllib.request.Request(url, headers={
+              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+              "Accept": "application/vnd.github+json",
+          })
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          qstash_runs_today = []
+          for r in data.get("workflow_runs", []):
+              rid = int(r.get("id", 0))
+              if rid == current_run_id:
+                  continue
+              if r.get("conclusion") in ("cancelled", "startup_failure"):
+                  continue
+              run_label = f"{r.get('name', '')} {r.get('display_title', '')}"
+              if "[QSTASH]" not in run_label:
+                  continue
+              created_utc = datetime.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+              if created_utc.astimezone(myt).strftime("%Y-%m-%d") == today_myt:
+                  qstash_runs_today.append(rid)
+
+          count_today = len(qstash_runs_today)
+          print(f"Tarikh MYT: {today_myt} | Larian QStash sahaja hari ini: {count_today}/2 (Larian manual diabaikan)")
+          allow = "true" if count_today < 2 else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"allow_run={allow}\n")
+          PY
+
       - name: 1. Checkout Repositori & Pangkalan Data (.db)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: 2. Sediakan Python 3.12
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: 3. Cache Model GGUF (Kongsi dengan F06/B25 - Qwen3.5-4B-Q4_K_M)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: hf-qwen35-4b-vlm-v1
 
       - name: 4. Pulihkan / Simpan Cache Pip
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
@@ -96,16 +169,21 @@ jobs:
             ${{ runner.os }}-pip-qwen35-prod-
 
       - name: 5. Pasang Kebergantungan Python & llama-cpp-python (CPU Wheel)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.8" "huggingface-hub>=0.28.0"
 
       - name: 6. Terbitkan Topik Perbincangan Dinamik ke Telegram Group (V11)
+        if: steps.check_daily_quota.outputs.allow_run == 'true'
         run: |
           EXTRA_ARGS=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          if [ "${{ inputs.force_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force-cadence"
           fi
           if [ -n "${{ inputs.lang }}" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --lang ${{ inputs.lang }}"
@@ -116,7 +194,7 @@ jobs:
           python3 live-engine-telegram/V11_telegram_group_discussion_poster.py $EXTRA_ARGS
 
       - name: 7. Auto-Commit & Sync Lejar SQLite V11 (.db) ke GitHub
-        if: always() && inputs.dry_run != true
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true' && inputs.dry_run != true
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -154,7 +232,7 @@ jobs:
           fi
 
       - name: 8. Muat Naik Laporan JSON V11
-        if: always()
+        if: always() && steps.check_daily_quota.outputs.allow_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: v11-telegram-group-discussion-report
