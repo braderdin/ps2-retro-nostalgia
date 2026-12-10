@@ -26,6 +26,15 @@ on:
         required: true
         default: "10"
         type: string
+      mastodon_limit:
+        description: "Bilangan balasan maksimum Mastodon M24 (10 / 15 / 20):"
+        required: true
+        default: "10"
+        type: choice
+        options:
+          - "10"
+          - "15"
+          - "20"
 
 permissions:
   contents: write
@@ -168,7 +177,7 @@ jobs:
           PS2N_MASTODON_ACCESS_TOKEN: ${{ secrets.PS2N_MASTODON_ACCESS_TOKEN }}
           PS2N_MASTODON_INSTANCE_URL: ${{ secrets.PS2N_MASTODON_INSTANCE_URL }}
         run: |
-          EXTRA_ARGS="--limit ${{ inputs.limit }}"
+          EXTRA_ARGS="--limit ${{ inputs.mastodon_limit || '10' }}"
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           else
