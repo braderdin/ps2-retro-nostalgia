@@ -55,6 +55,9 @@ jobs:
       PS2N_FB_PAGE_TOKEN: ${{ secrets.PS2N_FB_PAGE_TOKEN }}
       PS2N_FB_GRAPH_VERSION: ${{ secrets.PS2N_FB_GRAPH_VERSION }}
       TELEGRAM_ALL_KEY_JSON: ${{ secrets.TELEGRAM_ALL_KEY_JSON }}
+      PS2XX_TG_BOT_LINK: ${{ secrets.PS2XX_TG_BOT_LINK }}
+      PS2XX_TG_CHANNEL_ID: ${{ secrets.PS2XX_TG_CHANNEL_ID }}
+      PS2XX_TG_GROUP_ID: ${{ secrets.PS2XX_TG_GROUP_ID }}
       PS2N_BLUESKY_HANDLE: ${{ secrets.PS2N_BLUESKY_HANDLE }}
       PS2N_BLUESKY_APP_PASSWORD: ${{ secrets.PS2N_BLUESKY_APP_PASSWORD }}
       REDIS_ACCOUNTS_JSON: ${{ secrets.REDIS_ACCOUNTS_JSON }}
@@ -158,6 +161,17 @@ jobs:
             echo "⏳ Menunggu 30 saat sebelum siaran Bebenang Mastodon (M06)..."
             sleep 30
             python3 live-engine-mastodon/M06_mastodon_skraper_showcase_poster.py
+          fi
+
+      - name: 10D. Terbitkan Siaran Katalog PS2 ke Telegram Channel & Group (V06)
+        if: always()
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            python3 live-engine-telegram/V06_telegram_skraper_showcase.py --dry-run
+          else
+            echo "⏳ Menunggu 30 saat sebelum siaran Katalog Telegram (V06)..."
+            sleep 30
+            python3 live-engine-telegram/V06_telegram_skraper_showcase.py
           fi
 
       - name: 11. Auto-Commit & Auto-Rebase Pangkalan Data Katalog, Shopee & Bluesky

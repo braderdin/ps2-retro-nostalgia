@@ -1,0 +1,31 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - TEMPLAT PAPARAN & BUTANG TELEGRAM (V06)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-telegram/prompts/v06_templates_and_buttons.txt
+# ==============================================================================
+
+# [ALBUM_POST1_BM]
+🎮 <b>{title}</b> ({region}, {release_year})\n{alt_line}🏢 {developer} / {publisher} | 🕹️ {genre} | 👥 {players_label}{rating_line}\n\n{story_text}
+
+# [ALBUM_POST1_EN]
+🎮 <b>{title}</b> ({region}, {release_year})\n{alt_line}🏢 {developer} / {publisher} | 🕹️ {genre} | 👥 {players_label}{rating_line}\n\n{story_text}
+
+# [VIDEO_POST2_SHOPEE_70_BM]
+🎬 <b>Sedutan Gameplay PS2 :: {title}</b>\n\n{cont_text}\n\n🛒 <b>Layan {title} &amp; koleksi klasik PS2 kat rumah:</b>\n{cta_comment_template}\n\n📋 <b>Senarai Penuh Game PS2:</b> {game_list_url}
+
+# [VIDEO_POST2_SHOPEE_70_EN]
+🎬 <b>PS2 Gameplay Clip :: {title}</b>\n\n{cont_text}\n\n🛒 <b>Play {title} &amp; classic PS2 titles plug &amp; play:</b>\n📦 <b>{product_name}</b> ({game_count_hint})\n👉 {shopee_url}\n\n📋 <b>Full PS2 Game List:</b> {game_list_url}
+
+# [VIDEO_POST2_INTERACTION_30_BM]
+🎬 <b>Sedutan Gameplay PS2 :: {title}</b>\n\n{cont_text}\n\n💬 <b>Sembang Komuniti:</b> Korang pernah layan {title} ({release_year}) masa zaman PS2 dulu? Kongsikan memori atau misi paling mencabar korang di ruangan komen! 👇
+
+# [VIDEO_POST2_INTERACTION_30_EN]
+🎬 <b>PS2 Gameplay Clip :: {title}</b>\n\n{cont_text}\n\n💬 <b>Community Chat:</b> Did you play {title} ({release_year}) back on the PlayStation 2? Share your favorite memory or toughest stage in the comments! 👇
+
+# [GROUP_COMMENT_SHOPEE_70_BM]
+🕹️ Untuk geng yang nak terus cucuk dan main <b>{title}</b> tanpa pening CD calar atau lens rosak:\n\n{cta_comment_template}\n\n📺 Panduan Matrix: https://youtu.be/5h-xn-jy5LY | FMCB Fat: https://youtu.be/R3aqk5WZpyE | OpenTuna Slim: https://youtu.be/sJL-FFk3KCw
+
+# [GROUP_COMMENT_INTERACTION_30_BM]
+🎮 Siapa kat sini pernah simpan save data <b>{title}</b> dalam Memory Card 8MB dulu? Korang main solo ke bergilir-gilir dengan kawan? 👇
+
+# [GROUP_COMMENT_EN]
+🎮 Want to explore more classic PS2 games like <b>{title}</b>? Browse our full PS2 catalog list: https://bit.ly/3fgGyQa — or drop your next game request below!

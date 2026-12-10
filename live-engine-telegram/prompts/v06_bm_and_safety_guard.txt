@@ -1,0 +1,45 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - PENAPIS BAHASA & KESELAMATAN KATALOG (V06)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-telegram/prompts/v06_bm_and_safety_guard.txt
+# ==============================================================================
+
+# [PHRASE_FIXES]
+teman-teman => rakan-rakan
+tidak bisa => tak boleh
+nggak bisa => tak boleh
+enggak bisa => tak boleh
+keren banget => hebat sangat
+seru banget => seronok sangat
+bikin kangen => buat rindu
+mainin game => main game
+
+# [WORD_FIXES]
+ayo => jom
+yuk => jom
+bisa => boleh
+banget => sangat
+nggak => tak
+enggak => tak
+gak => tak
+kalian => korang
+seru => seronok
+keren => hebat
+bikin => buat
+sore => petang
+rusak => rosak
+cobain => cuba
+jaman => zaman
+inget => ingat
+gimana => macam mana
+kayak => macam
+doang => sahaja
+aja => saja
+makasih => terima kasih
+gue => saya
+gw => saya
+
+# [FORBIDDEN_TOKENS]
+cikgu, kalian, gue, gw, lo, lu, banget, nggak, enggak, gak, bikin, cobain, doang, gimana, jancok, kontol, memek, ngentot, bokep, slot, gacor, rtp, judi, kasino, fuck, shit, bitch, asshole, nsfw, porn
+
+# [SENSITIVE_TITLE_TOKENS]
+war on terror, osama, bin laden, saddam, terrorist, terrorism, strip poker, playboy, erotic, hentai, xxx, nude, sexy beach, leisure suit larry
