@@ -1,0 +1,3 @@
+Generate 2 English video motion prompts:
+- t2v_prompt (Text-to-Video): Clean flat 2D vector cartoon animation in vertical framing. A cheerful Malay kampung farmer in a woven straw sun hat and blue collared shirt bends slightly forward in a sunny green backyard, tossing golden feed from a red bowl while five cute white ducks waddle forward flapping their wings and pecking happily at the ground, gentle steady camera, vibrant cartoon colors.
+- i2v_prompt (Image-to-Video animating the starting cartoon frame): Smooth 2D cartoon animation bringing the starting scene to life. The character blinks and smiles warmly while gently gesturing with one hand, subtle breeze rustling the green leaves and grass in the background, soft natural daylight shimmer, steady camera framing.

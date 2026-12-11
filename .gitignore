@@ -234,3 +234,4 @@ temp/
 *.db-shm
 scraper-data/dummy-ps2-iso/
 scraper-data/temp
+live-engine-multimodal/output/

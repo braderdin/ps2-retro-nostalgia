@@ -1,0 +1,25 @@
+Create 6 fast-paced 2-shot edutainment scenes (total 12 rapid visual cuts, ~2.5 seconds per shot) teaching backyard 3-in-1 catfish, vegetable, and chicken farming in clean standard Bahasa Melayu:
+- Scene 1 (Hook 3-dalam-1):
+  * narration_bm: "Halaman rumah kosong? Jom ubah jadi sistem ternakan ikan keli, sayur, dan ayam!"
+  * shot_a (with character): Cheerful chibi boy in white kopiah and green shirt waving happily in his sunny fenced backyard.
+  * shot_b (diagram in yard): Same backyard showing a cute 2D diagram of connected blue catfish pond, green vegetables, and wooden chicken coop.
+- Scene 2 (Bina Kolam Kanvas Biru):
+  * narration_bm: "Mula-mula, gali petak kolam rata dan pasang kanvas biru tebal yang kukuh."
+  * shot_a (with character): Same cheerful chibi boy digging a neat rectangular pit in the backyard soil with a wooden spade.
+  * shot_b (with character): Same smiling chibi boy fitting a clean thick blue pond liner canvas neatly inside the rectangular pit.
+- Scene 3 (Pasang Paip Saliran Limpah):
+  * narration_bm: "Pasang paip saliran limpah berjaring supaya air hujan keluar selamat dan ikan tidak lemas."
+  * shot_a (with character): Same chibi boy holding a white PVC overflow pipe with wire mesh screen beside the blue pond wall.
+  * shot_b (cutaway diagram in yard): Front cross-section view of the blue pond showing rainwater draining safely through the meshed PVC overflow pipe outdoors.
+- Scene 4 (Isi Air & Lepas Benih Keli):
+  * narration_bm: "Selepas air kolam dirawat, lepaskan anak ikan keli yang sihat ke dalam kolam."
+  * shot_a (with character): Same chibi boy filling the blue pond with sparkling clean water from a garden hose.
+  * shot_b (with character): Same smiling chibi boy tilting a blue pail to release cute round-eyed baby catfish swimming happily in the blue pond.
+- Scene 5 (Tanam & Siram Sayur Tepi Kolam):
+  * narration_bm: "Tanam sayur kangkung di tebing kolam dan siram guna air kolam kaya baja."
+  * shot_a (with character): Same chibi boy planting bright green kangkung and sawi seedlings in neat garden beds beside the blue pond.
+  * shot_b (with character): Same chibi boy watering the green vegetables with a green watering can full of nutrient-rich pond water.
+- Scene 6 (Reban Ayam Atas Kolam & Hasil):
+  * narration_bm: "Bina reban ayam di tepi kolam supaya sisa dedak jadi makanan percuma ikan keli!"
+  * shot_a (cutaway diagram in yard): Elevated wooden chicken coop with wire floor overhanging the blue pond as cute hens peck feed and crumbs drop to catfish.
+  * shot_b (with character): Same cheerful chibi boy beaming proudly in his backyard holding a woven basket full of fresh vegetables, eggs, and catfish.

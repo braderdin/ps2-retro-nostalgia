@@ -1,0 +1,6 @@
+Create 5 sequential English image prompts for this fishing story:
+- Frame 1 (exp01_01_prepare.png): The man is on a wooden village house porch in the early morning, carefully checking his spinning fishing rod, reel, and open plastic tackle box filled with lures before departing.
+- Frame 2 (exp01_02_journey.png): Keeping the exact same man, outfit, and fishing rod from the reference image, he is walking along a lush tropical riverside dirt trail framed by green ferns, bamboo, and morning mist carrying his tackle bag and rod.
+- Frame 3 (exp01_03_relax_river.png): Keeping the exact same man and outfit from the reference image, he is sitting peacefully on a flat mossy boulder beside a clear flowing jungle river, holding his fishing rod with the line cast into the calm sunlit water.
+- Frame 4 (exp01_04_hook_fish.png): Keeping the exact same man and outfit from the reference image, he stands alert by the riverbank with an excited expression, gripping his bent fishing rod tightly as a shiny silver river fish splashes out of the water on the line.
+- Frame 5 (exp01_05_catch_proud.png): Keeping the exact same man and outfit from the reference image, he smiles proudly beside the clear river holding up his freshly caught silver river fish in one hand and his fishing rod in the other under warm sunlight.
