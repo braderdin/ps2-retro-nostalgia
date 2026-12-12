@@ -33,7 +33,8 @@ import re
 import subprocess
 import tempfile
 import time
-from typing import Any, Dict, Optional, Tuple, Union
+import traceback
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 from telethon import TelegramClient
 from telethon.sessions import MemorySession
@@ -123,6 +124,7 @@ async def _send_media_mtproto_async(
     target_chat_id: str,
     also_dm_admin: bool = False,
     parse_mode: str = "html",
+    progress_callback: Optional[Callable[[int, int], None]] = None,
 ) -> Dict[str, Any]:
     tg_config.reload()
     is_valid, errs = tg_config.validate()
@@ -166,6 +168,7 @@ async def _send_media_mtproto_async(
             thumb=str(thumb_file) if thumb_file else None,
             attributes=attributes if attributes else None,
             supports_streaming=is_video,
+            progress_callback=progress_callback,
         )
 
         dm_msg_id: Optional[int] = None
@@ -196,6 +199,8 @@ async def _send_media_mtproto_async(
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "channel_id": str(target_chat_id),
             "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": traceback.format_exc(),
             "elapsed_sec": round(time.perf_counter() - t0, 2),
         }
     finally:
@@ -244,6 +249,7 @@ class TelethonMediaSender:
         explicit_chat_id: Optional[str] = None,
         also_dm_admin: bool = False,
         parse_mode: str = "html",
+        progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> Dict[str, Any]:
         """Menghantar fail media (MP4/PNG/ZIP) ke channel sasaran secara segerak."""
         file_p = Path(media_path)
@@ -264,6 +270,7 @@ class TelethonMediaSender:
                 target_chat_id=target_cid,
                 also_dm_admin=also_dm_admin,
                 parse_mode=parse_mode,
+                progress_callback=progress_callback,
             )
         )
 
