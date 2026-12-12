@@ -48,3 +48,4 @@ camoufox>=0.4.11
 # Telegram Bot API & MTProto Client
 telethon>=1.37.0
 python-telegram-bot>=21.6
+edge-tts>=6.1.12
