@@ -111,7 +111,7 @@ def _ensure_linux_sd_cli(dest_dir: Path) -> Path:
     if not chosen_asset:
         for a in assets:
             name_l = a.get("name", "").lower()
-            if ("ubuntu" in name_l or "linux" in name_l) and name_l.endswith(".zip") and "cuda" not in name_l:
+            if ("ubuntu" in name_l or "linux" in name_l) and name_l.endswith(".zip") and not any(g in name_l for g in ("cuda", "rocm", "vulkan", "sycl", "opencl")):
                 chosen_asset = a
                 break
 

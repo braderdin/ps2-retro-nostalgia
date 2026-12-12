@@ -93,12 +93,20 @@ jobs:
           dest_dir = Path("live-engine-multimodal/temp")
           dest_dir.mkdir(parents=True, exist_ok=True)
 
+          class StripAuthRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+                  if new_req is not None and "api.github.com" not in newurl:
+                      new_req.remove_header("Authorization")
+                  return new_req
+
+          opener = urllib.request.build_opener(StripAuthRedirect)
           url = f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=50"
           req = urllib.request.Request(url, headers={
               "Authorization": f"Bearer {token}",
               "Accept": "application/vnd.github+json",
           })
-          with urllib.request.urlopen(req, timeout=30) as resp:
+          with opener.open(req, timeout=30) as resp:
               data = json.loads(resp.read().decode("utf-8"))
 
           artifacts = [a for a in data.get("artifacts", []) if not a.get("expired")]
@@ -111,7 +119,7 @@ jobs:
                   "Authorization": f"Bearer {token}",
                   "Accept": "application/vnd.github+json",
               })
-              with urllib.request.urlopen(dl_req, timeout=120) as dl_resp:
+              with opener.open(dl_req, timeout=120) as dl_resp:
                   zbytes = dl_resp.read()
               with zipfile.ZipFile(io.BytesIO(zbytes)) as zf:
                   zf.extractall(dest_dir)
