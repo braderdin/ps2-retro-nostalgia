@@ -339,7 +339,7 @@ def run_batch_alpha(
             actual_mode = "T2I_ANCHOR" if s_no == 1 else "T2I_DIAGRAM"
 
         if not img_res.get("ok") or not png_out.exists():
-            raise RuntimeError(f"Y02 gagal menjana gambar Slide {s_no:03d}: {img_res.get('stderr_tail')}")
+            raise RuntimeError(f"Y02 gagal menjana gambar Slide {s_no:03d}: {json.dumps(img_res, ensure_ascii=False)}")
 
         # Kunci Slide 01 sebagai gambar rujukan watak utama untuk Y02 & Y03
         if s_no == 1:

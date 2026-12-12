@@ -568,7 +568,7 @@ def run_batch_beta_and_publish(
             actual_mode = "T2I_DIAGRAM"
 
         if not img_res.get("ok") or not png_out.exists():
-            raise RuntimeError(f"Y03 gagal menjana gambar Slide {s_no:03d}: {img_res.get('stderr_tail')}")
+            raise RuntimeError(f"Y03 gagal menjana gambar Slide {s_no:03d}: {json.dumps(img_res, ensure_ascii=False)}")
 
         clip_res = _render_single_slide_motion_mp4(
             png_path=png_out,
