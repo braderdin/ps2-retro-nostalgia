@@ -1,4 +1,4 @@
-name: Y01 - Chibi 2D Story Script & Voice Planner (Z01 + Z02 + Z09)
+name: "Y01 - Chibi 2D Story Script & Voice Planner (Z01 + Z02 + Z09)"
 run-name: "${{ inputs.trigger_source == 'qstash' && 'Y01 [QSTASH] - Story Script & Voice' || 'Y01 [MANUAL] - Story Script & Voice' }}"
 
 on:
@@ -47,28 +47,28 @@ jobs:
     timeout-minutes: 120
 
     steps:
-      - name: 1. Nyahsekat DNS Runner (Cloudflare 1.1.1.1 & Google 8.8.8.8)
+      - name: "1. Nyahsekat DNS Runner (Cloudflare 1.1.1.1 & Google 8.8.8.8)"
         run: |
           sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
           head -n 4 /etc/resolv.conf
 
-      - name: 2. Checkout Repositori & Pangkalan Data SQLite (.db)
+      - name: "2. Checkout Repositori & Pangkalan Data SQLite (.db)"
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: 3. Sediakan Python 3.12
+      - name: "3. Sediakan Python 3.12"
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: 4. Cache Model GGUF + VLM Projector (Kongsi Kunci Sama X13: Z01 + Z02)
+      - name: "4. Cache Model GGUF + VLM Projector (Kongsi Kunci Sama X13 - Z01 + Z02)"
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: hf-qwen35-4b-vlm-v1
 
-      - name: 5. Pulihkan / Simpan Cache Pip (Kongsi Kunci Sama X13)
+      - name: "5. Pulihkan / Simpan Cache Pip (Kongsi Kunci Sama X13)"
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
@@ -76,25 +76,35 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pip-qwen35-prod-
 
-      - name: 6. Pasang Kebergantungan Python & llama-cpp-python (CPU Wheel)
+      - name: "6. Pasang Kebergantungan Python & llama-cpp-python (CPU Wheel)"
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.8" "huggingface-hub>=0.28.0"
 
-      - name: 7. Jalankan Engine 1 (Y01) - Skrip 50-70 Slide + Suara edge-tts & Sarikata ASS
+      - name: "7. Jalankan Engine 1 (Y01) - Skrip 50-70 Slide + Suara edge-tts & Sarikata ASS"
         id: run_y01
+        env:
+          INPUT_BEATS: ${{ inputs.beats_count }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_CUSTOM_TOPIC: ${{ inputs.custom_topic }}
         run: |
-          EXTRA_ARGS="--beats ${{ inputs.beats_count || '12' }}"
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          BEATS_VAL="${INPUT_BEATS:-12}"
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            if [ -n "$INPUT_CUSTOM_TOPIC" ]; then
+              python3 live-engine-multimodal/live/Y01_story_script_voice_planner.py --beats "$BEATS_VAL" --dry-run --topic "$INPUT_CUSTOM_TOPIC"
+            else
+              python3 live-engine-multimodal/live/Y01_story_script_voice_planner.py --beats "$BEATS_VAL" --dry-run
+            fi
+          else
+            if [ -n "$INPUT_CUSTOM_TOPIC" ]; then
+              python3 live-engine-multimodal/live/Y01_story_script_voice_planner.py --beats "$BEATS_VAL" --topic "$INPUT_CUSTOM_TOPIC"
+            else
+              python3 live-engine-multimodal/live/Y01_story_script_voice_planner.py --beats "$BEATS_VAL"
+            fi
           fi
-          if [ -n "${{ inputs.custom_topic }}" ]; then
-            EXTRA_ARGS="$EXTRA_ARGS --topic \"${{ inputs.custom_topic }}\""
-          fi
-          eval "python3 live-engine-multimodal/live/Y01_story_script_voice_planner.py $EXTRA_ARGS"
 
-      - name: 8. Muat Naik Artifak Y01 (Manifes JSON + Audio MP3 + Sarikata ASS)
+      - name: "8. Muat Naik Artifak Y01 (Manifes JSON + Audio MP3 + Sarikata ASS)"
         uses: actions/upload-artifact@v4
         with:
           name: y01-bundle-${{ steps.run_y01.outputs.job_id }}
@@ -103,7 +113,7 @@ jobs:
             live-engine-multimodal/temp/y01_bundle/
           retention-days: 3
 
-      - name: 9. Auto-Commit & Sync Pangkalan Data y01_planner.db ke GitHub
+      - name: "9. Auto-Commit & Sync Pangkalan Data y01_planner.db ke GitHub"
         if: inputs.dry_run != true
         run: |
           git config --global user.name "github-actions[bot]"
@@ -129,7 +139,7 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore(y01): sync story planner sqlite db (${{ steps.run_y01.outputs.job_id }}) [skip ci]"
           else
-            echo "ℹ️ Tiada perubahan baharu dalam y01_planner.db."
+            echo "Tiada perubahan baharu dalam y01_planner.db."
             exit 0
           fi
 
@@ -139,14 +149,14 @@ jobs:
             git fetch origin main
             if git rebase origin/main; then
               if git push origin main; then
-                echo "✅ Berjaya sync y01_planner.db ke GitHub!"
+                echo "Berjaya sync y01_planner.db ke GitHub!"
                 exit 0
               fi
             else
               git rebase --abort 2>/dev/null || true
               if git merge -X ours --no-edit origin/main; then
                 if git push origin main; then
-                  echo "✅ Berjaya merge & push y01_planner.db ke GitHub!"
+                  echo "Berjaya merge & push y01_planner.db ke GitHub!"
                   exit 0
                 fi
               fi
@@ -155,7 +165,7 @@ jobs:
           done
           exit 1
 
-      - name: 10. Cetuskan Workflow 2 (Y02 - Chibi Image Batch Alpha) Secara Automatik
+      - name: "10. Cetuskan Workflow 2 (Y02 - Chibi Image Batch Alpha) Secara Automatik"
         if: inputs.auto_trigger_y02 == true && inputs.dry_run != true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -190,8 +200,8 @@ jobs:
           )
           try:
               with urllib.request.urlopen(req, timeout=20) as resp:
-                  print(f"✅ Berjaya mencetuskan Y02_chibi_image_batch_alpha.yml (HTTP {resp.status}) untuk job_id={os.environ['JOB_ID']}")
+                  print(f"Berjaya mencetuskan Y02_chibi_image_batch_alpha.yml (HTTP {resp.status}) untuk job_id={os.environ['JOB_ID']}")
           except urllib.error.HTTPError as exc:
-              print(f"⚠️ Gagal cetus Y02 (HTTP {exc.code}): {exc.read().decode('utf-8', errors='ignore')}")
+              print(f"Gagal cetus Y02 (HTTP {exc.code}): {exc.read().decode('utf-8', errors='ignore')}")
               raise SystemExit(1)
           PY
