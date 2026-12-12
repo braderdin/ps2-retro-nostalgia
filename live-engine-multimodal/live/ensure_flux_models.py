@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - PENYEDIA AUTOMATIK MODEL IMEJ & SD-CLI (Y02/Y03)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-multimodal/live/ensure_flux_models.py
+# FUNGSI: Memastikan model teras Z03-Z05, LoRA CONSISTENCY (Z06), Upscaler
+#         PTH_ANIME_4X (Z07), dan binari sd-cli Linux wujud di folder cache
+#         /home/braderdin/X-HF-model-gguf sebelum Y02 atau Y03 bermula.
+# ==============================================================================
+
+import io
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+_THIS_FILE = Path(__file__).resolve()
+_MULTIMODAL_DIR = _THIS_FILE.parent.parent
+if str(_MULTIMODAL_DIR) not in sys.path:
+    sys.path.insert(0, str(_MULTIMODAL_DIR))
+
+from huggingface_hub import hf_hub_download
+
+from Z03_flux_text_encoder import Z03_HF_REPO_ID, Z03_MODEL_FILENAME
+from Z04_flux_diffusion_model import Z04_HF_REPO_ID, Z04_MODEL_FILENAME
+from Z05_flux_vae_pipeline import Z05_HF_REPO_ID, Z05_VAE_FILENAME, find_sd_cli_binary
+from Z06_flux_lora_manager import Z06_LORA_CATALOG
+from Z07_flux_upscaler_engine import Z07_UPSCALER_CATALOG
+
+MODEL_DIR = Path(os.getenv("PS2N_LOCAL_GGUF_DIR", "/home/braderdin/X-HF-model-gguf"))
+
+
+def _download_hf_file(repo_id: str, filename: str, dest_dir: Path) -> Path:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / Path(filename).name
+    if target.exists() and target.stat().st_size > 1024 * 1024:
+        print(f"  [OK] Sedia ada: {target.name} ({round(target.stat().st_size / (1024**2), 1)} MB)", flush=True)
+        return target
+
+    print(f"  [MUAT TURUN] {repo_id} -> {filename} ...", flush=True)
+    cached_path = hf_hub_download(
+        repo_id=repo_id,
+        filename=filename,
+        token=os.getenv("HF_TOKEN") or None,
+    )
+    shutil.copy2(cached_path, target)
+    print(f"  [SIAP] Disimpan ke {target} ({round(target.stat().st_size / (1024**2), 1)} MB)", flush=True)
+    return target
+
+
+def _ensure_linux_sd_cli(dest_dir: Path) -> Path:
+    existing = find_sd_cli_binary()
+    if existing and Path(existing).exists():
+        print(f"  [OK] Binari sd-cli sedia ada: {existing}", flush=True)
+        return Path(existing)
+
+    dest_bin = dest_dir / "sd-cli"
+    if dest_bin.exists() and dest_bin.stat().st_size > 1024 * 1024:
+        dest_bin.chmod(dest_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        return dest_bin
+
+    print("  [MUAT TURUN] Mengambil binari sd-cli Linux terkini daripada leejet/stable-diffusion.cpp ...", flush=True)
+    api_url = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest"
+    headers = {"Accept": "application/vnd.github+json"}
+    gh_tok = os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN")
+    if gh_tok:
+        headers["Authorization"] = f"Bearer {gh_tok}"
+
+    req = urllib.request.Request(api_url, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        rel = json.loads(resp.read().decode("utf-8"))
+
+    assets = rel.get("assets", [])
+    chosen_asset = None
+    for kw in ("ubuntu", "linux"):
+        for a in assets:
+            name_l = a.get("name", "").lower()
+            if kw in name_l and "avx2" in name_l and "cuda" not in name_l and "rocm" not in name_l and "vulkan" not in name_l and name_l.endswith(".zip"):
+                chosen_asset = a
+                break
+        if chosen_asset:
+            break
+
+    if not chosen_asset:
+        for a in assets:
+            name_l = a.get("name", "").lower()
+            if ("ubuntu" in name_l or "linux" in name_l) and name_l.endswith(".zip") and "cuda" not in name_l:
+                chosen_asset = a
+                break
+
+    if not chosen_asset:
+        raise RuntimeError(f"Aset binari Linux sd-cli tidak ditemui dalam keluaran: {[a.get('name') for a in assets]}")
+
+    print(f"  [MUAT TURUN] Aset dipilih: {chosen_asset['name']} ...", flush=True)
+    dl_req = urllib.request.Request(chosen_asset["browser_download_url"], headers=headers)
+    with urllib.request.urlopen(dl_req, timeout=120) as dl_resp:
+        zip_bytes = dl_resp.read()
+
+    tmp_extract = Path(tempfile.mkdtemp(prefix="sd_cli_dl_"))
+    try:
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+            zf.extractall(tmp_extract)
+        found_bin = None
+        for cand_name in ("sd-cli", "sd"):
+            for p in tmp_extract.rglob(cand_name):
+                if p.is_file():
+                    found_bin = p
+                    break
+            if found_bin:
+                break
+        if not found_bin:
+            raise RuntimeError("Fail boleh laku sd-cli / sd tidak ditemui di dalam arkib zip.")
+
+        shutil.copy2(found_bin, dest_bin)
+        dest_bin.chmod(dest_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        for so_file in found_bin.parent.glob("*.so*"):
+            if so_file.is_file():
+                shutil.copy2(so_file, dest_dir / so_file.name)
+        print(f"  [SIAP] Binari sd-cli dipasang di {dest_bin}", flush=True)
+        return dest_bin
+    finally:
+        shutil.rmtree(tmp_extract, ignore_errors=True)
+
+
+def main() -> None:
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"=== SEMAKAN & MUAT TURUN MODEL IMEJ (Z03-Z07) KE {MODEL_DIR} ===", flush=True)
+
+    # 1. Model Teras (Z03 Text Encoder, Z04 Diffusion Denoiser, Z05 VAE)
+    _download_hf_file(Z03_HF_REPO_ID, Z03_MODEL_FILENAME, MODEL_DIR)
+    _download_hf_file(Z04_HF_REPO_ID, Z04_MODEL_FILENAME, MODEL_DIR)
+    _download_hf_file(Z05_HF_REPO_ID, Z05_VAE_FILENAME, MODEL_DIR)
+
+    # 2. LoRA Konsistensi Watak (Z06)
+    lora_spec = Z06_LORA_CATALOG.get("CONSISTENCY") or next(iter(Z06_LORA_CATALOG.values()))
+    lora_repo = lora_spec.get("hf_repo_id") or lora_spec.get("repo_id")
+    lora_file = lora_spec.get("filename") or lora_spec.get("file")
+    if lora_repo and lora_file:
+        _download_hf_file(lora_repo, lora_file, MODEL_DIR)
+
+    # 3. Upscaler 4x Anime/Kartun (Z07)
+    up_spec = Z07_UPSCALER_CATALOG.get("PTH_ANIME_4X") or next(iter(Z07_UPSCALER_CATALOG.values()))
+    up_repo = up_spec.get("hf_repo_id") or up_spec.get("repo_id")
+    up_file = up_spec.get("filename") or up_spec.get("file")
+    if up_repo and up_file:
+        _download_hf_file(up_repo, up_file, MODEL_DIR)
+
+    # 4. Binari sd-cli Linux
+    _ensure_linux_sd_cli(MODEL_DIR)
+    print("=== SEMUA MODEL & BINARI SD-CLI SEDIA UNTUK Y02/Y03 ===", flush=True)
+
+
+if __name__ == "__main__":
+    main()

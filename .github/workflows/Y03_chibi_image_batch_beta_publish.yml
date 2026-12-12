@@ -63,15 +63,19 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pip-flux2-multimodal-
 
-      - name: 6. Pasang Kebergantungan Python & Sediakan Pautan Model Tempatan (Z03-Z07)
+      - name: "6. Pasang Kebergantungan Python & Muat Turun Model Imej + sd-cli (Z03-Z07)"
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install --prefer-binary "huggingface-hub>=0.28.0" "telethon>=1.36.0" "edge-tts>=6.1.12"
           sudo mkdir -p /home/braderdin
           if [ ! -e /home/braderdin/X-HF-model-gguf ]; then
             mkdir -p ~/.cache/flux2-multimodal/X-HF-model-gguf
             sudo ln -sfn ~/.cache/flux2-multimodal/X-HF-model-gguf /home/braderdin/X-HF-model-gguf
           fi
+          python3 live-engine-multimodal/live/ensure_flux_models.py
 
       - name: 7. Muat Turun Artifak Y01 & Y02 (Auto-Cari Mengikut job_id)
         env:
