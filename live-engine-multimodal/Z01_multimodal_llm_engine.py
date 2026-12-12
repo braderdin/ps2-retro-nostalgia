@@ -41,7 +41,22 @@ Z01_ENABLE_THINKING: bool = True
 
 HF_DEFAULT_REPO_ID: str = "unsloth/Qwen3.5-4B-GGUF"
 HF_DEFAULT_MODEL_FILE: str = "Qwen3.5-4B-Q4_K_M.gguf"
-DEFAULT_LOCAL_GGUF_DIR: str = "/home/braderdin/X-HF-model-gguf"
+def _resolve_smart_model_dir() -> str:
+    env_dir = os.getenv("PS2N_LOCAL_GGUF_DIR", "").strip()
+    if env_dir:
+        return env_dir
+    local_wsl = Path("/home/braderdin/X-HF-model-gguf")
+    if os.getenv("GITHUB_ACTIONS", "").lower() == "true":
+        gh_cache_dir = Path.home() / ".cache" / "flux2-multimodal" / "X-HF-model-gguf"
+        gh_cache_dir.mkdir(parents=True, exist_ok=True)
+        return str(gh_cache_dir)
+    if local_wsl.exists():
+        return str(local_wsl)
+    fallback_cache = Path.home() / ".cache" / "flux2-multimodal" / "X-HF-model-gguf"
+    fallback_cache.mkdir(parents=True, exist_ok=True)
+    return str(fallback_cache)
+
+DEFAULT_LOCAL_GGUF_DIR: str = _resolve_smart_model_dir()
 
 # [PENANDA FUNGSI: Z01_03_EMPAT_MOOD_PENALAAN_STABIL]
 Z01_4_MOOD_PRESETS: List[Dict[str, Any]] = [

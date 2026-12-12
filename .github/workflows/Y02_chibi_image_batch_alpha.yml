@@ -66,6 +66,7 @@ jobs:
       - name: "6. Pasang Kebergantungan Python & Muat Turun Model Imej + sd-cli (Z03-Z07)"
         env:
           GH_TOKEN: ${{ github.token }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt

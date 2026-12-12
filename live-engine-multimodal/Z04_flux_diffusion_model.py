@@ -26,7 +26,22 @@ MULTIMODAL_DIR = _THIS_FILE.parent
 # [PENANDA FUNGSI: Z04_02_TETAPAN_DISTILLED_4_STEPS_CPU_DIRECT_448X768]
 Z04_MODEL_FILENAME: str = "flux-2-klein-4b-Q4_K_M.gguf"
 Z04_HF_REPO_ID: str = "unsloth/FLUX.2-klein-4B-GGUF"
-DEFAULT_LOCAL_GGUF_DIR: str = "/home/braderdin/X-HF-model-gguf"
+def _resolve_smart_model_dir() -> str:
+    env_dir = os.getenv("PS2N_LOCAL_GGUF_DIR", "").strip()
+    if env_dir:
+        return env_dir
+    local_wsl = Path("/home/braderdin/X-HF-model-gguf")
+    if os.getenv("GITHUB_ACTIONS", "").lower() == "true":
+        gh_cache_dir = Path.home() / ".cache" / "flux2-multimodal" / "X-HF-model-gguf"
+        gh_cache_dir.mkdir(parents=True, exist_ok=True)
+        return str(gh_cache_dir)
+    if local_wsl.exists():
+        return str(local_wsl)
+    fallback_cache = Path.home() / ".cache" / "flux2-multimodal" / "X-HF-model-gguf"
+    fallback_cache.mkdir(parents=True, exist_ok=True)
+    return str(fallback_cache)
+
+DEFAULT_LOCAL_GGUF_DIR: str = _resolve_smart_model_dir()
 
 # Kunci penalaan distilled FLUX.2-klein-4B (tanpa --offload-to-cpu untuk kelajuan CPU+RAM penuh)
 Z04_FIXED_STEPS: int = 4

@@ -28,7 +28,22 @@ EXP_DIR = MULTIMODAL_DIR / "exp"
 # [PENANDA FUNGSI: Z03_02_TETAPAN_TEXT_ENCODER_QWEN3_4B_1750_CHARS]
 Z03_MODEL_FILENAME: str = "Qwen3-4B-Q4_K_M.gguf"
 Z03_HF_REPO_ID: str = "unsloth/Qwen3-4B-GGUF"
-DEFAULT_LOCAL_GGUF_DIR: str = "/home/braderdin/X-HF-model-gguf"
+def _resolve_smart_model_dir() -> str:
+    env_dir = os.getenv("PS2N_LOCAL_GGUF_DIR", "").strip()
+    if env_dir:
+        return env_dir
+    local_wsl = Path("/home/braderdin/X-HF-model-gguf")
+    if os.getenv("GITHUB_ACTIONS", "").lower() == "true":
+        gh_cache_dir = Path.home() / ".cache" / "flux2-multimodal" / "X-HF-model-gguf"
+        gh_cache_dir.mkdir(parents=True, exist_ok=True)
+        return str(gh_cache_dir)
+    if local_wsl.exists():
+        return str(local_wsl)
+    fallback_cache = Path.home() / ".cache" / "flux2-multimodal" / "X-HF-model-gguf"
+    fallback_cache.mkdir(parents=True, exist_ok=True)
+    return str(fallback_cache)
+
+DEFAULT_LOCAL_GGUF_DIR: str = _resolve_smart_model_dir()
 Z03_MAX_PROMPT_CHARS: int = 1750
 
 
