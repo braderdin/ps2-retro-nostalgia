@@ -1,0 +1,68 @@
+name: "Z99 - One-Time Copy Models to Private HF Vault"
+
+on:
+  workflow_dispatch:
+    inputs:
+      vault_repo:
+        description: "Nama repo model persendirian anda di Hugging Face"
+        required: true
+        default: "braderdin007/chibi-models-vault"
+        type: string
+
+jobs:
+  mirror-models-to-hf-vault:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: "1. Sediakan Python & huggingface_hub"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: "2. Pasang huggingface_hub pantas (hf-xet)"
+        run: pip install -q "huggingface-hub>=0.28.0"
+
+      - name: "3. Tarik 5 Model Terpilih & Muat Naik ke HF Vault"
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          VAULT_REPO: ${{ inputs.vault_repo }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from huggingface_hub import HfApi, hf_hub_download
+
+          token = os.environ["HF_TOKEN"].strip()
+          vault_repo = os.environ["VAULT_REPO"].strip()
+          api = HfApi(token=token)
+
+          api.create_repo(repo_id=vault_repo, repo_type="model", private=True, exist_ok=True)
+          print(f"Repo persendirian sedia: https://huggingface.co/{vault_repo}", flush=True)
+
+          models = [
+              ("unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf", "Qwen3-4B-Q4_K_M.gguf"),
+              ("unsloth/FLUX.2-klein-4B-GGUF", "flux-2-klein-4b-Q4_K_M.gguf", "flux-2-klein-4b-Q4_K_M.gguf"),
+              ("Comfy-Org/Flux-2-Klein-4B", "split_files/vae/flux2-vae.safetensors", "flux2-vae.safetensors"),
+              ("xocialize/consistence-edit-FLUX.2-klein-4B-lora", "f2k_4B_consist_20260314.safetensors", "xocialize__f2k_4B_consist_20260314.safetensors"),
+              ("ximso/RealESRGAN_x4plus_anime_6B", "RealESRGAN_x4plus_anime_6B.pth", "ximso__RealESRGAN_x4plus_anime_6B.pth"),
+          ]
+
+          existing = set(api.list_repo_files(repo_id=vault_repo, repo_type="model"))
+          for src_repo, src_path, dest_name in models:
+              if dest_name in existing:
+                  print(f"[LANGKAU] {dest_name} sudah wujud dalam {vault_repo}", flush=True)
+                  continue
+              print(f"[1/2 TARIK] {src_repo}/{src_path} ...", flush=True)
+              local_tmp = hf_hub_download(repo_id=src_repo, filename=src_path, token=token)
+              print(f"[2/2 HANTAR] -> {vault_repo}/{dest_name} ...", flush=True)
+              api.upload_file(
+                  path_or_fileobj=local_tmp,
+                  path_in_repo=dest_name,
+                  repo_id=vault_repo,
+                  repo_type="model",
+              )
+              os.remove(local_tmp)
+              print(f"[SIAP] {dest_name}", flush=True)
+
+          print("Kesemua 5 model berjaya disalin ke HF Vault!", flush=True)
+          PY
