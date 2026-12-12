@@ -232,7 +232,7 @@ jobs:
               },
           )
           try:
-              with opener.open(req, timeout=20) as resp:
+              with urllib.request.urlopen(req, timeout=20) as resp:
                   print(f"✅ Berjaya mencetuskan Y03_chibi_image_batch_beta_publish.yml (HTTP {resp.status}) untuk job_id={os.environ['JOB_ID']}")
           except urllib.error.HTTPError as exc:
               print(f"⚠️ Gagal cetus Y03 (HTTP {exc.code}): {exc.read().decode('utf-8', errors='ignore')}")
