@@ -1,0 +1,164 @@
+name: Y03 - Chibi 2D Image Batch Beta & Publish Telegram (Z03-Z07 + Z10)
+run-name: "Y03 [BATCH BETA & PUBLISH] - ${{ inputs.job_id || 'Manual Test' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "ID Tugasan daripada Y01 & Y02"
+        required: true
+        type: string
+      y01_run_id:
+        description: "GitHub Run ID daripada Y01 untuk muat turun audio & sarikata ASS"
+        required: false
+        default: ""
+        type: string
+      y02_run_id:
+        description: "GitHub Run ID daripada Y02 untuk muat turun anchor_character.png & Batch Alpha"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Dry run sahaja tanpa jana gambar penuh atau hantar ke Telegram?"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  render-chibi-batch-beta-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: 1. Nyahsekat DNS Runner (Cloudflare 1.1.1.1 & Google 8.8.8.8)
+        run: |
+          sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
+          head -n 4 /etc/resolv.conf
+
+      - name: 2. Checkout Repositori & Pangkalan Data SQLite (.db)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 3. Sediakan Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 4. Cache Model Imej FLUX.2-klein-4B + LoRA + Upscaler + sd-cli (Kongsi Sama Y02)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/flux2-multimodal
+          key: hf-flux2-klein-upscale-v1
+
+      - name: 5. Pulihkan / Simpan Cache Pip (Kongsi Sama Y02)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-flux2-multimodal-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-flux2-multimodal-
+
+      - name: 6. Pasang Kebergantungan Python & Sediakan Pautan Model Tempatan (Z03-Z07)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          sudo mkdir -p /home/braderdin
+          if [ ! -e /home/braderdin/X-HF-model-gguf ]; then
+            mkdir -p ~/.cache/flux2-multimodal/X-HF-model-gguf
+            sudo ln -sfn ~/.cache/flux2-multimodal/X-HF-model-gguf /home/braderdin/X-HF-model-gguf
+          fi
+
+      - name: 7A. Muat Turun Artifak Y01 (Manifes + Audio MP3 + Sarikata ASS)
+        if: inputs.y01_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: y01-bundle-${{ inputs.job_id }}
+          path: live-engine-multimodal/temp
+          run-id: ${{ inputs.y01_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: 7B. Muat Turun Artifak Y02 (Anchor Watak Slide 01 + Video Batch Alpha)
+        if: inputs.y02_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: y02-alpha-${{ inputs.job_id }}
+          path: live-engine-multimodal/temp
+          run-id: ${{ inputs.y02_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: 8. Jalankan Engine 3 (Y03) - Slide 31..60 + Cantum MP4 1080p & Terbit ke Telegram (Z10)
+        id: run_y03
+        env:
+          TELEGRAM_ALL_KEY_JSON: ${{ secrets.TELEGRAM_ALL_KEY_JSON }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          python3 live-engine-multimodal/live/Y03_chibi_image_batch_beta_publish.py $EXTRA_ARGS
+
+      - name: 9. Auto-Commit & Sync Pangkalan Data y03_batch_beta.db ke GitHub
+        if: always() && inputs.dry_run != true
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 -c '
+          import glob, os, sqlite3
+          for db_file in glob.glob("live-engine-multimodal/data/*.db"):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+
+          git add -f live-engine-multimodal/data/y03_batch_beta.db 2>/dev/null || true
+
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(y03): sync batch beta & telegram release sqlite db (${{ inputs.job_id }}) [skip ci]"
+          else
+            echo "ℹ️ Tiada perubahan baharu dalam y03_batch_beta.db."
+            exit 0
+          fi
+
+          git checkout -- . 2>/dev/null || true
+
+          for i in 1 2 3; do
+            git fetch origin main
+            if git rebase origin/main; then
+              if git push origin main; then
+                echo "✅ Berjaya sync y03_batch_beta.db ke GitHub!"
+                exit 0
+              fi
+            else
+              git rebase --abort 2>/dev/null || true
+              if git merge -X ours --no-edit origin/main; then
+                if git push origin main; then
+                  echo "✅ Berjaya merge & push y03_batch_beta.db ke GitHub!"
+                  exit 0
+                fi
+              fi
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: 10. Muat Naik Laporan Akhir JSON (y03_final_release.json)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: y03-release-report-${{ inputs.job_id }}
+          path: live-engine-multimodal/temp/y03_final_release.json
+          retention-days: 7
+          if-no-files-found: ignore

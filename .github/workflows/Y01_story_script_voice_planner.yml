@@ -1,0 +1,197 @@
+name: Y01 - Chibi 2D Story Script & Voice Planner (Z01 + Z02 + Z09)
+run-name: "${{ inputs.trigger_source == 'qstash' && 'Y01 [QSTASH] - Story Script & Voice' || 'Y01 [MANUAL] - Story Script & Voice' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run sahaja tanpa jana audio penuh atau cetus Y02?"
+        required: true
+        default: false
+        type: boolean
+      beats_count:
+        description: "Bilangan babak (10=50 slide, 12=60 slide, 14=70 slide)"
+        required: false
+        default: "12"
+        type: choice
+        options:
+          - "10"
+          - "12"
+          - "14"
+      custom_topic:
+        description: "Tajuk cerita tersuai (biarkan kosong untuk pilih automatik dari katalog)"
+        required: false
+        default: ""
+        type: string
+      auto_trigger_y02:
+        description: "Terus cetuskan Y02 (Batch Alpha) selepas Y01 siap?"
+        required: false
+        default: true
+        type: boolean
+      trigger_source:
+        description: "Sumber pencetus (biarkan 'manual' jika klik sendiri di GitHub)"
+        required: false
+        default: "manual"
+        type: choice
+        options:
+          - manual
+          - qstash
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  plan-story-voice-subtitles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: 1. Nyahsekat DNS Runner (Cloudflare 1.1.1.1 & Google 8.8.8.8)
+        run: |
+          sudo sed -i '1inameserver 1.1.1.1\nnameserver 8.8.8.8' /etc/resolv.conf
+          head -n 4 /etc/resolv.conf
+
+      - name: 2. Checkout Repositori & Pangkalan Data SQLite (.db)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 3. Sediakan Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 4. Cache Model GGUF + VLM Projector (Kongsi Kunci Sama X13: Z01 + Z02)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-qwen35-4b-vlm-v1
+
+      - name: 5. Pulihkan / Simpan Cache Pip (Kongsi Kunci Sama X13)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-qwen35-prod-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-qwen35-prod-
+
+      - name: 6. Pasang Kebergantungan Python & llama-cpp-python (CPU Wheel)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.8" "huggingface-hub>=0.28.0"
+
+      - name: 7. Jalankan Engine 1 (Y01) - Skrip 50-70 Slide + Suara edge-tts & Sarikata ASS
+        id: run_y01
+        run: |
+          EXTRA_ARGS="--beats ${{ inputs.beats_count || '12' }}"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          if [ -n "${{ inputs.custom_topic }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --topic \"${{ inputs.custom_topic }}\""
+          fi
+          eval "python3 live-engine-multimodal/live/Y01_story_script_voice_planner.py $EXTRA_ARGS"
+
+      - name: 8. Muat Naik Artifak Y01 (Manifes JSON + Audio MP3 + Sarikata ASS)
+        uses: actions/upload-artifact@v4
+        with:
+          name: y01-bundle-${{ steps.run_y01.outputs.job_id }}
+          path: |
+            live-engine-multimodal/temp/y01_job_manifest.json
+            live-engine-multimodal/temp/y01_bundle/
+          retention-days: 3
+
+      - name: 9. Auto-Commit & Sync Pangkalan Data y01_planner.db ke GitHub
+        if: inputs.dry_run != true
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 -c '
+          import glob, os, sqlite3
+          for db_file in glob.glob("live-engine-multimodal/data/*.db"):
+              try:
+                  conn = sqlite3.connect(db_file)
+                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                  conn.close()
+              except Exception:
+                  pass
+              for ext in ("-wal", "-shm"):
+                  j = db_file + ext
+                  if os.path.exists(j):
+                      os.remove(j)
+          '
+
+          git add -f live-engine-multimodal/data/y01_planner.db 2>/dev/null || true
+
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(y01): sync story planner sqlite db (${{ steps.run_y01.outputs.job_id }}) [skip ci]"
+          else
+            echo "ℹ️ Tiada perubahan baharu dalam y01_planner.db."
+            exit 0
+          fi
+
+          git checkout -- . 2>/dev/null || true
+
+          for i in 1 2 3; do
+            git fetch origin main
+            if git rebase origin/main; then
+              if git push origin main; then
+                echo "✅ Berjaya sync y01_planner.db ke GitHub!"
+                exit 0
+              fi
+            else
+              git rebase --abort 2>/dev/null || true
+              if git merge -X ours --no-edit origin/main; then
+                if git push origin main; then
+                  echo "✅ Berjaya merge & push y01_planner.db ke GitHub!"
+                  exit 0
+                fi
+              fi
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: 10. Cetuskan Workflow 2 (Y02 - Chibi Image Batch Alpha) Secara Automatik
+        if: inputs.auto_trigger_y02 == true && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_ID: ${{ steps.run_y01.outputs.job_id }}
+          Y01_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          url = f"https://api.github.com/repos/{repo}/actions/workflows/Y02_chibi_image_batch_alpha.yml/dispatches"
+          payload = json.dumps({
+              "ref": "main",
+              "inputs": {
+                  "job_id": os.environ["JOB_ID"],
+                  "y01_run_id": str(os.environ["Y01_RUN_ID"]),
+                  "auto_trigger_y03": "true",
+                  "dry_run": "false",
+              },
+          }).encode("utf-8")
+
+          req = urllib.request.Request(
+              url,
+              data=payload,
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "Content-Type": "application/json",
+              },
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  print(f"✅ Berjaya mencetuskan Y02_chibi_image_batch_alpha.yml (HTTP {resp.status}) untuk job_id={os.environ['JOB_ID']}")
+          except urllib.error.HTTPError as exc:
+              print(f"⚠️ Gagal cetus Y02 (HTTP {exc.code}): {exc.read().decode('utf-8', errors='ignore')}")
+              raise SystemExit(1)
+          PY
