@@ -24,6 +24,8 @@ mutagen>=1.47.0
 pydub>=0.25.1
 numpy>=1.26.0
 librosa>=0.10.1
+SpeechRecognition>=3.10.0
+audioop-lts
 
 # Utilities & Terminal Logging
 rich>=13.7.0

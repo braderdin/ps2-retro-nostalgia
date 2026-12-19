@@ -54,6 +54,25 @@ from rich.panel import Panel
 from rich.table import Table
 
 console = Console()
+_MYT_LOG_TZ = timezone(timedelta(hours=8))
+
+
+def _ts_myt() -> str:
+    return datetime.now(tz=_MYT_LOG_TZ).strftime("%Y-%m-%d %H:%M:%S MYT")
+
+
+def _fmt_elapsed(sec: float) -> str:
+    if sec < 60.0:
+        return f"{sec:.2f}s"
+    mins = int(sec // 60)
+    rem = sec - (mins * 60)
+    return f"{mins}m {rem:.1f}s"
+
+
+def log_t22(msg: str, elapsed_sec: Optional[float] = None) -> None:
+    dur_tag = f" [bold green](siap dalam {_fmt_elapsed(elapsed_sec)})[/bold green]" if elapsed_sec is not None else ""
+    console.print(f"[dim][{_ts_myt()}][/dim] {msg}{dur_tag}")
+
 
 # [PENANDA FUNGSI: T22_01_KONFIGURASI_DAN_IMPORT_MODUL]
 CURRENT_DIR = _THIS_FILE.parent
@@ -719,10 +738,13 @@ def generate_ai_discovery_keywords_via_hf(
 
     accepted: List[Tuple[str, str, str]] = []
     max_calls = max(5, (target_count // 3) + 2)
+    t_kw_batch = time.perf_counter()
+    log_t22(f"[cyan]🧠 Memulakan penjanaan kata kunci AI HF (sasaran={target_count}, maks_panggilan={max_calls})...[/cyan]")
 
     for idx in range(max_calls):
         if len(accepted) >= target_count:
             break
+        t_call = time.perf_counter()
         ang = pool[idx % len(pool)]
         audience_desc = _TIER_AUDIENCE_HINTS.get(ang["tier"], _TIER_AUDIENCE_HINTS["TIER_1_MELAYU"])
         angle_words = set(re.findall(r"[a-z]{3,}", ang["angle"].lower()))
@@ -743,7 +765,9 @@ def generate_ai_discovery_keywords_via_hf(
             max_json_retries=2,
             task_tag=f"T22_KW_{idx + 1}",
         )
+        call_sec = time.perf_counter() - t_call
         if not res.get("ok"):
+            log_t22(f"  [yellow]⚠️ Panggilan AI #{idx + 1:02d} [{ang['id']}] gagal[/yellow]", elapsed_sec=call_sec)
             continue
         raw_data = res.get("data")
         kw_candidates: List[Any] = []
@@ -752,6 +776,7 @@ def generate_ai_discovery_keywords_via_hf(
         elif isinstance(raw_data, dict):
             kw_candidates = list(raw_data.get("keywords") or raw_data.get("frasa") or raw_data.get("items") or [])
         if not kw_candidates:
+            log_t22(f"  [dim]ℹ️ Panggilan AI #{idx + 1:02d} [{ang['id']}] kosong[/dim]", elapsed_sec=call_sec)
             continue
 
         added_now: List[str] = []
@@ -769,11 +794,16 @@ def generate_ai_discovery_keywords_via_hf(
             added_now.append(valid_kw)
 
         if added_now:
-            console.print(
+            log_t22(
                 f"  [cyan]🔑 Kata Kunci AI HF #{idx + 1:02d} [{ang['id']}]:[/cyan] "
-                f"[bold white]{', '.join(added_now)}[/bold white]"
+                f"[bold white]{', '.join(added_now)}[/bold white]",
+                elapsed_sec=call_sec,
             )
 
+    log_t22(
+        f"[green]✅ Selesai penjanaan {len(accepted)}/{target_count} kata kunci AI HF[/green]",
+        elapsed_sec=time.perf_counter() - t_kw_batch,
+    )
     return accepted
 
 
@@ -878,13 +908,10 @@ def _get_camoufox_cls() -> Any:
     raise RuntimeError("Pakej camoufox / camoucat tidak ditemui dalam venv.")
 
 
-def _build_camoufox_stealth_kwargs(
-    *,
-    headless: bool,
-    persistent_dir: Optional[Path] = None,
-) -> Dict[str, Any]:
-    """Menyusun tetapan Camoufox Stealth tahap penuh (Windows fingerprint + en-US tetap + humanize)."""
-    kw: Dict[str, Any] = {
+def _launch_camoufox_stealth(*, headless: bool) -> Any:
+    """Membuka Camoufox Stealth tulen (Windows fingerprint + en-US tetap + geoip + humanize)."""
+    CamoufoxCls = _get_camoufox_cls()
+    full_kw: Dict[str, Any] = {
         "headless": headless,
         "os": "windows",
         "geoip": True,
@@ -894,24 +921,6 @@ def _build_camoufox_stealth_kwargs(
         "i_know_what_im_doing": True,
         "window": (1366, 768),
     }
-    if persistent_dir is not None:
-        persistent_dir.mkdir(parents=True, exist_ok=True)
-        kw["persistent_context"] = True
-        kw["user_data_dir"] = str(persistent_dir)
-    return kw
-
-
-def _launch_camoufox_stealth(
-    *,
-    headless: bool,
-    persistent_dir: Optional[Path] = None,
-) -> Any:
-    """Membuka Camoufox dengan fallback parameter automatik mengikut versi pakej."""
-    CamoufoxCls = _get_camoufox_cls()
-    full_kw = _build_camoufox_stealth_kwargs(
-        headless=headless,
-        persistent_dir=persistent_dir,
-    )
     try:
         return CamoufoxCls(**full_kw)
     except TypeError:
@@ -923,11 +932,32 @@ def _launch_camoufox_stealth(
 
 
 def _export_complete_browser_state(context: Any, active_page: Any) -> Dict[str, Any]:
-    """Mengeksport cookies + localStorage + IndexedDB + profil pelayar lengkap untuk sesi kekal."""
+    """Mengeksport cookies + localStorage + IndexedDB + sessionStorage + profil perkakasan pelayar."""
     try:
         state_dict: Dict[str, Any] = context.storage_state(indexed_db=True)
     except TypeError:
         state_dict = context.storage_state()
+
+    session_storage_dump: Dict[str, Dict[str, str]] = {}
+    for p in list(context.pages):
+        try:
+            origin_and_ss = p.evaluate(
+                """() => {
+                    const out = {};
+                    for (let i = 0; i < window.sessionStorage.length; i++) {
+                        const k = window.sessionStorage.key(i);
+                        if (k) out[k] = window.sessionStorage.getItem(k) || '';
+                    }
+                    return { origin: window.location.origin || '', items: out };
+                }"""
+            )
+            if isinstance(origin_and_ss, dict):
+                orig = str(origin_and_ss.get("origin") or "")
+                items = origin_and_ss.get("items")
+                if orig.startswith("http") and isinstance(items, dict) and items:
+                    session_storage_dump[orig] = {str(k): str(v) for k, v in items.items()}
+        except Exception:
+            continue
 
     browser_profile: Dict[str, Any] = {
         "user_agent": "",
@@ -935,22 +965,45 @@ def _export_complete_browser_state(context: Any, active_page: Any) -> Dict[str, 
         "language": FORCED_BROWSER_LOCALE,
         "languages": ["en-US", "en"],
         "timezone": "",
+        "hardware_concurrency": 8,
+        "device_memory": 8,
+        "webgl_vendor": "",
+        "webgl_renderer": "",
         "viewport": {"width": 1366, "height": 768},
         "screen": {"width": 1366, "height": 768},
         "device_pixel_ratio": 1,
     }
     try:
         meta = active_page.evaluate(
-            """() => ({
-                user_agent: navigator.userAgent || '',
-                platform: navigator.platform || 'Win32',
-                language: navigator.language || 'en-US',
-                languages: Array.from(navigator.languages || ['en-US', 'en']),
-                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-                viewport: { width: window.innerWidth || 1366, height: window.innerHeight || 768 },
-                screen: { width: screen.width || 1366, height: screen.height || 768 },
-                device_pixel_ratio: window.devicePixelRatio || 1
-            })"""
+            """() => {
+                let glVendor = '';
+                let glRenderer = '';
+                try {
+                    const c = document.createElement('canvas');
+                    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+                    if (gl) {
+                        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+                        if (dbg) {
+                            glVendor = gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || '';
+                            glRenderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '';
+                        }
+                    }
+                } catch (e) {}
+                return {
+                    user_agent: navigator.userAgent || '',
+                    platform: navigator.platform || 'Win32',
+                    language: navigator.language || 'en-US',
+                    languages: Array.from(navigator.languages || ['en-US', 'en']),
+                    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+                    hardware_concurrency: navigator.hardwareConcurrency || 8,
+                    device_memory: navigator.deviceMemory || 8,
+                    webgl_vendor: glVendor,
+                    webgl_renderer: glRenderer,
+                    viewport: { width: window.innerWidth || 1366, height: window.innerHeight || 768 },
+                    screen: { width: screen.width || 1366, height: screen.height || 768 },
+                    device_pixel_ratio: window.devicePixelRatio || 1
+                };
+            }"""
         )
         if isinstance(meta, dict):
             browser_profile.update(meta)
@@ -962,7 +1015,32 @@ def _export_complete_browser_state(context: Any, active_page: Any) -> Dict[str, 
     state_dict["forced_locale"] = FORCED_BROWSER_LOCALE
     state_dict["user_agent"] = browser_profile["user_agent"]
     state_dict["browser_profile"] = browser_profile
+    state_dict["session_storage"] = session_storage_dump
     return state_dict
+
+
+def _inject_saved_session_storage(context: Any, state_dict: Dict[str, Any]) -> None:
+    """Memulihkan sessionStorage asal mengikut origin sebelum skrip laman Threads berjalan."""
+    ss_map = state_dict.get("session_storage")
+    if not isinstance(ss_map, dict) or not ss_map:
+        return
+    try:
+        serialized = json.dumps(ss_map, ensure_ascii=False)
+        context.add_init_script(
+            f"""(() => {{
+                try {{
+                    const dump = {serialized};
+                    const items = dump[window.location.origin];
+                    if (items && typeof items === 'object') {{
+                        for (const [k, v] of Object.entries(items)) {{
+                            window.sessionStorage.setItem(k, String(v));
+                        }}
+                    }}
+                }} catch (e) {{}}
+            }})();"""
+        )
+    except Exception:
+        pass
 
 
 def _human_delay(min_s: float = 1.5, max_s: float = 3.5) -> None:
@@ -1021,7 +1099,7 @@ def _human_scroll_pattern(page: Any, down_steps: int = 3) -> None:
 
 
 def save_threads_session_to_redis(state_dict: Dict[str, Any]) -> Dict[str, Any]:
-    """Menyimpan kuki + localStorage + IndexedDB + profil pelayar Threads secara kekal ke Redis (F03)."""
+    """Menyimpan kuki + localStorage + IndexedDB + sessionStorage + profil pelayar secara kekal ke Redis."""
     TEMP_T22_DIR.mkdir(parents=True, exist_ok=True)
     LOCAL_STATE_PATH.write_text(json.dumps(state_dict, indent=2), encoding="utf-8")
 
@@ -1030,12 +1108,14 @@ def save_threads_session_to_redis(state_dict: Dict[str, Any]) -> Dict[str, Any]:
         encoded = base64.b64encode(zlib.compress(raw_bytes, level=9)).decode("ascii")
         origins = state_dict.get("origins") or []
         idb_count = sum(len(o.get("indexedDB") or []) for o in origins if isinstance(o, dict))
+        ss_origins = len(state_dict.get("session_storage") or {})
         payload = {
             "compressed_b64": encoded,
             "captured_at_utc": state_dict.get("captured_at_utc", ""),
             "cookies_count": len(state_dict.get("cookies") or []),
             "origins_count": len(origins),
             "indexed_db_count": idb_count,
+            "session_storage_origins": ss_origins,
             "forced_locale": FORCED_BROWSER_LOCALE,
             "browser_profile": state_dict.get("browser_profile") or {},
             "site": THREADS_BASE_URL,
@@ -1045,6 +1125,7 @@ def save_threads_session_to_redis(state_dict: Dict[str, Any]) -> Dict[str, Any]:
             "ok": bool(ok),
             "redis_key": f"ps2art:kv:{REDIS_SESSION_KV_KEY}",
             "indexed_db_count": idb_count,
+            "session_storage_origins": ss_origins,
         }
     except Exception as exc:
         return {"ok": False, "redis_key": f"ps2art:kv:{REDIS_SESSION_KV_KEY}", "error": str(exc)}
@@ -1085,14 +1166,14 @@ def _get_live_href(page: Any) -> str:
 
 
 def _is_threads_logged_in(page: Any, context: Any) -> bool:
-    """Mengesan log masuk sah merentasi threads.com / threads.net & kuki sesi Meta selepas hydration."""
+    """Mengesan log masuk sah merentasi threads.com / threads.net (kuki sesi akaun sebenar + UI aktif)."""
     try:
         cur = _get_live_href(page).lower()
         if any(x in cur for x in ("/login", "/accounts/login", "/challenge", "/two_factor", "/oauth/")):
             return False
         if "threads.com" not in cur and "threads.net" not in cur:
             return False
-        if page.locator('input[type="password"]').count() > 0:
+        if page.locator('input[type="password"], input[name="username"]').count() > 0:
             return False
 
         cookies = context.cookies()
@@ -1101,67 +1182,49 @@ def _is_threads_logged_in(page: Any, context: Any) -> bool:
             if any(dom in str(c.get("domain") or "").lower() for dom in ("threads.com", "threads.net", "instagram.com"))
         ]
         cookie_names = {str(c.get("name") or "").lower() for c in meta_cookies}
-        has_strong_session = bool(cookie_names & {"sessionid", "ds_user_id"})
-        has_meta_tokens = bool(cookie_names & {"sessionid", "ds_user_id", "mid", "ig_did", "csrftoken", "rur"})
+        # Wajib ada kuki sesi akaun sebenar (ds_user_id / sessionid), bukan kuki pelawat awam
+        has_real_account_cookie = bool(cookie_names & {"sessionid", "ds_user_id"})
 
         ui_check = page.evaluate(
             """() => {
-                const hasNavLinks = !!document.querySelector('a[href^="/@"], a[href*="/activity"], a[href*="/search"], a[href*="/liked"]');
+                const hasNavLinks = !!document.querySelector('a[href^="/@"], a[href*="/activity"], a[href*="/search"]');
                 const hasCreateBtn = !!document.querySelector('svg[aria-label="Create"], [aria-label*="Create" i]');
-                const hasPostLinks = !!document.querySelector('a[href*="/post/"]');
-                const bodyTxt = (document.body.innerText || '').trim();
-                const low = bodyTxt.toLowerCase();
-                const isExplicitLoginForm = !!document.querySelector('form input[name="username"], form input[type="password"]');
-                return {
-                    hasNavLinks,
-                    hasCreateBtn,
-                    hasPostLinks,
-                    isExplicitLoginForm,
-                    bodyLen: bodyTxt.length,
-                    hasLogInHeader: low.startsWith('log in') || low.includes('log in with instagram\nusername')
-                };
+                const txt = (document.body.innerText || '').toLowerCase();
+                const isGuestWall = txt.includes('log in with instagram') || txt.includes('continue with instagram') || txt.includes('say more with threads');
+                return { hasNavLinks, hasCreateBtn, isGuestWall };
             }"""
         )
-        if ui_check.get("isExplicitLoginForm") or ui_check.get("hasLogInHeader"):
-            return False
-        if has_strong_session:
-            return True
-        positive_ui = bool(ui_check.get("hasCreateBtn") or ui_check.get("hasNavLinks") or ui_check.get("hasPostLinks"))
-        return bool(has_meta_tokens and positive_ui)
+        not_guest = not bool(ui_check.get("isGuestWall"))
+        positive_ui = bool(ui_check.get("hasCreateBtn") or ui_check.get("hasNavLinks"))
+        return bool(has_real_account_cookie and not_guest and positive_ui)
     except Exception:
         return False
 
 
-def capture_threads_session_interactive(min_wait_sec: int = 12, max_wait_sec: int = 300) -> Dict[str, Any]:
+def capture_threads_session_interactive(min_wait_sec: int = 16, max_wait_sec: int = 300) -> Dict[str, Any]:
     """
-    Membuka Camoufox Stealth (os='windows', humanize=True, locale='en-US', profil tetap)
-    untuk log masuk manual Threads, melakukan warm-up sesi, dan menyimpan semua kuki +
-    IndexedDB + localStorage + metadata pelayar ke Redis secara kekal.
+    Membuka Camoufox Stealth tulen (os='windows', geoip=True, locale='en-US', humanize=True)
+    untuk log masuk manual Threads, melakukan warm-up sesi, dan mengeksport data pelayar lengkap
+    (cookies + localStorage + IndexedDB + sessionStorage + profil perkakasan) ke Redis kekal.
     """
-    console.print(
-        "[cyan]🦊 Membuka Camoufox Stealth (Windows Fingerprint | locale=en-US | humanize=True | IndexedDB)...[/cyan]"
+    t_cap_start = time.perf_counter()
+    log_t22(
+        "[cyan]🦊 Membuka Camoufox Stealth (Windows Fingerprint | locale=en-US | humanize=True | Full Browser State)...[/cyan]"
     )
 
-    with _launch_camoufox_stealth(headless=False, persistent_dir=BROWSER_PROFILE_DIR) as browser_or_ctx:
-        # Sokong kedua-dua pulangan BrowserContext (persistent_context=True) atau Browser
-        if hasattr(browser_or_ctx, "pages") and not hasattr(browser_or_ctx, "new_context"):
-            context = browser_or_ctx
-            own_context = False
-        else:
-            context = browser_or_ctx.new_context(
-                viewport={"width": 1366, "height": 768},
-                locale=FORCED_BROWSER_LOCALE,
-            )
-            own_context = True
-
-        page = context.pages[0] if context.pages else context.new_page()
+    with _launch_camoufox_stealth(headless=False) as browser:
+        context = browser.new_context(
+            viewport={"width": 1366, "height": 768},
+            locale=FORCED_BROWSER_LOCALE,
+        )
+        page = context.new_page()
         try:
             page.goto(f"{THREADS_BASE_URL}/login", wait_until="domcontentloaded", timeout=45000)
             resolve_cloudflare_turnstile(page)
             _human_mouse_drift(page, hops=2)
-            console.print(
+            log_t22(
                 "[yellow]🔐 Sila log masuk ke akaun Threads anda di tetingkap pelayar (bahasa en-US). "
-                "Skrip memantau semua tab secara langsung dan akan simpan automatik sebaik berjaya...[/yellow]"
+                "Skrip akan mengesan kuki sesi akaun sebenar dan menyimpan secara automatik...[/yellow]"
             )
 
             ticks = max(1, max_wait_sec // 2)
@@ -1178,11 +1241,15 @@ def capture_threads_session_interactive(min_wait_sec: int = 12, max_wait_sec: in
                         break
 
                 if active_page is not None:
-                    console.print("[bold green]✅ Log masuk Threads dikesan! Menjalankan warm-up sesi & menulis IndexedDB...[/bold green]")
+                    log_t22("[bold green]✅ Log masuk Threads disahkan! Menjalankan warm-up sesi & mengumpulkan data pelayar...[/bold green]")
                     try:
                         active_page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=35000)
                         _human_delay(2.5, 4.0)
                         _human_scroll_pattern(active_page, down_steps=2)
+                        prof_link = active_page.locator('a[href^="/@"]').first
+                        if prof_link.count() > 0:
+                            prof_link.click()
+                            _human_delay(2.5, 4.0)
                     except Exception:
                         pass
 
@@ -1191,9 +1258,12 @@ def capture_threads_session_interactive(min_wait_sec: int = 12, max_wait_sec: in
                     cookies_cnt = len(state_dict.get("cookies") or [])
                     origins_cnt = len(state_dict.get("origins") or [])
                     idb_cnt = int(save_res.get("indexed_db_count") or 0)
-                    console.print(
+                    ss_cnt = int(save_res.get("session_storage_origins") or 0)
+                    log_t22(
                         f"[bold green]💾 DATA PELAYAR LENGKAP DISIMPAN KEKAL:[/bold green] "
-                        f"{cookies_cnt} kuki | {origins_cnt} origin | {idb_cnt} IndexedDB | locale={FORCED_BROWSER_LOCALE}"
+                        f"{cookies_cnt} kuki | {origins_cnt} origin | {idb_cnt} IndexedDB | "
+                        f"{ss_cnt} sessionStorage | locale={FORCED_BROWSER_LOCALE}",
+                        elapsed_sec=time.perf_counter() - t_cap_start,
                     )
                     time.sleep(2)
                     return {
@@ -1201,25 +1271,24 @@ def capture_threads_session_interactive(min_wait_sec: int = 12, max_wait_sec: in
                         "cookies_count": cookies_cnt,
                         "origins_count": origins_cnt,
                         "indexed_db_count": idb_cnt,
+                        "session_storage_origins": ss_cnt,
                         "forced_locale": FORCED_BROWSER_LOCALE,
-                        "user_agent": state_dict.get("user_agent", ""),
+                        "browser_profile": state_dict.get("browser_profile", {}),
                         "redis_key": save_res["redis_key"],
                         "local_state_path": str(LOCAL_STATE_PATH),
-                        "browser_profile_dir": str(BROWSER_PROFILE_DIR),
                         "error": save_res.get("error"),
                     }
 
                 if tick % 4 == 0:
                     cur_now = _get_live_href(context.pages[-1]) if context.pages else _get_live_href(page)
-                    console.print(f"  [dim][Pantau {elapsed_s}s] Menunggu log masuk selesai... URL semasa: {cur_now[:75]}[/dim]")
+                    log_t22(f"  [dim][Pantau {elapsed_s}s] Menunggu log masuk selesai... URL semasa: {cur_now[:75]}[/dim]")
 
             return {"ok": False, "error": f"Log masuk Threads tidak dikesan dalam {max_wait_sec}s."}
         finally:
             try:
-                if own_context:
-                    for p in list(context.pages):
-                        p.close()
-                    context.close()
+                for p in list(context.pages):
+                    p.close()
+                context.close()
             except Exception:
                 pass
 
@@ -1428,11 +1497,14 @@ class ThreadsCamoufoxClient:
                 locale=FORCED_BROWSER_LOCALE,
                 storage_state=self.state_dict,
             )
+            _inject_saved_session_storage(context, self.state_dict)
             page = context.new_page()
             page.set_default_timeout(40000)
 
             try:
                 # 1. Sahkan sesi aktif terlebih dahulu (beri masa React SPA Threads hydrate)
+                t_step1 = time.perf_counter()
+                log_t22("[cyan]🌐 Langkah 1: Membuka Threads & mengesahkan sesi aktif...[/cyan]")
                 page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=45000)
                 resolve_cloudflare_turnstile(page, max_retries=6)
                 try:
@@ -1451,15 +1523,20 @@ class ThreadsCamoufoxClient:
                         "error": "Sesi Threads tamat tempoh atau memerlukan log masuk semula (--capture-session).",
                     }
 
+                log_t22("[green]✅ Sesi Threads disahkan aktif & terhidrat[/green]", elapsed_sec=time.perf_counter() - t_step1)
+
                 # 2. Imbas kata kunci carian Threads
+                t_step2 = time.perf_counter()
+                log_t22(f"[cyan]🔍 Langkah 2: Memulakan imbasan {len(keyword_plan)} kata kunci carian Threads...[/cyan]")
                 for kw_idx, (kw, default_tier, src_tag) in enumerate(keyword_plan, start=1):
+                    t_kw_step = time.perf_counter()
                     keywords_checked += 1
                     if kw_idx > 1:
                         _human_mouse_drift(page, hops=2)
                         _human_delay(3.0, 6.2)
 
                     search_url = f"{THREADS_BASE_URL}/search?q={quote(kw)}&serp_type=default"
-                    console.print(f"[cyan]🔎 [{kw_idx}/{len(keyword_plan)}] Carian Threads: '{kw}' ({TIER_LABELS.get(default_tier, default_tier)})[/cyan]")
+                    log_t22(f"[cyan]🔎 [{kw_idx}/{len(keyword_plan)}] Carian Threads: '{kw}' ({TIER_LABELS.get(default_tier, default_tier)})[/cyan]")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=40000)
                     resolve_cloudflare_turnstile(page, max_retries=4)
                     _human_delay(2.6, 4.4)
@@ -1479,12 +1556,13 @@ class ThreadsCamoufoxClient:
                         self.empty_pages_streak += 1
                         if self.empty_pages_total == 1:
                             self._save_diagnostic_snapshot(page, "empty_search")
-                        console.print(
-                            f"  [yellow]⚠️ 0 calon untuk '{kw}' (berturut={self.empty_pages_streak}/3).[/yellow]"
+                        log_t22(
+                            f"  [yellow]⚠️ 0 calon untuk '{kw}' (berturut={self.empty_pages_streak}/3)[/yellow]",
+                            elapsed_sec=time.perf_counter() - t_kw_step,
                         )
                         if self.empty_pages_streak >= 3:
                             self.stopped_early_by_block = True
-                            console.print(
+                            log_t22(
                                 "[bold red]🛑 BERHENTI AWAL: 3 kata kunci berturut-turut pulang 0 hasil — "
                                 "mengekalkan kuki bersih Redis.[/bold red]"
                             )
@@ -1492,6 +1570,10 @@ class ThreadsCamoufoxClient:
                         continue
                     else:
                         self.empty_pages_streak = 0
+                        log_t22(
+                            f"  [green]📄 Ditemui {len(posts_found)} pos layak untuk '{kw}'[/green]",
+                            elapsed_sec=time.perf_counter() - t_kw_step,
+                        )
 
                     for p in posts_found:
                         uname = p["username"]
@@ -1556,13 +1638,19 @@ class ThreadsCamoufoxClient:
                     )
                 console.print(tbl)
 
+                log_t22(
+                    f"[green]✅ Selesai Langkah 2 Imbasan ({len(ranked_candidates)} calon | {len(fresh_posts)} pos segar)[/green]",
+                    elapsed_sec=time.perf_counter() - t_step2,
+                )
+
                 # 3. Fasa Tindakan Organik (Jika --engage aktif)
                 if do_engage and not self.stopped_early_by_block:
+                    t_fasa1 = time.perf_counter()
                     checked_users: Set[str] = set()
                     liked_authors_session: Set[str] = set()
 
-                    console.print(
-                        f"\n[bold cyan]❤️ FASA 1: Melaksanakan sehingga {target_likes} Like & "
+                    log_t22(
+                        f"[bold cyan]❤️ FASA 1: Melaksanakan sehingga {target_likes} Like & "
                         f"{like_follow_quota} Follow via Like...[/bold cyan]"
                     )
                     for p in fresh_posts:
@@ -1590,6 +1678,7 @@ class ThreadsCamoufoxClient:
                                 continue
 
                         if liked_done < target_likes and p["post_key"] not in liked_keys and p["sha256"] not in liked_hashes:
+                            t_act_like = time.perf_counter()
                             if self._try_like_post_on_page(page, p["post_url"]):
                                 liked_keys.add(p["post_key"])
                                 liked_hashes.add(p["sha256"])
@@ -1606,9 +1695,10 @@ class ThreadsCamoufoxClient:
                                     has_media=1 if p.get("image_url") else 0,
                                     vlm_note=vlm_note,
                                 )
-                                console.print(
+                                log_t22(
                                     f"  [magenta]❤️ [{liked_done}/{target_likes}] Like @{uname} "
-                                    f"({TIER_LABELS[p['tier']]}):[/magenta] [dim]{p['text'][:60]}...[/dim]"
+                                    f"({TIER_LABELS[p['tier']]}):[/magenta] [dim]{p['text'][:60]}...[/dim]",
+                                    elapsed_sec=time.perf_counter() - t_act_like,
                                 )
 
                         if (
@@ -1617,6 +1707,7 @@ class ThreadsCamoufoxClient:
                             and uname not in already_followed
                             and uname not in checked_users
                         ):
+                            t_act_fol = time.perf_counter()
                             checked_users.add(uname)
                             f_res = self._try_follow_user_on_page(page, uname)
                             if f_res == "FOLLOWED":
@@ -1629,9 +1720,10 @@ class ThreadsCamoufoxClient:
                                     tier=p["tier"],
                                     followed_at_iso=datetime.now(tz=MYT).isoformat(),
                                 )
-                                console.print(
+                                log_t22(
                                     f"     [green]✅ [Follow via Like {followed_from_likes}/{like_follow_quota} | "
-                                    f"Jumlah {followed_done}/{target_follows}] Follow @{uname}[/green]"
+                                    f"Jumlah {followed_done}/{target_follows}] Follow @{uname}[/green]",
+                                    elapsed_sec=time.perf_counter() - t_act_fol,
                                 )
                             elif f_res == "ALREADY_FOLLOWING":
                                 already_followed.add(uname)
@@ -1645,10 +1737,16 @@ class ThreadsCamoufoxClient:
                         else:
                             time.sleep(max(2.5, self.action_delay + random.uniform(-0.8, 1.5)))
 
+                    log_t22(
+                        f"[green]✅ Selesai FASA 1 (Like={liked_done}/{target_likes} | Follow via Like={followed_from_likes})[/green]",
+                        elapsed_sec=time.perf_counter() - t_fasa1,
+                    )
+
                     # FASA 2: Lengkapkan baki Follow daripada Kolam Calon Layak
                     if followed_done < target_follows and ranked_candidates:
-                        console.print(
-                            f"\n[bold cyan]🤝 FASA 2: Melengkapkan baki {target_follows - followed_done} Follow "
+                        t_fasa2 = time.perf_counter()
+                        log_t22(
+                            f"[bold cyan]🤝 FASA 2: Melengkapkan baki {target_follows - followed_done} Follow "
                             f"daripada Kolam Calon Layak...[/bold cyan]"
                         )
                         for cand in ranked_candidates:
@@ -1667,6 +1765,7 @@ class ThreadsCamoufoxClient:
                                     llm_rejected_count += 1
                                     continue
 
+                            t_act_pool = time.perf_counter()
                             f_res = self._try_follow_user_on_page(page, uname)
                             if f_res == "FOLLOWED":
                                 already_followed.add(uname)
@@ -1678,14 +1777,20 @@ class ThreadsCamoufoxClient:
                                     tier=cand["tier"],
                                     followed_at_iso=datetime.now(tz=MYT).isoformat(),
                                 )
-                                console.print(
+                                log_t22(
                                     f"  [green]✅ [Follow Kolam {followed_from_pool} | "
-                                    f"Jumlah {followed_done}/{target_follows}] Follow @{uname} ({TIER_LABELS[cand['tier']]})[/green]"
+                                    f"Jumlah {followed_done}/{target_follows}] Follow @{uname} ({TIER_LABELS[cand['tier']]})[/green]",
+                                    elapsed_sec=time.perf_counter() - t_act_pool,
                                 )
                             elif f_res == "ALREADY_FOLLOWING":
                                 already_followed.add(uname)
 
                             time.sleep(max(2.8, self.action_delay + random.uniform(-0.8, 1.8)))
+
+                        log_t22(
+                            f"[green]✅ Selesai FASA 2 (Follow Kolam={followed_from_pool} | Jumlah Follow={followed_done}/{target_follows})[/green]",
+                            elapsed_sec=time.perf_counter() - t_fasa2,
+                        )
 
                 # 4. Kemas kini sesi & data pelayar lengkap ke Redis HANYA jika 0 halaman kosong/sekatan
                 if self.empty_pages_total == 0 and not self.stopped_early_by_block and keywords_checked > 0:
@@ -1785,6 +1890,7 @@ def main() -> None:
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return
 
+    t_main_start = time.perf_counter()
     is_ci = os.getenv("GITHUB_ACTIONS", "").lower() == "true"
     run_env = "GITHUB_ACTIONS" if is_ci else "LOCAL_WSL"
 
@@ -1895,6 +2001,7 @@ def main() -> None:
         _clean_wal(DISCOVERY_DB_PATH)
         db_size_kb = round(DISCOVERY_DB_PATH.stat().st_size / 1024.0, 1) if DISCOVERY_DB_PATH.exists() else 0.0
 
+        total_elapsed_sec = round(time.perf_counter() - t_main_start, 2)
         report = {
             "session_id": session_id,
             "run_at_iso": now_myt.isoformat(),
@@ -1904,6 +2011,7 @@ def main() -> None:
             "like_limit": args.like_limit,
             "db_path": str(DISCOVERY_DB_PATH),
             "db_size_kb": db_size_kb,
+            "total_elapsed_sec": total_elapsed_sec,
             **run_res,
         }
         LAST_REPORT_JSON.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1911,12 +2019,13 @@ def main() -> None:
         if not run_res.get("ok"):
             raise RuntimeError(str(run_res.get("error") or "Ralat tidak diketahui semasa larian T22."))
 
-        console.print(
-            f"\n[bold green]🎉 Selesai Sesi T22 ({run_env})![/bold green] "
+        log_t22(
+            f"[bold green]🎉 Selesai Sesi T22 ({run_env})![/bold green] "
             f"Follow Baharu: [bold]{run_res['followed_new_count']}/{args.follow_limit}[/bold] | "
             f"Like: [bold]{run_res['liked_new_count']}/{args.like_limit}[/bold] | "
             f"VLM Audit: [bold]{run_res['vlm_audited_count']}[/bold] | "
-            f"Saiz DB: [bold]{db_size_kb} KB[/bold]"
+            f"Saiz DB: [bold]{db_size_kb} KB[/bold]",
+            elapsed_sec=total_elapsed_sec,
         )
     finally:
         if lock_token:
