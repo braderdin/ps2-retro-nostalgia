@@ -206,6 +206,132 @@ def resolve_cloudflare_turnstile(page: Any, max_retries: int = 8) -> None:
         page.wait_for_timeout(2000)
 
 
+def solve_active_audio_captcha(page: Any) -> bool:
+    """
+    Penyelesai pintar audio reCAPTCHA:
+    Apabila pengguna menekan ikon fon kepala / speaker (atau cabaran audio terbuka),
+    enjin mengesan #audio-response, memuat turun MP3, menukar ke WAV, mengecam suara
+    kepada teks (SpeechRecognition), menaip jawapan & menekan Verify secara automatik.
+    """
+    import tempfile
+    import urllib.request
+
+    try:
+        bframe = None
+        for frame in page.frames:
+            f_url = (frame.url or "").lower()
+            if "recaptcha" in f_url and "bframe" in f_url:
+                bframe = frame
+                break
+        if bframe is None:
+            return False
+
+        # Jika Google mengehadkan cubaan audio ('automated queries'), muat semula cabaran
+        dos_err = bframe.locator(".rc-doscaptcha-header, .rc-audiochallenge-error-message").first
+        try:
+            if dos_err.is_visible(timeout=600):
+                log_browser("[yellow]⚠️ Audio reCAPTCHA dihadkan sementara; memuat semula cabaran...[/yellow]")
+                reload_btn = bframe.locator("#recaptcha-reload-button").first
+                if reload_btn.is_visible(timeout=1500):
+                    reload_btn.click(force=True)
+                    human_delay(1.5, 2.5)
+                return False
+        except Exception:
+            pass
+
+        # Hanya bertindak apabila mod audio aktif (#audio-response kelihatan)
+        resp_input = bframe.locator("#audio-response").first
+        try:
+            if not resp_input.is_visible(timeout=600):
+                return False
+        except Exception:
+            return False
+
+        # Jangan proses semula jika medan jawapan sudah diisi
+        try:
+            if (resp_input.input_value() or "").strip():
+                return False
+        except Exception:
+            pass
+
+        audio_url: Optional[str] = None
+        audio_el = bframe.locator(".rc-audiochallenge-tdownload-link, a[href*='payload/audio.mp3'], a[href*='audio']").first
+        try:
+            if audio_el.is_visible(timeout=2000):
+                audio_url = audio_el.get_attribute("href")
+        except Exception:
+            pass
+
+        if not audio_url:
+            audio_src = bframe.locator("audio#player, #audio-source").first
+            try:
+                if audio_src.count() > 0:
+                    audio_url = audio_src.get_attribute("src")
+            except Exception:
+                pass
+
+        if not audio_url:
+            return False
+
+        log_browser("[cyan]🎧 Cabaran audio reCAPTCHA dikesan! Memuat turun & mengecam suara...[/cyan]")
+        tmp_dir = tempfile.gettempdir()
+        uid = f"{int(time.time())}_{random.randint(1000, 9999)}"
+        mp3_file = os.path.join(tmp_dir, f"t22_cap_{uid}.mp3")
+        wav_file = os.path.join(tmp_dir, f"t22_cap_{uid}.wav")
+
+        try:
+            req = urllib.request.Request(
+                audio_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131.0"},
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp, open(mp3_file, "wb") as f_out:
+                f_out.write(resp.read())
+
+            pydub_mod = importlib.import_module("pydub")
+            AudioSegment = getattr(pydub_mod, "AudioSegment")
+            try:
+                ff_mod = importlib.import_module("imageio_ffmpeg")
+                ff_exe = getattr(ff_mod, "get_ffmpeg_exe")()
+                if ff_exe:
+                    AudioSegment.converter = ff_exe
+            except Exception:
+                pass
+
+            sound = AudioSegment.from_mp3(mp3_file)
+            sound.export(wav_file, format="wav")
+
+            sr_mod = importlib.import_module("speech_recognition")
+            recognizer = getattr(sr_mod, "Recognizer")()
+            with getattr(sr_mod, "AudioFile")(wav_file) as src:
+                audio_data = recognizer.record(src)
+                transcribed = str(recognizer.recognize_google(audio_data) or "").strip()
+
+            if not transcribed:
+                return False
+
+            log_browser(f"[bold green]✅ Teks audio dikesan: '{transcribed}' — mengisi & menekan Verify...[/bold green]")
+            resp_input.click()
+            human_delay(0.4, 0.9)
+            resp_input.press_sequentially(transcribed, delay=random.randint(85, 165))
+            human_delay(0.8, 1.6)
+
+            verify_btn = bframe.locator("#recaptcha-verify-button").first
+            if verify_btn.is_visible(timeout=2500):
+                verify_btn.click(force=True)
+                human_delay(2.0, 3.5)
+            return True
+        finally:
+            for tmp_p in (mp3_file, wav_file):
+                if os.path.exists(tmp_p):
+                    try:
+                        os.remove(tmp_p)
+                    except Exception:
+                        pass
+    except Exception as exc:
+        log_browser(f"[yellow]⚠️ Info audio reCAPTCHA: {exc}[/yellow]")
+        return False
+
+
 # [PENANDA FUNGSI: T22_03_EKSPORT_DAN_SUNTIKAN_DATA_PELAYAR_LENGKAP]
 def export_complete_browser_state(context: Any, active_page: Any) -> Dict[str, Any]:
     """Mengeksport cookies + localStorage + IndexedDB + sessionStorage + profil perkakasan."""
@@ -454,6 +580,8 @@ def capture_threads_session_interactive(min_wait_sec: int = 35, max_wait_sec: in
             for tick in range(1, ticks + 1):
                 time.sleep(2)
                 elapsed_s = tick * 2
+                for p_chk in list(context.pages):
+                    solve_active_audio_captcha(p_chk)
                 if elapsed_s < min_wait_sec:
                     if tick % 5 == 0:
                         log_browser(f"  [dim][Tunggu {elapsed_s}/{min_wait_sec}s] Sila selesaikan log masuk & 2FA...[/dim]")
@@ -592,6 +720,7 @@ class ThreadsBrowserSession:
         log_browser("Mengesahkan sesi aktif Threads dalam pelayar Stealth...")
         self.page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=45000)
         resolve_cloudflare_turnstile(self.page, max_retries=6)
+        solve_active_audio_captcha(self.page)
         try:
             self.page.wait_for_selector(
                 'a[href^="/@"], a[href*="/search"], a[href*="/post/"], input[type="password"]',
@@ -628,6 +757,7 @@ class ThreadsBrowserSession:
         search_url = f"{THREADS_BASE_URL}/search?q={quote(keyword)}&serp_type=default"
         self.page.goto(search_url, wait_until="domcontentloaded", timeout=40000)
         resolve_cloudflare_turnstile(self.page, max_retries=4)
+        solve_active_audio_captcha(self.page)
         human_delay(2.6, 4.4)
         human_scroll_pattern(self.page, down_steps=random.randint(2, 4))
 
