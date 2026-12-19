@@ -71,7 +71,23 @@ def _load_t22_01_module() -> Any:
     return mod
 
 
+def _load_t22_03_scout_module() -> Any:
+    mod_name = "T22_03_threads_api_scout"
+    if mod_name in sys.modules:
+        return sys.modules[mod_name]
+    file_path = T22_DIR / "T22_03_threads_api_scout.py"
+    spec = importlib.util.spec_from_file_location(mod_name, str(file_path))
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Gagal memuatkan modul API Scout {file_path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 _t22_01 = _load_t22_01_module()
+_t22_03 = _load_t22_03_scout_module()
+ThreadsGraphAPIScout = getattr(_t22_03, "ThreadsGraphAPIScout")
 ThreadsBrowserSession = getattr(_t22_01, "ThreadsBrowserSession")
 load_threads_session_from_redis = getattr(_t22_01, "load_threads_session_from_redis")
 compute_post_sha256 = getattr(_t22_01, "compute_post_sha256")
@@ -369,6 +385,17 @@ class ThreadsDiscoveryDB:
 
 
 # [PENANDA FUNGSI: T22_02_03_PENJANA_KATA_KUNCI_70_AI_30_TEMPLAT]
+from core_mini_engine.F02_hf_qwen35_llm_engine import (
+    DEFAULT_N_CTX,
+    LLM_API_ENDPOINT,
+    MOOD_PRESETS,
+    get_mini_llm_engine,
+    parse_clean_json_payload,
+)
+
+NO_THINK_KEYWORD_MAX_TOKENS: int = 700
+THINKING_ANALYSIS_MAX_TOKENS: int = 5000
+
 BUILTIN_TIER_TEMPLATES: Dict[str, List[str]] = {
     "TIER_1_MELAYU": [
         "PS2 nostalgia",
@@ -407,10 +434,11 @@ BUILTIN_TIER_TEMPLATES: Dict[str, List[str]] = {
 
 DISCOVERY_ANGLES_4TIER: List[Tuple[str, str]] = [
     ("TIER_1_MELAYU", "Kenangan zaman persekolahan awal tahun 2000-an, lepak kedai game dan main PS2 bersama kawan"),
-    ("TIER_1_MELAYU", "Nostalgia permainan klasik PlayStation 2, bola Winning Eleven dan cerita santai pengguna Melayu"),
+    ("TIER_1_MELAYU", "Nostalgia permainan klasik PlayStation 2, bola Winning Eleven, GTA San Andreas dan cerita santai Melayu"),
     ("TIER_2_MALAYSIA", "Local retro console collectors, PlayStation 2 memories and handheld gamers in Malaysia"),
     ("TIER_2_MALAYSIA", "Urban retro gaming hobbyists in Kuala Lumpur, Selangor, Penang and Johor sharing classic setups"),
     ("TIER_3_INDONESIA", "Obrolan santai pencinta konsol klasik era 2000-an, rental PS2 dan koleksi permainan lama di Nusantara"),
+    ("TIER_3_INDONESIA", "Memori main PS2 bareng teman, memory card 8MB dan game legendaris PlayStation 2 di Indonesia"),
     ("TIER_4_INTERNATIONAL", "Classic PlayStation 2 hardware, homebrew loaders, memory cards and CRT display enthusiasts"),
     ("TIER_4_INTERNATIONAL", "Pocket retro handheld consoles, emulation tinkering and portable classic gaming fans"),
 ]
@@ -439,33 +467,35 @@ def _load_template_keywords_by_tier() -> Dict[str, List[str]]:
     return merged
 
 
-def _call_hf_mini_llm(prompt_text: str, system_prompt: str, max_tokens: int = 600) -> Optional[str]:
-    """Menghantar permintaan teks pantas (`/no_think`) kepada enjin LLM HF Space."""
+def _call_hf_mini_llm(
+    prompt_text: str,
+    system_prompt: str,
+    mood_key: str = "M4_ULASAN_SEIMBANG",
+    max_tokens: int = NO_THINK_KEYWORD_MAX_TOKENS,
+    enable_thinking: bool = False,
+    task_tag: str = "T22_LLM_TASK",
+) -> Optional[str]:
+    """Memanggil `get_mini_llm_engine()` daripada `F02_hf_qwen35_llm_engine.py` dengan json_mode=False."""
     try:
-        from core_mini_engine.F03_hf_qwen35_vlm_auditor import get_mini_vlm_auditor
-        aud = get_mini_vlm_auditor()
-        if not aud.guard.hf_token:
+        llm = get_mini_llm_engine()
+        if not llm.guard.hf_token:
             return None
-        client = aud.guard.get_client()
-
-        # Cuba endpoint teks dahulu, kemudian vlm_chat (tanpa gambar) sebagai sandaran pasti
-        for api_ep in ("/llm_chat", "/chat", "/text_chat"):
-            try:
-                out = client.predict(
-                    prompt=prompt_text,
-                    system_prompt=system_prompt,
-                    temperature=0.45,
-                    max_tokens=max_tokens,
-                    api_name=api_ep,
-                )
-                if isinstance(out, str) and out.strip():
-                    return out.strip()
-                if isinstance(out, (list, tuple)) and out and str(out[0]).strip():
-                    return str(out[0]).strip()
-            except Exception:
-                continue
-    except Exception:
-        pass
+        res = llm.generate_stateless(
+            user_prompt=prompt_text,
+            system_prompt=system_prompt,
+            mood_code=mood_key,
+            n_ctx=DEFAULT_N_CTX,
+            max_tokens=max_tokens,
+            enable_thinking=enable_thinking,
+            json_mode=False,
+            task_tag=task_tag,
+        )
+        if res.get("ok") and str(res.get("text") or "").strip():
+            return str(res["text"]).strip()
+        if res.get("error"):
+            log_t22(f"[dim]Info {LLM_API_ENDPOINT} ({mood_key}): {res['error']}[/dim]")
+    except Exception as exc:
+        log_t22(f"[dim]Info {LLM_API_ENDPOINT} ({mood_key}): {exc}[/dim]")
     return None
 
 
@@ -473,9 +503,12 @@ def build_discovery_keyword_plan(
     *,
     total_keywords: int = 8,
     use_ai: bool = True,
+    ai_calls: int = 6,
 ) -> List[Dict[str, str]]:
     """
-    Membina pelan kata kunci carian 4-Tier (70% AI `/no_think` : 30% Templat).
+    Membina kolam kata kunci carian 4-Tier (70% AI F02 `no_thinking` max_tokens=700 : 30% Templat).
+    Menggunakan 3 Mood terbaik daripada benchmark EXP_T2: M4_ULASAN_SEIMBANG,
+    M6_KREATIF_INSPIRASI, dan M1_JSON_METADATA (6 panggilan x 4 frasa = ~24 calon AI).
     """
     t0 = time.perf_counter()
     templates_by_tier = _load_template_keywords_by_tier()
@@ -489,55 +522,100 @@ def build_discovery_keyword_plan(
     except Exception:
         pass
 
-    ai_quota = max(1, round(total_keywords * 0.70)) if use_ai else 0
-    tpl_quota = max(0, total_keywords - ai_quota)
-
-    plan: List[Dict[str, str]] = []
+    ai_plan: List[Dict[str, str]] = []
     seen_kw: Set[str] = set()
+    successful_ai_calls = 0
 
-    if ai_quota > 0:
-        chosen_angles = random.sample(DISCOVERY_ANGLES_4TIER, k=min(3, len(DISCOVERY_ANGLES_4TIER)))
-        angles_desc = "\n".join(f"- {t}: {desc}" for t, desc in chosen_angles)
+    if use_ai:
+        num_calls = max(5, min(10, int(ai_calls)))
+        best_mood_rotation = [
+            "M4_ULASAN_SEIMBANG",
+            "M6_KREATIF_INSPIRASI",
+            "M1_JSON_METADATA",
+            "M4_ULASAN_SEIMBANG",
+            "M6_KREATIF_INSPIRASI",
+            "M1_JSON_METADATA",
+        ]
         sys_p = (
-            "/no_think\n"
             "Anda ialah penyelidik carian sosial media Malaysia yang kreatif.\n"
-            "Tugas anda ialah memikirkan frasa carian baharu (TEPAT 2 hingga 3 patah perkataan berjarak) "
-            "yang sering ditulis oleh pengguna sebenar di Threads mengikut tema PS2 & retro gaming.\n"
+            "Tugas anda ialah menjana TEPAT 4 frasa carian baharu (setiap frasa 2 hingga 3 patah perkataan berjarak) "
+            "yang sering ditulis oleh pengguna sebenar di Threads mengikut sasaran komuniti dan tema PS2 / retro gaming.\n"
             "PERATURAN WAJIB:\n"
-            "1. Setiap frasa MESTI mengandungi 2 hingga 3 patah perkataan dipisahkan dengan ruang (space).\n"
+            "1. Setiap frasa MESTI 2 hingga 3 patah perkataan berjarak (space) dan panjang <= 32 aksara.\n"
             "2. Tanpa simbol #, tanpa garis bawah (_), dan tanpa tanda baca.\n"
-            "3. Jawab HANYA JSON sah: {\"keywords\": [{\"tier\": \"TIER_1_MELAYU\", \"keyword\": \"frasa dua tiga\"}]}"
+            "3. Jawab HANYA tatasusunan JSON rentetan ringkas tanpa teks lain:\n"
+            '["frasa satu dua", "frasa tiga empat", "frasa lima enam", "frasa tujuh lapan"]'
         )
-        usr_p = (
-            f"Jana {ai_quota + 2} frasa carian baharu berdasarkan sudut berikut:\n{angles_desc}\n"
-            f"Elakkan ulangan frasa ini: {sorted(list(recent_used))[:15]}"
-        )
-        ai_raw = _call_hf_mini_llm(usr_p, system_prompt=sys_p, max_tokens=500)
-        if ai_raw:
-            m = re.search(r"\{[\s\S]*\}", ai_raw)
-            if m:
+
+        for call_idx in range(num_calls):
+            t_call = time.perf_counter()
+            tier_target, angle_desc = DISCOVERY_ANGLES_4TIER[call_idx % len(DISCOVERY_ANGLES_4TIER)]
+            mood_key = best_mood_rotation[call_idx % len(best_mood_rotation)]
+            avoid_list = sorted(list(recent_used | seen_kw))[-18:]
+
+            usr_p = (
+                f"Sasaran Komuniti: {tier_target}\n"
+                f"Sudut Penemuan: {angle_desc}\n"
+                f"Jana 4 frasa carian baharu (2-3 patah perkataan setiap satu). "
+                f"Elakkan ulangan: {avoid_list}"
+            )
+            ai_raw = _call_hf_mini_llm(
+                usr_p,
+                system_prompt=sys_p,
+                mood_key=mood_key,
+                max_tokens=NO_THINK_KEYWORD_MAX_TOKENS,
+                enable_thinking=False,
+                task_tag=f"T22_KW_{call_idx + 1}",
+            )
+            added_this_call = 0
+            added_words: List[str] = []
+            if ai_raw:
                 try:
-                    parsed = json.loads(m.group(0))
-                    for item in parsed.get("keywords") or []:
-                        if len(plan) >= ai_quota:
-                            break
-                        if not isinstance(item, dict):
-                            continue
-                        kw = re.sub(r"[#_\"'`.,!?]+", " ", str(item.get("keyword") or ""))
+                    parsed = parse_clean_json_payload(ai_raw)
+                    raw_items: List[Any] = []
+                    if isinstance(parsed, list):
+                        raw_items = parsed
+                    elif isinstance(parsed, dict):
+                        raw_items = list(parsed.values())
+
+                    for raw_it in raw_items:
+                        kw_raw = raw_it.get("keyword") if isinstance(raw_it, dict) else raw_it
+                        kw = re.sub(r"[#_\"'`.,!?]+", " ", str(kw_raw or ""))
                         kw = re.sub(r"\s+", " ", kw).strip()
-                        tier = str(item.get("tier") or "TIER_4_INTERNATIONAL").strip().upper()
-                        if tier not in templates_by_tier:
-                            tier = "TIER_4_INTERNATIONAL"
-                        words_cnt = len(kw.split())
-                        if 2 <= words_cnt <= 4 and kw.lower() not in seen_kw:
+                        words = kw.split()
+                        # Pastikan hanya frasa pendek sah (2-4 patah perkataan, <= 34 aksara) diterima
+                        if 2 <= len(words) <= 4 and len(kw) <= 34 and kw.lower() not in seen_kw:
                             seen_kw.add(kw.lower())
-                            plan.append({"keyword": kw, "tier": tier, "source": "AI_70"})
+                            ai_plan.append(
+                                {
+                                    "keyword": kw,
+                                    "tier": tier_target,
+                                    "source": f"AI_{mood_key}",
+                                }
+                            )
+                            added_this_call += 1
+                            added_words.append(kw)
                 except Exception:
                     pass
 
+            if added_this_call > 0:
+                successful_ai_calls += 1
+                log_t22(
+                    f"[cyan]🧠 LLM {LLM_API_ENDPOINT} #{call_idx + 1}/{num_calls} [{mood_key} | {tier_target}] "
+                    f"-> +{added_this_call} {added_words}[/cyan]",
+                    elapsed_sec=time.perf_counter() - t_call,
+                )
+            else:
+                log_t22(
+                    f"[yellow]⚠️ LLM {LLM_API_ENDPOINT} #{call_idx + 1}/{num_calls} [{mood_key}] tiada hasil sah[/yellow]",
+                    elapsed_sec=time.perf_counter() - t_call,
+                )
+
+    tpl_plan: List[Dict[str, str]] = []
     tier_idx = 0
     attempts = 0
-    while len(plan) < total_keywords and attempts < 80:
+    target_tpl_pool = max(6, total_keywords)
+    while len(tpl_plan) < target_tpl_pool and attempts < 80:
         attempts += 1
         tier = tiers_order[tier_idx % len(tiers_order)]
         tier_idx += 1
@@ -547,16 +625,26 @@ def build_discovery_keyword_plan(
         fresh_pool = [k for k in pool if k.lower() not in recent_used] or pool
         chosen = random.choice(fresh_pool)
         seen_kw.add(chosen.lower())
-        plan.append({"keyword": chosen, "tier": tier, "source": "TEMPLATE_30"})
+        tpl_plan.append({"keyword": chosen, "tier": tier, "source": "TEMPLATE_30"})
 
-    random.shuffle(plan)
-    ai_cnt = sum(1 for x in plan if x["source"] == "AI_70")
-    tpl_cnt = sum(1 for x in plan if x["source"] == "TEMPLATE_30")
+    front_ai_cnt = max(1, round(total_keywords * 0.70)) if ai_plan else 0
+    front_tpl_cnt = max(0, total_keywords - front_ai_cnt)
+
+    combined_pool: List[Dict[str, str]] = []
+    combined_pool.extend(ai_plan[:front_ai_cnt])
+    combined_pool.extend(tpl_plan[:front_tpl_cnt])
+    combined_pool.extend(ai_plan[front_ai_cnt:])
+    combined_pool.extend(tpl_plan[front_tpl_cnt:])
+
+    final_pool = combined_pool[: max(total_keywords * 2, len(ai_plan) + 4)]
+    ai_total = sum(1 for x in final_pool if x["source"].startswith("AI_"))
+    tpl_total = sum(1 for x in final_pool if x["source"] == "TEMPLATE_30")
+
     log_t22(
-        f"Pelan kata kunci siap: {len(plan)} jumlah ({ai_cnt} AI + {tpl_cnt} Templat)",
+        f"[bold green]Kolam kata kunci siap: {len(final_pool)} jumlah ({ai_total} AI daripada {successful_ai_calls} panggilan + {tpl_total} Templat backup)[/bold green]",
         elapsed_sec=time.perf_counter() - t0,
     )
-    return plan[:total_keywords]
+    return final_pool
 
 
 # [PENANDA FUNGSI: T22_02_04_PENAPIS_TIER_DAN_AUDITOR_AI_LLM_VLM]
@@ -768,33 +856,32 @@ def run_threads_community_discovery(
             )
             return {"ok": False, "error": "Sesi Threads tamat tempoh. Sila kemas kini kuki di T22_01."}
 
-        # Fasa 1: Carian kata kunci 4-Tier
-        for idx, item in enumerate(keyword_plan):
-            if browser_sess.stopped_early_by_block:
-                stopped_early = True
-                log_t22("[bold yellow]🛑 Berhenti awal: 3 carian berturut-turut memulangkan 0 hasil.[/bold yellow]")
-                break
-
-            kw = item["keyword"]
-            tier = item["tier"]
-            keywords_checked += 1
-            raw_posts = browser_sess.search_posts_for_keyword(
-                keyword=kw,
-                default_tier=tier,
+        # Fasa 0: Kumpul kolam calon melalui Threads Graph API Scout (T22_03: T01 + T02)
+        api_scout: Optional[Any] = None
+        api_prefetched: List[Dict[str, Any]] = []
+        target_pool_size = max(max_like, max_follow) + 12
+        try:
+            api_scout = ThreadsGraphAPIScout()
+            api_prefetched = api_scout.harvest_pool_for_quota(
+                target_count=target_pool_size,
                 tier_classifier=classify_post_tier_and_prefilter,
-                is_first_keyword=(idx == 0),
+                extra_keywords=keyword_plan,
             )
-            posts_found_total += len(raw_posts)
+            keywords_checked = max(1, len(keyword_plan))
+        except Exception as exc:
+            log_t22(f"[yellow]⚠️ Info API Scout T22_03 (beralih ke Camoufox search): {exc}[/yellow]")
 
-            for p in raw_posts:
+        if api_prefetched:
+            posts_found_total += len(api_prefetched)
+            for p in api_prefetched:
                 pk = str(p["post_key"])
                 if pk in seen_post_keys:
                     continue
                 seen_post_keys.add(pk)
-
+                # Penilaian teks pantas + VLM 384px hanya untuk hantaran bergambar
                 approved, score, reason, vlm_ok = evaluate_post_relevance_with_ai(
                     p,
-                    use_ai=use_ai,
+                    use_ai=False,
                     use_vlm=use_vlm,
                 )
                 db.upsert_discovered_post(p, ai_score=score, ai_reason=reason, vlm_verified=vlm_ok)
@@ -805,8 +892,47 @@ def run_threads_community_discovery(
                     p["vlm_verified"] = vlm_ok
                     candidate_posts.append(p)
 
-            if len(candidate_posts) >= max(max_like, max_follow) + 4:
-                break
+        # Fasa 1 (Sandaran Camoufox Search): Jalankan HANYA jika calon daripada API Scout belum mencukupi
+        if len(candidate_posts) < max(max_like, max_follow):
+            for idx, item in enumerate(keyword_plan):
+                if browser_sess.stopped_early_by_block:
+                    stopped_early = True
+                    log_t22("[bold yellow]🛑 Berhenti awal: 3 carian berturut-turut memulangkan 0 hasil.[/bold yellow]")
+                    break
+
+                kw = item["keyword"]
+                tier = item["tier"]
+                if api_scout is None:
+                    keywords_checked += 1
+                raw_posts = browser_sess.search_posts_for_keyword(
+                    keyword=kw,
+                    default_tier=tier,
+                    tier_classifier=classify_post_tier_and_prefilter,
+                    is_first_keyword=(idx == 0),
+                )
+                posts_found_total += len(raw_posts)
+
+                for p in raw_posts:
+                    pk = str(p["post_key"])
+                    if pk in seen_post_keys:
+                        continue
+                    seen_post_keys.add(pk)
+
+                    approved, score, reason, vlm_ok = evaluate_post_relevance_with_ai(
+                        p,
+                        use_ai=use_ai,
+                        use_vlm=use_vlm,
+                    )
+                    db.upsert_discovered_post(p, ai_score=score, ai_reason=reason, vlm_verified=vlm_ok)
+                    if approved:
+                        posts_approved_total += 1
+                        p["ai_score"] = score
+                        p["ai_reason"] = reason
+                        p["vlm_verified"] = vlm_ok
+                        candidate_posts.append(p)
+
+                if len(candidate_posts) >= max(max_like, max_follow) + 3:
+                    break
 
         candidate_posts.sort(key=lambda x: int(x.get("ai_score", 0)), reverse=True)
         log_t22(
@@ -828,7 +954,7 @@ def run_threads_community_discovery(
                     f"[bold green]❤️ LIKE ({likes_done}/{max_like})[/bold green] @{p['username']} [{p['tier']}] "
                     f"(skor={p.get('ai_score')} | rekod .db OK)"
                 )
-                human_delay(2.5, 5.0)
+                human_delay(1.0, 2.0)
 
         # Fasa 3: Tindakan Follow fizikal (+ VLM 512px/384px) & rekod ke .db
         for p in candidate_posts:
@@ -847,7 +973,7 @@ def run_threads_community_discovery(
                     f"[bold cyan]➕ FOLLOW ({follows_done}/{max_follow})[/bold cyan] @{uname} [{p['tier']}] "
                     f"(skor={p.get('ai_score')} | rekod .db OK)"
                 )
-                human_delay(3.0, 6.2)
+                human_delay(1.2, 2.3)
 
         browser_sess.refresh_session_if_healthy(keywords_checked=keywords_checked)
 

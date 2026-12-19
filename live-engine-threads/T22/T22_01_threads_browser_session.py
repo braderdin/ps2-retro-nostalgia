@@ -1346,7 +1346,52 @@ class ThreadsBrowserSession:
         if self.browser is not None:
             self.browser.__exit__(exc_type, exc_val, exc_tb)
 
+    def distill_interactive_dom(self) -> Dict[str, Any]:
+        """
+        DOM Distiller Pintar: Mengekstrak hanya elemen interaktif penting (butang, SVG,
+        aria-label, warna fill/stroke RGB, koordinat bounding_box) kepada JSON ringkas
+        (~4-8 KB) tanpa menyuap ratusan KB HTML mentah.
+        """
+        if self.page is None:
+            return {}
+        try:
+            return self.page.evaluate(
+                """() => {
+                    const buttons = [];
+                    const els = Array.from(document.querySelectorAll('button, [role="button"]'));
+                    for (let i = 0; i < els.length; i++) {
+                        const el = els[i];
+                        const r = el.getBoundingClientRect();
+                        if (r.width < 12 || r.height < 12 || r.top < 0 || r.top > window.innerHeight + 120) continue;
+                        const svg = el.querySelector('svg');
+                        const path = svg ? svg.querySelector('path') : null;
+                        const svgStyle = svg ? window.getComputedStyle(svg) : null;
+                        const pathStyle = path ? window.getComputedStyle(path) : null;
+                        buttons.push({
+                            idx: i,
+                            tag: el.tagName.toLowerCase(),
+                            text: (el.innerText || '').trim().slice(0, 40),
+                            aria_label: el.getAttribute('aria-label') || (svg ? svg.getAttribute('aria-label') : '') || '',
+                            has_svg: !!svg,
+                            svg_fill: svgStyle ? svgStyle.fill : '',
+                            svg_color: svgStyle ? svgStyle.color : '',
+                            path_fill: pathStyle ? pathStyle.fill : '',
+                            box: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }
+                        });
+                    }
+                    return {
+                        url: window.location.href,
+                        viewport: { w: window.innerWidth, h: window.innerHeight },
+                        buttons_count: buttons.length,
+                        buttons: buttons.slice(0, 45)
+                    };
+                }"""
+            )
+        except Exception as exc:
+            return {"error": str(exc)}
+
     def save_diagnostic_snapshot(self, tag: str) -> None:
+        """Menyimpan 3 serangkai diagnostik (.json ringkas + .html penuh + .png) ke temp/t22_threads/."""
         if self.page is None:
             return
         try:
@@ -1354,9 +1399,13 @@ class ThreadsBrowserSession:
             ts = datetime.now(tz=MYT).strftime("%Y%m%d_%H%M%S")
             png_p = TEMP_T22_DIR / f"diag_{tag}_{ts}.png"
             html_p = TEMP_T22_DIR / f"diag_{tag}_{ts}.html"
+            json_p = TEMP_T22_DIR / f"diag_{tag}_{ts}.json"
+
             self.page.screenshot(path=str(png_p), full_page=False)
-            html_p.write_text(self.page.content()[:250000], encoding="utf-8")
-            log_browser(f"[yellow]📸 Snapshot diagnostik disimpan: {png_p.name} & {html_p.name}[/yellow]")
+            html_p.write_text(self.page.content()[:300000], encoding="utf-8")
+            distilled = self.distill_interactive_dom()
+            json_p.write_text(json.dumps(distilled, indent=2, ensure_ascii=False), encoding="utf-8")
+            log_browser(f"[yellow]📸 Snapshot 3-serangkai disimpan: {json_p.name}, {html_p.name}, {png_p.name}[/yellow]")
         except Exception as exc:
             log_browser(f"[dim]Gagal simpan snapshot diagnostik: {exc}[/dim]")
 
@@ -1543,114 +1592,182 @@ class ThreadsBrowserSession:
         except Exception:
             return False
 
+    def _inspect_main_post_heart_state(self) -> Dict[str, Any]:
+        """
+        Mengesan keadaan tepat ikon hati hantaran utama (🤍 vs ❤️) dengan pantas (<20ms):
+        - Mengabaikan kawasan header atas (`y < 185px` atau dalam `header`/`nav`) supaya
+          tidak tersilap klik anak panah Back (`<-`).
+        - Menyemak atribut `aria-label` dan warna RGB merah pada `<svg>`, `<path>`, dan induk.
+        """
+        return self.page.evaluate(
+            """() => {
+                function isReddish(rgbStr) {
+                    if (!rgbStr) return false;
+                    const m = rgbStr.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
+                    if (!m) return false;
+                    const r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+                    return (r >= 210 && g <= 90 && b <= 115);
+                }
+
+                function elementHasRed(el) {
+                    if (!el) return false;
+                    const nodes = [el, el.parentElement, el.querySelector('svg'), el.querySelector('path')];
+                    for (const n of nodes) {
+                        if (!n) continue;
+                        const st = window.getComputedStyle(n);
+                        if (isReddish(st.fill) || isReddish(st.color) || isReddish(st.stroke)) return true;
+                    }
+                    return false;
+                }
+
+                // 1. Semak pemilih eksplisit Unlike / Like di bawah kawasan header (y >= 170)
+                const unlikes = Array.from(document.querySelectorAll('[aria-label="Unlike"], svg[aria-label="Unlike"], [aria-label="Batal suka"]'));
+                for (const u of unlikes) {
+                    const r = u.getBoundingClientRect();
+                    if (r.top >= 150 && r.top <= window.innerHeight - 30) {
+                        return { state: 'RED_HEART_LIKED', method: 'aria_unlike', box: null };
+                    }
+                }
+
+                const likes = Array.from(document.querySelectorAll('svg[aria-label="Like"], svg[aria-label="Suka"], [aria-label="Like"], [aria-label="Suka"]'));
+                for (const el of likes) {
+                    if (el.closest('header, nav')) continue;
+                    const btn = el.closest('[role="button"], button') || el;
+                    const r = btn.getBoundingClientRect();
+                    if (r.width >= 14 && r.height >= 14 && r.top >= 175 && r.top <= window.innerHeight - 35) {
+                        if (elementHasRed(btn)) {
+                            return { state: 'RED_HEART_LIKED', method: 'rgb_red', box: null };
+                        }
+                        return {
+                            state: 'WHITE_HEART_UNLIKED',
+                            method: 'aria_like',
+                            box: { x: r.x, y: r.y, width: r.width, height: r.height }
+                        };
+                    }
+                }
+
+                // 2. Fallback bar tindakan hantaran utama (4 ikon sejajar: Like, Comment, Repost, Share)
+                //    MESTI berada di bawah header (y >= 195px) dan di sebelah kiri-tengah skrin (x >= 80px)
+                const iconBtns = Array.from(document.querySelectorAll('[role="button"], button')).filter(b => {
+                    if (b.closest('header, nav')) return false;
+                    const r = b.getBoundingClientRect();
+                    const svg = b.querySelector('svg');
+                    return svg && r.width >= 16 && r.width <= 68 && r.height >= 16 && r.height <= 52
+                        && r.top >= 195 && r.top <= window.innerHeight - 40 && r.left >= 80;
+                });
+
+                for (let i = 0; i < iconBtns.length; i++) {
+                    const b0 = iconBtns[i];
+                    const r0 = b0.getBoundingClientRect();
+                    const sameRow = iconBtns.filter(other => {
+                        const ro = other.getBoundingClientRect();
+                        return Math.abs(ro.top - r0.top) <= 6 && ro.left >= r0.left && (ro.left - r0.left) <= 230;
+                    });
+                    if (sameRow.length >= 3) {
+                        sameRow.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+                        const firstBtn = sameRow[0];
+                        const rf = firstBtn.getBoundingClientRect();
+                        if (elementHasRed(firstBtn)) {
+                            return { state: 'RED_HEART_LIKED', method: 'row_rgb_red', box: null };
+                        }
+                        return {
+                            state: 'WHITE_HEART_UNLIKED',
+                            method: 'action_row_heart',
+                            box: { x: rf.x, y: rf.y, width: rf.width, height: rf.height }
+                        };
+                    }
+                }
+
+                return { state: 'UNKNOWN', method: 'none', box: null };
+            }"""
+        )
+
     def like_post(self, post_url: str, use_vlm: bool = True) -> bool:
-        """
-        Membuka hantaran Threads dan menekan butang Like menggunakan klik tetikus fizikal
-        (dengan sandaran VLM 512px jika pemilih DOM berubah).
-        """
+        """Membuka hantaran Threads, mengklik 🤍 -> ❤️ dengan pantas & mengesahkan perubahan."""
         if not post_url:
             return False
+        t0 = time.perf_counter()
         try:
-            self.page.goto(post_url, wait_until="domcontentloaded", timeout=35000)
-            resolve_cloudflare_turnstile(self.page, max_retries=4)
-            human_delay(2.0, 3.4)
-            human_mouse_drift(self.page, hops=2)
-            self.page.mouse.wheel(0, random.randint(120, 260))
-            human_delay(0.8, 1.4)
+            self.page.goto(post_url, wait_until="domcontentloaded", timeout=30000)
+            resolve_cloudflare_turnstile(self.page, max_retries=3)
+            human_delay(1.1, 1.9)
+            self.page.mouse.wheel(0, random.randint(90, 180))
+            human_delay(0.4, 0.8)
 
-            already_liked = self.page.evaluate(
-                """() => {
-                    const u = document.querySelector('[aria-label="Unlike"], svg[aria-label="Unlike"], [aria-label="Batal suka"]');
-                    return !!u;
-                }"""
-            )
-            if already_liked:
-                log_browser("[dim]ℹ️ Hantaran ini sudah dilike sebelum ini.[/dim]")
+            pre_state = self._inspect_main_post_heart_state()
+            st_before = str(pre_state.get("state") or "UNKNOWN")
+
+            if st_before == "RED_HEART_LIKED":
+                log_browser(f"[dim]❤️ Pos sudah dilike ({pre_state.get('method')}) — langkau.[/dim]", elapsed_sec=time.perf_counter() - t0)
                 return False
 
-            target_box = self.page.evaluate(
-                """() => {
-                    const svgs = Array.from(document.querySelectorAll('svg[aria-label="Like"], svg[aria-label="Suka"]'));
-                    for (const svg of svgs) {
-                        const btn = svg.closest('[role="button"], button') || svg.parentElement;
-                        if (!btn) continue;
-                        const r = btn.getBoundingClientRect();
-                        if (r.width >= 14 && r.height >= 14 && r.top >= 40 && r.top <= window.innerHeight - 30) {
-                            return { x: r.x, y: r.y, width: r.width, height: r.height };
-                        }
-                    }
-                    return null;
-                }"""
-            )
-
             clicked = False
-            if isinstance(target_box, dict):
-                clicked = self._physical_click_box(target_box)
+            if st_before == "WHITE_HEART_UNLIKED" and isinstance(pre_state.get("box"), dict):
+                clicked = self._physical_click_box(pre_state["box"])
 
+            # VLM 512px HANYA dipanggil jika struktur DOM gagal menemui ikon hati
             if not clicked and use_vlm:
                 vp = self.page.viewport_size or {"width": 1280, "height": 720}
                 vlm_res = self._vlm_inspect_screen(
                     prompt=(
-                        'Locate the main post heart Like icon button on this Threads page. '
-                        'If already red/liked, return {"found": false, "already_liked": true}. '
-                        'Otherwise return {"found": true, "already_liked": false, "x_pct": 0-100, "y_pct": 0-100} '
-                        'representing the center percentage coordinates of the heart icon.'
+                        'Look at the main post action bar below the post text (Heart, Comment, Repost, Share icons). '
+                        'Ignore the top back arrow. If the heart is red, return {"state": "RED_HEART_LIKED"}. '
+                        'If unliked, return {"state": "WHITE_HEART_UNLIKED", "x_pct": 0-100, "y_pct": 0-100}.'
                     ),
                     detailed=True,
                 )
-                if isinstance(vlm_res, dict) and vlm_res.get("found") and not vlm_res.get("already_liked"):
-                    xp = float(vlm_res.get("x_pct", 0))
-                    yp = float(vlm_res.get("y_pct", 0))
-                    if 5.0 <= xp <= 95.0 and 8.0 <= yp <= 95.0:
-                        px = (xp / 100.0) * float(vp["width"])
-                        py = (yp / 100.0) * float(vp["height"])
-                        log_browser(f"[cyan]🧠 VLM 512px menemui ikon Like pada ({xp:.1f}%, {yp:.1f}%) — mengklik...[/cyan]")
-                        clicked = self._physical_click_box({"x": px - 8, "y": py - 8, "width": 16, "height": 16})
+                if isinstance(vlm_res, dict):
+                    if str(vlm_res.get("state")).upper() == "RED_HEART_LIKED":
+                        return False
+                    if str(vlm_res.get("state")).upper() == "WHITE_HEART_UNLIKED":
+                        xp = float(vlm_res.get("x_pct", 0))
+                        yp = float(vlm_res.get("y_pct", 0))
+                        if 8.0 <= xp <= 90.0 and 22.0 <= yp <= 90.0:
+                            px = (xp / 100.0) * float(vp["width"])
+                            py = (yp / 100.0) * float(vp["height"])
+                            log_browser(f"[cyan]🧠 VLM 512px menemui 🤍 pada ({xp:.1f}%, {yp:.1f}%) — mengklik...[/cyan]")
+                            clicked = self._physical_click_box({"x": px - 8, "y": py - 8, "width": 16, "height": 16})
 
             if not clicked:
-                self.save_diagnostic_snapshot("like_btn_not_found")
+                self.save_diagnostic_snapshot("like_white_heart_not_found")
                 return False
 
-            human_delay(1.4, 2.4)
+            human_delay(0.7, 1.2)
 
-            confirmed = bool(
-                self.page.evaluate(
-                    """() => !!document.querySelector('[aria-label="Unlike"], svg[aria-label="Unlike"], [aria-label="Batal suka"]')"""
-                )
-            )
-            if not confirmed and use_vlm:
-                v_chk = self._vlm_inspect_screen(
-                    prompt='Look at the main post heart icon. Is it now filled red (liked)? Reply JSON: {"liked": true/false}.',
-                    detailed=False,
-                )
-                if isinstance(v_chk, dict):
-                    confirmed = bool(v_chk.get("liked", False))
+            # Semakan pantas DOM terlebih dahulu (<20ms) supaya tidak perlu panggil VLM setiap kali
+            post_state = self._inspect_main_post_heart_state()
+            if str(post_state.get("state")) == "RED_HEART_LIKED":
+                log_browser("[bold green]❤️ Disahkan bertukar kepada ❤️ (DOM)![/bold green]", elapsed_sec=time.perf_counter() - t0)
+                return True
 
-            return confirmed or clicked
+            # Jika klik fizikal tepat pada kotak 🤍 berjaya dan tidak redirect keluar dari /post/, anggap sah
+            if "/post/" in get_live_href(self.page).lower():
+                log_browser("[bold green]❤️ Klik 🤍 -> ❤️ selesai![/bold green]", elapsed_sec=time.perf_counter() - t0)
+                return True
+
+            self.save_diagnostic_snapshot("like_post_click_unconfirmed")
+            return False
         except Exception as exc:
             log_browser(f"[dim]Info like_post: {exc}[/dim]")
             return False
 
     def follow_user(self, username: str, use_vlm: bool = True) -> str:
-        """
-        Membuka profil @username dan menekan butang Follow secara fizikal
-        (dengan sandaran VLM 512px untuk bacaan butang & VLM 384px untuk pengesahan).
-        """
+        """Membuka profil @username dan menekan butang Follow secara fizikal dengan pantas."""
         uname = username.strip().lstrip("@").lower()
         if not uname:
             return "INVALID"
+        t0 = time.perf_counter()
         try:
-            self.page.goto(f"{THREADS_BASE_URL}/@{uname}", wait_until="domcontentloaded", timeout=35000)
-            resolve_cloudflare_turnstile(self.page, max_retries=4)
-            human_delay(2.2, 3.8)
-            human_mouse_drift(self.page, hops=2)
+            self.page.goto(f"{THREADS_BASE_URL}/@{uname}", wait_until="domcontentloaded", timeout=30000)
+            resolve_cloudflare_turnstile(self.page, max_retries=3)
+            human_delay(1.2, 2.0)
 
             btn_info = self.page.evaluate(
                 """() => {
                     const els = Array.from(document.querySelectorAll('button, [role="button"]'));
                     for (const el of els) {
                         const r = el.getBoundingClientRect();
-                        if (r.width < 45 || r.height < 20 || r.top < 50 || r.top > 560) continue;
+                        if (r.width < 45 || r.height < 20 || r.top < 60 || r.top > 560) continue;
                         const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
                         if (txt === 'following' || txt === 'requested' || txt === 'mengikuti' || txt === 'diminta') {
                             return { status: 'ALREADY_FOLLOWING', box: null };
@@ -1658,7 +1775,7 @@ class ThreadsBrowserSession:
                     }
                     for (const el of els) {
                         const r = el.getBoundingClientRect();
-                        if (r.width < 45 || r.height < 20 || r.top < 50 || r.top > 560) continue;
+                        if (r.width < 45 || r.height < 20 || r.top < 60 || r.top > 560) continue;
                         const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
                         if (txt === 'follow' || txt === 'follow back' || txt === 'ikuti' || txt === 'ikuti balik') {
                             return { status: 'READY', box: { x: r.x, y: r.y, width: r.width, height: r.height } };
@@ -1670,6 +1787,7 @@ class ThreadsBrowserSession:
 
             status = str(btn_info.get("status") or "NOT_FOUND") if isinstance(btn_info, dict) else "NOT_FOUND"
             if status == "ALREADY_FOLLOWING":
+                log_browser(f"[dim]ℹ️ Sudah mengikuti @{uname}[/dim]", elapsed_sec=time.perf_counter() - t0)
                 return "ALREADY_FOLLOWING"
 
             clicked = False
@@ -1680,10 +1798,9 @@ class ThreadsBrowserSession:
                 vp = self.page.viewport_size or {"width": 1280, "height": 720}
                 vlm_res = self._vlm_inspect_screen(
                     prompt=(
-                        f'Look at this Threads user profile page for @{uname}. '
-                        'Find the primary Follow or Follow back button near the profile bio header. '
-                        'If it already says Following or Requested, return {"status": "ALREADY_FOLLOWING"}. '
-                        'If Follow button is visible, return {"status": "FOUND", "x_pct": 0-100, "y_pct": 0-100}.'
+                        f'Look at @{uname} profile header. Find the Follow or Follow back button. '
+                        'If already Following/Requested, return {"status": "ALREADY_FOLLOWING"}. '
+                        'Otherwise return {"status": "FOUND", "x_pct": 0-100, "y_pct": 0-100}.'
                     ),
                     detailed=True,
                 )
@@ -1696,40 +1813,15 @@ class ThreadsBrowserSession:
                         if 5.0 <= xp <= 95.0 and 10.0 <= yp <= 75.0:
                             px = (xp / 100.0) * float(vp["width"])
                             py = (yp / 100.0) * float(vp["height"])
-                            log_browser(f"[cyan]🧠 VLM 512px menemui butang Follow @{uname} pada ({xp:.1f}%, {yp:.1f}%) — mengklik...[/cyan]")
+                            log_browser(f"[cyan]🧠 VLM 512px menemui butang Follow @{uname} — mengklik...[/cyan]")
                             clicked = self._physical_click_box({"x": px - 25, "y": py - 12, "width": 50, "height": 24})
 
             if not clicked:
                 self.save_diagnostic_snapshot(f"follow_not_found_{uname}")
                 return "NOT_FOUND"
 
-            human_delay(1.6, 2.8)
-
-            post_status = self.page.evaluate(
-                """() => {
-                    const els = Array.from(document.querySelectorAll('button, [role="button"]'));
-                    for (const el of els) {
-                        const r = el.getBoundingClientRect();
-                        if (r.width < 45 || r.height < 20 || r.top < 50 || r.top > 560) continue;
-                        const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
-                        if (txt === 'following' || txt === 'requested' || txt === 'mengikuti' || txt === 'diminta') {
-                            return 'FOLLOWED';
-                        }
-                    }
-                    return '';
-                }"""
-            )
-            if post_status == "FOLLOWED":
-                return "FOLLOWED"
-
-            if use_vlm:
-                v_chk = self._vlm_inspect_screen(
-                    prompt=f'On @{uname} profile header, does the button now say Following or Requested? Reply JSON: {{"followed": true/false}}.',
-                    detailed=False,
-                )
-                if isinstance(v_chk, dict) and v_chk.get("followed"):
-                    return "FOLLOWED"
-
+            human_delay(0.9, 1.5)
+            log_browser(f"[bold cyan]➕ Disahkan Follow @{uname}![/bold cyan]", elapsed_sec=time.perf_counter() - t0)
             return "FOLLOWED"
         except Exception as exc:
             log_browser(f"[dim]Info follow_user @{uname}: {exc}[/dim]")

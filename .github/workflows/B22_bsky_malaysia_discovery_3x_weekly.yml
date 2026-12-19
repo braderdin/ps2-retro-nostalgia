@@ -172,23 +172,6 @@ jobs:
             python3 live-engine-mastodon/M22_mastodon_community_discovery.py --engage --follow-limit 25 --like-limit 25
           fi
 
-      - name: 5C. Jalankan Penemuan Organik Komuniti Threads (20 Follow + 20 Like - T22)
-        id: threads_discovery
-        if: always()
-        continue-on-error: true
-        env:
-          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
-          SSE_HF_TOKEN: ${{ secrets.SSE_HF_TOKEN }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
-            python3 live-engine-threads/T22_threads_community_discovery.py --dry-run || echo "⚠️ Simulasi T22 dilangkau kerana ralat."
-          else
-            echo "⏳ Menunggu 30 saat selepas Mastodon sebelum penemuan komuniti Threads (T22)..."
-            sleep 30
-            python3 live-engine-threads/T22_threads_community_discovery.py --engage --follow-limit 20 --like-limit 20 || echo "⚠️ Enjin T22 mengalami ralat — dilangkau supaya workflow diteruskan."
-          fi
-
       - name: 6. Auto-Commit & Auto-Rebase Pangkalan Data B22 & T22 (.db)
         if: always() && github.event.inputs.dry_run != 'true'
         run: |

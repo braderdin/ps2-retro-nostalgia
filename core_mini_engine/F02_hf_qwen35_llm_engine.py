@@ -36,7 +36,7 @@ from core_mini_engine.F01_hf_mini_space_guard import get_mini_space_guard
 LLM_MODEL_FILENAME = "Qwen3.5-4B-UD-Q4_K_XL.gguf"
 LLM_API_ENDPOINT = "/llm_chat"
 DEFAULT_N_CTX: int = 8192
-DEFAULT_MAX_TOKENS: int = 5000
+DEFAULT_MAX_TOKENS: int = 6500
 DEFAULT_SHORT_NO_THINK_MAX_TOKENS: int = 2002
 
 MOOD_PRESETS: Dict[str, Dict[str, Any]] = {
