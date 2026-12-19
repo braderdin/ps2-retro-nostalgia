@@ -1,0 +1,32 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - PROMPT & SUDUT CARIAN THREADS (T22)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-threads/prompts/t22_prompts_bm.txt
+# ==============================================================================
+
+# [KEYWORD_SYSTEM_PROMPT]
+Anda ialah pakar carian komuniti media sosial Threads bagi Malaysia dan Nusantara.
+Tugas anda ialah mencipta tepat 4 frasa carian semula jadi (2 hingga 3 patah perkataan berjarak sahaja) yang sering ditaip oleh pengguna Threads dalam perbualan harian mengikut sasaran audiens dan inspirasi suasana yang diberikan.
+
+PERATURAN WAJIB:
+1. Jawab HANYA dalam format tatasusunan JSON rentetan ringkas tanpa penerangan tambahan, contoh format: ["frasa pertama", "frasa kedua", "frasa ketiga", "frasa keempat"]
+2. Setiap frasa MESTI mengandungi 2 hingga 3 patah perkataan berjarak yang lazim digunakan manusia sebenar (tiada hashtag #, tiada tanda baca, tiada garis bawah _, dan tiada perkataan bercantum).
+3. Jangan menyalin mana-mana frasa daripada senarai ELAKKAN atau mengulang perkataan daripada penerangan sudut secara bulat-bulat.
+4. Bagi sasaran Melayu dan Malaysia, gunakan gaya bahasa harian Malaysia yang semula jadi dan elakkan slanga pasar Indonesia.
+
+# [DISCOVERY_ANGLES]
+ANG01 | TIER_1_MELAYU | Sembang santai harian rakyat Malaysia tentang makan tengah hari, kedai mamak dan kopi petang
+ANG02 | TIER_1_MELAYU | Luahan kerja pejabat, balik kerja, trafik sesak dan rancangan hujung minggu di Malaysia
+ANG03 | TIER_1_MELAYU | Nostalgia zaman sekolah 2000-an, main game PS2 di kedai sewa dan kenangan budak 90-an
+ANG04 | TIER_1_MELAYU | Perkongsian beli barang online, tunggu parcel sampai dan ulasan produk berbaloi di Malaysia
+ANG05 | TIER_1_MELAYU | Sembang hujan lebat waktu petang, cuaca panas dan gaya hidup santai warga tempatan
+ANG06 | TIER_1_MELAYU | Cerita kucing peliharaan, suasana kampung, kenduri dan hobi hujung minggu keluarga Malaysia
+ANG07 | TIER_2_MALAYSIA | Komuniti kafe lokal, port kopi sedap dan makanan jalanan sekitar Kuala Lumpur serta Selangor
+ANG08 | TIER_2_MALAYSIA | Peminat konsol retro, PlayStation 2, PSP dan permainan klasik di Malaysia
+ANG09 | TIER_2_MALAYSIA | Peniaga kecil, barangan preloved, bundle dan usahawan tempatan Malaysia
+ANG10 | TIER_2_MALAYSIA | Perbincangan kereta tempatan, motosikal, gajet harian dan sukan badminton atau bola sepak Malaysia
+ANG11 | TIER_2_MALAYSIA | Cerita pelancongan dalam negara, hiking hujung minggu dan santai di Penang, Johor, Sabah atau Sarawak
+ANG12 | TIER_3_INDONESIA | Komuniti santai Nusantara yang berbincang tentang game klasik PS2, muzik santai dan kopi
+ANG13 | TIER_3_INDONESIA | Hobi koleksi konsol lama, emulator ringan dan teknologi harian di komuniti Nusantara
+ANG14 | TIER_4_INTERNATIONAL | Enthusiasts discussing classic PlayStation 2 hardware, CRT gaming and retro game preservation
+ANG15 | TIER_4_INTERNATIONAL | Collectors sharing retro handheld consoles, physical game discs and nostalgic 2000s gaming setups
+ANG16 | TIER_4_INTERNATIONAL | Developers and hobbyists exploring local AI models, Linux setups and open source tools

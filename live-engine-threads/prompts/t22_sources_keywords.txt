@@ -1,0 +1,16 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - BANK KATA KUNCI TEMPLAT 4 PERINGKAT THREADS (T22)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-threads/prompts/t22_sources_keywords.txt
+# ==============================================================================
+
+# [TIER_1_MELAYU]
+korang makan apa, geng lepak malam, kedai mamak kl, teh tarik kaw, nasi lemak sedap, balik kerja penat, jalan jem teruk, hujan lebat petang, zaman ps2 dulu, main game ps2, kedai sewa ps2, budak 90an malaysia, parcel dah sampai, racun shopee murah, kopi lokal sedap, hujung minggu santai, sembang malam minggu, cerita zaman sekolah, makan tengah hari, rezeki hari ini
+
+# [TIER_2_MALAYSIA]
+ps2 malaysia, playstation malaysia, retro gaming malaysia, konsol retro malaysia, kuala lumpur food, kopi selangor, penang foodie, johor bahru cafe, kota kinabalu sabah, kuching sarawak, bundle malaysia, preloved malaysia, myvi malaysia, badminton malaysia, harimau malaya, gajet malaysia
+
+# [TIER_3_INDONESIA]
+ps2 indonesia, rental ps2, game klasik ps2, retro gaming indonesia, koleksi kaset ps2, kopi santai malam, teknologi ringan
+
+# [TIER_4_INTERNATIONAL]
+playstation 2, ps2 nostalgia, retro gaming, crt gaming, ps2 collection, retro handheld, classic jrpg, local llm

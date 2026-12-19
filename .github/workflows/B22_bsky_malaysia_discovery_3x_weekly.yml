@@ -128,10 +128,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 4. Pasang Pustaka Python & Enjin AI Ringan
+      - name: 4. Pasang Pustaka Python, Camoufox & Enjin AI Ringan
         run: |
           python -m pip install --upgrade pip
-          pip install python-dotenv requests rich upstash-vector huggingface-hub llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+          pip install python-dotenv requests rich upstash-vector huggingface-hub gradio_client Pillow "camoufox[geoip]" llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+          python3 -m camoufox fetch || echo "Amaran: camoufox fetch dilangkau sementara."
 
       - name: 5. Jalankan Penemuan Organik Komuniti Malaysia (25 Follow Baharu + 40 Like)
         env:
@@ -171,28 +172,47 @@ jobs:
             python3 live-engine-mastodon/M22_mastodon_community_discovery.py --engage --follow-limit 25 --like-limit 25
           fi
 
-      - name: 6. Auto-Commit & Auto-Rebase Pangkalan Data B22 Sahaja (.db)
+      - name: 5C. Jalankan Penemuan Organik Komuniti Threads (20 Follow + 20 Like - T22)
+        id: threads_discovery
+        if: always()
+        continue-on-error: true
+        env:
+          PS2ART_REDIS_MULTI_ACCOUNTS: ${{ secrets.PS2ART_REDIS_MULTI_ACCOUNTS }}
+          SSE_HF_TOKEN: ${{ secrets.SSE_HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            python3 live-engine-threads/T22_threads_community_discovery.py --dry-run || echo "⚠️ Simulasi T22 dilangkau kerana ralat."
+          else
+            echo "⏳ Menunggu 30 saat selepas Mastodon sebelum penemuan komuniti Threads (T22)..."
+            sleep 30
+            python3 live-engine-threads/T22_threads_community_discovery.py --engage --follow-limit 20 --like-limit 20 || echo "⚠️ Enjin T22 mengalami ralat — dilangkau supaya workflow diteruskan."
+          fi
+
+      - name: 6. Auto-Commit & Auto-Rebase Pangkalan Data B22 & T22 (.db)
         if: always() && github.event.inputs.dry_run != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python3 -c '
           import glob, os, sqlite3
-          for db_file in glob.glob("data/*.db"):
-              try:
-                  conn = sqlite3.connect(db_file)
-                  conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-                  conn.close()
-              except Exception:
-                  pass
-              for ext in ("-wal", "-shm"):
-                  j = db_file + ext
-                  if os.path.exists(j):
-                      os.remove(j)
+          for pattern in ("data/*.db", "data/threads/*.db"):
+              for db_file in glob.glob(pattern):
+                  try:
+                      conn = sqlite3.connect(db_file)
+                      conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                      conn.close()
+                  except Exception:
+                      pass
+                  for ext in ("-wal", "-shm"):
+                      j = db_file + ext
+                      if os.path.exists(j):
+                          os.remove(j)
           '
           git add data/ps2_bsky_malaysia_discovery.db
+          [ -f data/threads/ps2_threads_community_discovery.db ] && git add -f data/threads/ps2_threads_community_discovery.db || true
           if ! git diff --cached --quiet; then
-            git commit -m "cron(b22): update malaysia organic follow and like discovery db [skip ci]"
+            git commit -m "cron(b22-t22): update bluesky and threads organic discovery db [skip ci]"
             git checkout -- . 2>/dev/null || true
             for i in 1 2 3; do
               git fetch origin main

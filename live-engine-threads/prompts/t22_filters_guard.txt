@@ -1,0 +1,19 @@
+# ==============================================================================
+# PROJEK: PS2-RETRO-NOSTALGIA - PENAPIS KESELAMATAN & KLASIFIKASI TIER THREADS (T22)
+# LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-threads/prompts/t22_filters_guard.txt
+# ==============================================================================
+
+# [REJECT_SPAM_AND_TOXIC]
+slot, gacor, judi, kasino, casino, togel, maxwin, zeus, pragmatic, rtp live, situs resmi, link alternatif, bocoran pola, pinjol, pinjaman cepat, obat kuat, pembesar, vcs, open bo, bokep, porn, nsfw, onlyfans, sugar daddy, forex scam, crypto giveaway, airdrop scam, dm for promo, follow for follow, f4f
+
+# [MALAY_CORE_SIGNALS]
+korang, geng, saya, aku, awak, kamu, kita, kami, yang, dan, tak, tidak, dah, sudah, nak, mahu, boleh, kena, macam, sebab, pasal, kalau, bila, masa, kat, dekat, memang, sangat, jugak, pulak, weh, wei, alhamdulillah, rezeki, lepak, penat, sedap, lapar, kerja, makan, minum, balik, rumah, kereta, hujan, malam, pagi, petang
+
+# [MALAYSIA_MARKERS]
+malaysia, kuala lumpur, selangor, johor, johor bahru, penang, pulau pinang, perak, ipoh, kedah, kelantan, terengganu, pahang, kuantan, melaka, negeri sembilan, seremban, putrajaya, cyberjaya, shah alam, petaling jaya, subang, kajang, bangi, puchong, sabah, kota kinabalu, sarawak, kuching, miri, mamak, teh tarik, nasi lemak, roti canai, myvi, proton, perodua, ringgit, myr, shopee malaysia, harimau malaya, jdt
+
+# [INDONESIA_MARKERS]
+indonesia, jakarta, bandung, surabaya, jogja, yogyakarta, medan, makassar, semarang, bali, depok, bekasi, tangerang, bogor, malang, gue, gua, lo, lu, nggak, gak, banget, bgt, wkwk, wkwkwk, anjir, anjay, warteg, ojok, ojol, gojek, tokopedia, indomaret, alfamart, rupiah, wib, wita, wit
+
+# [INTERNATIONAL_RETRO_TECH_MARKERS]
+ps2, playstation 2, playstation, ps1, psp, retrogaming, retro gaming, crt, emulator, pcsx2, opl, fmcb, handheld, anbernic, miyoo, jrpg, console, linux, localllama, open source, homelab
