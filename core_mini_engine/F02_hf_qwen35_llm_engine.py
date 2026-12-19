@@ -36,7 +36,8 @@ from core_mini_engine.F01_hf_mini_space_guard import get_mini_space_guard
 LLM_MODEL_FILENAME = "Qwen3.5-4B-UD-Q4_K_XL.gguf"
 LLM_API_ENDPOINT = "/llm_chat"
 DEFAULT_N_CTX: int = 8192
-DEFAULT_MAX_TOKENS: int = 6500
+DEFAULT_MAX_TOKENS: int = 5000
+DEFAULT_SHORT_NO_THINK_MAX_TOKENS: int = 2002
 
 MOOD_PRESETS: Dict[str, Dict[str, Any]] = {
     "M1_JSON_METADATA": {
@@ -241,7 +242,7 @@ class MiniQwen35LLMEngine:
         system_prompt: str = "",
         mood_code: str = "M1_JSON_METADATA",
         n_ctx: int = DEFAULT_N_CTX,
-        max_tokens: int = 4096,
+        max_tokens: int = DEFAULT_SHORT_NO_THINK_MAX_TOKENS,
         enable_thinking: bool = False,
         max_json_retries: int = 2,
         task_tag: str = "LLM_JSON_TASK",
@@ -300,6 +301,7 @@ class MiniQwen35LLMEngine:
             "max_concurrent_server_slots": 15,
             "default_n_ctx": DEFAULT_N_CTX,
             "default_max_tokens": DEFAULT_MAX_TOKENS,
+            "default_short_no_think_max_tokens": DEFAULT_SHORT_NO_THINK_MAX_TOKENS,
             "stateless_single_turn_isolated": True,
             "hf_token_configured": bool(self.guard.hf_token),
             "mood_presets": [{"code": k, **v} for k, v in MOOD_PRESETS.items()],

@@ -114,7 +114,9 @@ TEMP_T22_DIR: Path = PROJECT_ROOT / "temp" / "t22_threads"
 
 DISCOVERY_DB_PATH: Path = DATA_THREADS_DIR / "ps2_threads_community_discovery.db"
 LOCAL_STATE_PATH: Path = TEMP_T22_DIR / "t22_threads_session_state.json"
+BROWSER_PROFILE_DIR: Path = TEMP_T22_DIR / "browser_profile"
 LAST_REPORT_JSON: Path = TEMP_T22_DIR / "t22_last_discovery_report.json"
+FORCED_BROWSER_LOCALE: str = "en-US"
 
 T22_PROMPTS_TXT: Path = PROMPTS_DIR / "t22_prompts_bm.txt"
 T22_SOURCES_TXT: Path = PROMPTS_DIR / "t22_sources_keywords.txt"
@@ -729,23 +731,31 @@ def generate_ai_discovery_keywords_via_hf(
             f"SASARAN AUDIENS: {audience_desc}\n"
             f"INSPIRASI SUASANA: {ang['angle']}\n"
             f"ELAKKAN: {', '.join(avoid_sample) if avoid_sample else 'tiada'}\n"
-            "Jana 4 frasa carian Threads baharu (TEPAT 2-3 perkataan berjarak) dalam JSON array:"
+            'Jana 4 frasa carian Threads baharu (TEPAT 2-3 perkataan berjarak) dalam objek JSON {"keywords": [...]}:'
         )
         res = llm_eng.generate_json_strict(
             user_prompt=usr_prompt,
             system_prompt=sys_prompt,
             mood_code="M5_SEMBANG_KOMUNITI",
-            n_ctx=4096,
-            max_tokens=360,
+            n_ctx=8192,
+            max_tokens=2002,
             enable_thinking=False,
             max_json_retries=2,
             task_tag=f"T22_KW_{idx + 1}",
         )
-        if not res.get("ok") or not isinstance(res.get("data"), list):
+        if not res.get("ok"):
+            continue
+        raw_data = res.get("data")
+        kw_candidates: List[Any] = []
+        if isinstance(raw_data, list):
+            kw_candidates = raw_data
+        elif isinstance(raw_data, dict):
+            kw_candidates = list(raw_data.get("keywords") or raw_data.get("frasa") or raw_data.get("items") or [])
+        if not kw_candidates:
             continue
 
         added_now: List[str] = []
-        for raw_item in res["data"]:
+        for raw_item in kw_candidates:
             if len(accepted) >= target_count:
                 break
             kw_str = raw_item if isinstance(raw_item, str) else str(raw_item.get("k") or raw_item.get("keyword") or "")
@@ -792,8 +802,8 @@ def audit_candidate_context_with_hf_llm(
         user_prompt=usr_p,
         system_prompt=sys_p,
         mood_code="M2_ANALISIS_TEPAT",
-        n_ctx=4096,
-        max_tokens=220,
+        n_ctx=8192,
+        max_tokens=2002,
         enable_thinking=False,
         max_json_retries=1,
         task_tag="T22_AUDIT_CAND",
@@ -839,7 +849,7 @@ def audit_post_image_with_hf_vlm(image_url: str, post_text: str) -> Tuple[bool, 
         custom_prompt=usr_p,
         custom_system_prompt=sys_p,
         temperature=0.15,
-        max_tokens=300,
+        max_tokens=2500,
     )
     if not res.get("ok"):
         return True, "VLM_FALLBACK_PASS"
@@ -866,6 +876,93 @@ def _get_camoufox_cls() -> Any:
         except Exception:
             continue
     raise RuntimeError("Pakej camoufox / camoucat tidak ditemui dalam venv.")
+
+
+def _build_camoufox_stealth_kwargs(
+    *,
+    headless: bool,
+    persistent_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Menyusun tetapan Camoufox Stealth tahap penuh (Windows fingerprint + en-US tetap + humanize)."""
+    kw: Dict[str, Any] = {
+        "headless": headless,
+        "os": "windows",
+        "geoip": True,
+        "locale": FORCED_BROWSER_LOCALE,
+        "humanize": True,
+        "block_webrtc": True,
+        "i_know_what_im_doing": True,
+        "window": (1366, 768),
+    }
+    if persistent_dir is not None:
+        persistent_dir.mkdir(parents=True, exist_ok=True)
+        kw["persistent_context"] = True
+        kw["user_data_dir"] = str(persistent_dir)
+    return kw
+
+
+def _launch_camoufox_stealth(
+    *,
+    headless: bool,
+    persistent_dir: Optional[Path] = None,
+) -> Any:
+    """Membuka Camoufox dengan fallback parameter automatik mengikut versi pakej."""
+    CamoufoxCls = _get_camoufox_cls()
+    full_kw = _build_camoufox_stealth_kwargs(
+        headless=headless,
+        persistent_dir=persistent_dir,
+    )
+    try:
+        return CamoufoxCls(**full_kw)
+    except TypeError:
+        safe_kw = {
+            k: v for k, v in full_kw.items()
+            if k in ("headless", "os", "geoip", "locale", "humanize", "i_know_what_im_doing")
+        }
+        return CamoufoxCls(**safe_kw)
+
+
+def _export_complete_browser_state(context: Any, active_page: Any) -> Dict[str, Any]:
+    """Mengeksport cookies + localStorage + IndexedDB + profil pelayar lengkap untuk sesi kekal."""
+    try:
+        state_dict: Dict[str, Any] = context.storage_state(indexed_db=True)
+    except TypeError:
+        state_dict = context.storage_state()
+
+    browser_profile: Dict[str, Any] = {
+        "user_agent": "",
+        "platform": "Win32",
+        "language": FORCED_BROWSER_LOCALE,
+        "languages": ["en-US", "en"],
+        "timezone": "",
+        "viewport": {"width": 1366, "height": 768},
+        "screen": {"width": 1366, "height": 768},
+        "device_pixel_ratio": 1,
+    }
+    try:
+        meta = active_page.evaluate(
+            """() => ({
+                user_agent: navigator.userAgent || '',
+                platform: navigator.platform || 'Win32',
+                language: navigator.language || 'en-US',
+                languages: Array.from(navigator.languages || ['en-US', 'en']),
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+                viewport: { width: window.innerWidth || 1366, height: window.innerHeight || 768 },
+                screen: { width: screen.width || 1366, height: screen.height || 768 },
+                device_pixel_ratio: window.devicePixelRatio || 1
+            })"""
+        )
+        if isinstance(meta, dict):
+            browser_profile.update(meta)
+    except Exception:
+        pass
+
+    state_dict["captured_at_utc"] = datetime.now(timezone.utc).isoformat()
+    state_dict["site"] = THREADS_BASE_URL
+    state_dict["forced_locale"] = FORCED_BROWSER_LOCALE
+    state_dict["user_agent"] = browser_profile["user_agent"]
+    state_dict["browser_profile"] = browser_profile
+    return state_dict
 
 
 def _human_delay(min_s: float = 1.5, max_s: float = 3.5) -> None:
@@ -924,28 +1021,37 @@ def _human_scroll_pattern(page: Any, down_steps: int = 3) -> None:
 
 
 def save_threads_session_to_redis(state_dict: Dict[str, Any]) -> Dict[str, Any]:
-    """Menyimpan kuki + localStorage + userAgent Threads secara kekal ke Upstash Redis (F03)."""
+    """Menyimpan kuki + localStorage + IndexedDB + profil pelayar Threads secara kekal ke Redis (F03)."""
     TEMP_T22_DIR.mkdir(parents=True, exist_ok=True)
     LOCAL_STATE_PATH.write_text(json.dumps(state_dict, indent=2), encoding="utf-8")
 
     try:
         raw_bytes = json.dumps(state_dict, separators=(",", ":")).encode("utf-8")
         encoded = base64.b64encode(zlib.compress(raw_bytes, level=9)).decode("ascii")
+        origins = state_dict.get("origins") or []
+        idb_count = sum(len(o.get("indexedDB") or []) for o in origins if isinstance(o, dict))
         payload = {
             "compressed_b64": encoded,
             "captured_at_utc": state_dict.get("captured_at_utc", ""),
             "cookies_count": len(state_dict.get("cookies") or []),
+            "origins_count": len(origins),
+            "indexed_db_count": idb_count,
+            "forced_locale": FORCED_BROWSER_LOCALE,
+            "browser_profile": state_dict.get("browser_profile") or {},
             "site": THREADS_BASE_URL,
         }
-        # ttl_seconds=None supaya sesi kekal selagi tidak ditimpa login baharu
         ok = ps2art_redis.set_json(REDIS_SESSION_KV_KEY, payload, ttl_seconds=None)
-        return {"ok": bool(ok), "redis_key": f"ps2art:kv:{REDIS_SESSION_KV_KEY}"}
+        return {
+            "ok": bool(ok),
+            "redis_key": f"ps2art:kv:{REDIS_SESSION_KV_KEY}",
+            "indexed_db_count": idb_count,
+        }
     except Exception as exc:
         return {"ok": False, "redis_key": f"ps2art:kv:{REDIS_SESSION_KV_KEY}", "error": str(exc)}
 
 
 def load_threads_session_from_redis() -> Optional[Dict[str, Any]]:
-    """Memuat turun storage_state Threads daripada Redis (atau fallback fail lokal)."""
+    """Memuat turun storage_state lengkap Threads daripada Redis (atau fallback fail lokal)."""
     try:
         data = ps2art_redis.get_json(REDIS_SESSION_KV_KEY)
         if isinstance(data, dict) and data.get("compressed_b64"):
@@ -968,57 +1074,94 @@ def load_threads_session_from_redis() -> Optional[Dict[str, Any]]:
     return None
 
 
-def _is_threads_logged_in(page: Any, context: Any) -> bool:
-    """Mengesan log masuk sah pada Threads tanpa false-positive pelawat awam."""
+def _get_live_href(page: Any) -> str:
     try:
-        cur = str(page.evaluate("() => window.location.href") or page.url or "").lower()
-        if any(x in cur for x in ("/login", "/accounts/login", "/challenge", "/two_factor")):
+        href = page.evaluate("() => window.location.href")
+        if href:
+            return str(href)
+    except Exception:
+        pass
+    return str(getattr(page, "url", "") or "")
+
+
+def _is_threads_logged_in(page: Any, context: Any) -> bool:
+    """Mengesan log masuk sah merentasi threads.com / threads.net & kuki sesi Meta selepas hydration."""
+    try:
+        cur = _get_live_href(page).lower()
+        if any(x in cur for x in ("/login", "/accounts/login", "/challenge", "/two_factor", "/oauth/")):
             return False
         if "threads.com" not in cur and "threads.net" not in cur:
             return False
         if page.locator('input[type="password"]').count() > 0:
             return False
 
+        cookies = context.cookies()
+        meta_cookies = [
+            c for c in cookies
+            if any(dom in str(c.get("domain") or "").lower() for dom in ("threads.com", "threads.net", "instagram.com"))
+        ]
+        cookie_names = {str(c.get("name") or "").lower() for c in meta_cookies}
+        has_strong_session = bool(cookie_names & {"sessionid", "ds_user_id"})
+        has_meta_tokens = bool(cookie_names & {"sessionid", "ds_user_id", "mid", "ig_did", "csrftoken", "rur"})
+
         ui_check = page.evaluate(
             """() => {
-                const hasProfileLink = !!document.querySelector('a[href^="/@"]');
-                const hasCreateBtn = !!document.querySelector('svg[aria-label="Create"], svg[aria-label="Cipta"], [aria-label*="Create" i]');
-                const hasActivityLink = !!document.querySelector('a[href*="/activity"]');
-                const txt = (document.body.innerText || '').toLowerCase();
-                const hasLoginOnly = txt.includes('log in with instagram') || txt.includes('continue with instagram');
-                return { hasProfileLink, hasCreateBtn, hasActivityLink, hasLoginOnly };
+                const hasNavLinks = !!document.querySelector('a[href^="/@"], a[href*="/activity"], a[href*="/search"], a[href*="/liked"]');
+                const hasCreateBtn = !!document.querySelector('svg[aria-label="Create"], [aria-label*="Create" i]');
+                const hasPostLinks = !!document.querySelector('a[href*="/post/"]');
+                const bodyTxt = (document.body.innerText || '').trim();
+                const low = bodyTxt.toLowerCase();
+                const isExplicitLoginForm = !!document.querySelector('form input[name="username"], form input[type="password"]');
+                return {
+                    hasNavLinks,
+                    hasCreateBtn,
+                    hasPostLinks,
+                    isExplicitLoginForm,
+                    bodyLen: bodyTxt.length,
+                    hasLogInHeader: low.startsWith('log in') || low.includes('log in with instagram\nusername')
+                };
             }"""
         )
-        cookies = context.cookies()
-        cookie_names = {str(c.get("name") or "").lower() for c in cookies}
-        has_session_cookie = "sessionid" in cookie_names or "ds_user_id" in cookie_names
-
-        positive_dom = bool(ui_check.get("hasCreateBtn") or ui_check.get("hasActivityLink"))
-        not_guest = not bool(ui_check.get("hasLoginOnly"))
-        return bool(has_session_cookie and positive_dom and not_guest)
+        if ui_check.get("isExplicitLoginForm") or ui_check.get("hasLogInHeader"):
+            return False
+        if has_strong_session:
+            return True
+        positive_ui = bool(ui_check.get("hasCreateBtn") or ui_check.get("hasNavLinks") or ui_check.get("hasPostLinks"))
+        return bool(has_meta_tokens and positive_ui)
     except Exception:
         return False
 
 
-def capture_threads_session_interactive(min_wait_sec: int = 45, max_wait_sec: int = 300) -> Dict[str, Any]:
-    """Membuka Camoufox Stealth untuk log masuk manual kali pertama ke Threads & simpan ke Redis kekal."""
-    CamoufoxCls = _get_camoufox_cls()
-    console.print("[cyan]🌐 Membuka Camoufox Stealth (geoip=True) untuk log masuk Threads...[/cyan]")
+def capture_threads_session_interactive(min_wait_sec: int = 12, max_wait_sec: int = 300) -> Dict[str, Any]:
+    """
+    Membuka Camoufox Stealth (os='windows', humanize=True, locale='en-US', profil tetap)
+    untuk log masuk manual Threads, melakukan warm-up sesi, dan menyimpan semua kuki +
+    IndexedDB + localStorage + metadata pelayar ke Redis secara kekal.
+    """
+    console.print(
+        "[cyan]🦊 Membuka Camoufox Stealth (Windows Fingerprint | locale=en-US | humanize=True | IndexedDB)...[/cyan]"
+    )
 
-    with CamoufoxCls(headless=False, geoip=True, i_know_what_im_doing=True) as browser:
-        context = browser.new_context(
-            viewport={"width": 1366, "height": 768},
-            locale="en-US",
-            extra_http_headers={"Accept-Language": "en-US,en;q=0.9"},
-        )
-        page = context.new_page()
+    with _launch_camoufox_stealth(headless=False, persistent_dir=BROWSER_PROFILE_DIR) as browser_or_ctx:
+        # Sokong kedua-dua pulangan BrowserContext (persistent_context=True) atau Browser
+        if hasattr(browser_or_ctx, "pages") and not hasattr(browser_or_ctx, "new_context"):
+            context = browser_or_ctx
+            own_context = False
+        else:
+            context = browser_or_ctx.new_context(
+                viewport={"width": 1366, "height": 768},
+                locale=FORCED_BROWSER_LOCALE,
+            )
+            own_context = True
+
+        page = context.pages[0] if context.pages else context.new_page()
         try:
             page.goto(f"{THREADS_BASE_URL}/login", wait_until="domcontentloaded", timeout=45000)
             resolve_cloudflare_turnstile(page)
             _human_mouse_drift(page, hops=2)
             console.print(
-                f"[yellow]🔐 Sila log masuk ke akaun Threads anda secara manual. "
-                f"Pengesanan auto bermula selepas {min_wait_sec} saat...[/yellow]"
+                "[yellow]🔐 Sila log masuk ke akaun Threads anda di tetingkap pelayar (bahasa en-US). "
+                "Skrip memantau semua tab secara langsung dan akan simpan automatik sebaik berjaya...[/yellow]"
             )
 
             ticks = max(1, max_wait_sec // 2)
@@ -1026,8 +1169,6 @@ def capture_threads_session_interactive(min_wait_sec: int = 45, max_wait_sec: in
                 time.sleep(2)
                 elapsed_s = tick * 2
                 if elapsed_s < min_wait_sec:
-                    if tick % 5 == 0:
-                        console.print(f"  [dim]Menunggu {elapsed_s}/{min_wait_sec}s untuk proses log masuk...[/dim]")
                     continue
 
                 active_page = None
@@ -1037,38 +1178,48 @@ def capture_threads_session_interactive(min_wait_sec: int = 45, max_wait_sec: in
                         break
 
                 if active_page is not None:
-                    console.print("[bold green]✅ Log masuk Threads dikesan! Mengumpul kuki & localStorage...[/bold green]")
-                    time.sleep(3)
-                    ua_str = ""
+                    console.print("[bold green]✅ Log masuk Threads dikesan! Menjalankan warm-up sesi & menulis IndexedDB...[/bold green]")
                     try:
-                        ua_str = str(active_page.evaluate("() => navigator.userAgent") or "")
+                        active_page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=35000)
+                        _human_delay(2.5, 4.0)
+                        _human_scroll_pattern(active_page, down_steps=2)
                     except Exception:
                         pass
 
-                    state_dict = context.storage_state()
-                    state_dict["captured_at_utc"] = datetime.now(timezone.utc).isoformat()
-                    state_dict["user_agent"] = ua_str
-                    state_dict["site"] = THREADS_BASE_URL
-
+                    state_dict = _export_complete_browser_state(context, active_page)
                     save_res = save_threads_session_to_redis(state_dict)
                     cookies_cnt = len(state_dict.get("cookies") or [])
+                    origins_cnt = len(state_dict.get("origins") or [])
+                    idb_cnt = int(save_res.get("indexed_db_count") or 0)
+                    console.print(
+                        f"[bold green]💾 DATA PELAYAR LENGKAP DISIMPAN KEKAL:[/bold green] "
+                        f"{cookies_cnt} kuki | {origins_cnt} origin | {idb_cnt} IndexedDB | locale={FORCED_BROWSER_LOCALE}"
+                    )
+                    time.sleep(2)
                     return {
                         "ok": save_res["ok"],
                         "cookies_count": cookies_cnt,
+                        "origins_count": origins_cnt,
+                        "indexed_db_count": idb_cnt,
+                        "forced_locale": FORCED_BROWSER_LOCALE,
+                        "user_agent": state_dict.get("user_agent", ""),
                         "redis_key": save_res["redis_key"],
                         "local_state_path": str(LOCAL_STATE_PATH),
+                        "browser_profile_dir": str(BROWSER_PROFILE_DIR),
                         "error": save_res.get("error"),
                     }
 
-                if tick % 5 == 0:
-                    console.print(f"  [dim][Pantau {elapsed_s}s] Menunggu log masuk selesai...[/dim]")
+                if tick % 4 == 0:
+                    cur_now = _get_live_href(context.pages[-1]) if context.pages else _get_live_href(page)
+                    console.print(f"  [dim][Pantau {elapsed_s}s] Menunggu log masuk selesai... URL semasa: {cur_now[:75]}[/dim]")
 
             return {"ok": False, "error": f"Log masuk Threads tidak dikesan dalam {max_wait_sec}s."}
         finally:
             try:
-                for p in list(context.pages):
-                    p.close()
-                context.close()
+                if own_context:
+                    for p in list(context.pages):
+                        p.close()
+                    context.close()
             except Exception:
                 pass
 
@@ -1249,7 +1400,6 @@ class ThreadsCamoufoxClient:
         use_llm_filter: bool,
         use_vlm_filter: bool,
     ) -> Dict[str, Any]:
-        CamoufoxCls = _get_camoufox_cls()
         already_followed = store.get_followed_usernames()
         liked_keys, liked_hashes = store.get_liked_keys_and_hashes()
 
@@ -1267,21 +1417,32 @@ class ThreadsCamoufoxClient:
 
         like_follow_quota = int(round(target_follows * LIKE_TO_FOLLOW_SHARE)) if do_engage else 0
 
-        with CamoufoxCls(headless=self.headless, geoip=True, i_know_what_im_doing=True) as browser:
+        raw_prof = self.state_dict.get("browser_profile")
+        saved_prof: Dict[str, Any] = cast(Dict[str, Any], raw_prof) if isinstance(raw_prof, dict) else {}
+        raw_vp = saved_prof.get("viewport")
+        vp: Any = cast(Dict[str, int], raw_vp) if isinstance(raw_vp, dict) else {"width": 1366, "height": 768}
+
+        with _launch_camoufox_stealth(headless=self.headless) as browser:
             context = browser.new_context(
-                viewport={"width": 1366, "height": 768},
-                locale="en-US",
-                extra_http_headers={"Accept-Language": "en-US,en;q=0.9"},
+                viewport=vp,
+                locale=FORCED_BROWSER_LOCALE,
                 storage_state=self.state_dict,
             )
             page = context.new_page()
             page.set_default_timeout(40000)
 
             try:
-                # 1. Sahkan sesi aktif terlebih dahulu
+                # 1. Sahkan sesi aktif terlebih dahulu (beri masa React SPA Threads hydrate)
                 page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=45000)
                 resolve_cloudflare_turnstile(page, max_retries=6)
-                _human_delay(2.2, 3.8)
+                try:
+                    page.wait_for_selector(
+                        'a[href^="/@"], a[href*="/search"], a[href*="/post/"], input[type="password"]',
+                        timeout=12000,
+                    )
+                except Exception:
+                    pass
+                _human_delay(2.5, 4.0)
                 _human_mouse_drift(page, hops=2)
                 if not _is_threads_logged_in(page, context):
                     self._save_diagnostic_snapshot(page, "session_expired")
@@ -1526,14 +1687,11 @@ class ThreadsCamoufoxClient:
 
                             time.sleep(max(2.8, self.action_delay + random.uniform(-0.8, 1.8)))
 
-                # 4. Kemas kini sesi Redis HANYA jika 0 halaman kosong/sekatan
+                # 4. Kemas kini sesi & data pelayar lengkap ke Redis HANYA jika 0 halaman kosong/sekatan
                 if self.empty_pages_total == 0 and not self.stopped_early_by_block and keywords_checked > 0:
-                    refreshed = context.storage_state()
-                    refreshed["captured_at_utc"] = datetime.now(timezone.utc).isoformat()
-                    refreshed["user_agent"] = self.ua_saved
-                    refreshed["site"] = THREADS_BASE_URL
+                    refreshed = _export_complete_browser_state(context, page)
                     save_threads_session_to_redis(refreshed)
-                    console.print("[dim]🔄 Kuki sesi Threads Redis dikemas kini (sesi sihat, 0 sekatan).[/dim]")
+                    console.print("[dim]🔄 Kuki & data pelayar lengkap Threads Redis dikemas kini (sesi sihat, 0 sekatan).[/dim]")
                 else:
                     console.print(
                         f"[yellow]🛡️ Langkau kemas kini kuki Redis (halaman kosong={self.empty_pages_total}) — "

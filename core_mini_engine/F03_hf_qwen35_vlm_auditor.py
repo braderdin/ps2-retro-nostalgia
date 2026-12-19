@@ -299,7 +299,7 @@ class MiniQwen35VLMAuditor:
             custom_prompt=usr_p,
             custom_system_prompt=sys_p,
             temperature=0.15,
-            max_tokens=1024,
+            max_tokens=DEFAULT_MAX_TOKENS,
         )
         if not res.get("ok"):
             return {
