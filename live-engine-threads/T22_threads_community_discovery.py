@@ -872,6 +872,57 @@ def _human_delay(min_s: float = 1.5, max_s: float = 3.5) -> None:
     time.sleep(random.uniform(min_s, max_s))
 
 
+def resolve_cloudflare_turnstile(page: Any, max_retries: int = 8) -> None:
+    """Pemeriksaan dan klik cabaran Cloudflare Turnstile jika muncul pada pelayar."""
+    for _ in range(max_retries):
+        try:
+            for frame in page.frames:
+                if "challenges.cloudflare.com" in frame.url or "turnstile" in frame.url:
+                    chk = frame.query_selector("input[type=checkbox], .ctp-checkbox-label, #challenge-stage")
+                    if chk:
+                        console.print("  [yellow]🛡️ Mengklik cabaran Cloudflare Turnstile...[/yellow]")
+                        chk.click()
+                        page.wait_for_timeout(3000)
+            content = page.content().lower()
+            if (
+                "just a moment" not in content
+                and "attention required" not in content
+                and "checking your browser" not in content
+            ):
+                break
+        except Exception:
+            pass
+        page.wait_for_timeout(2000)
+
+
+def _human_mouse_drift(page: Any, hops: int = 2) -> None:
+    """Menggerakkan kursor secara melengkung berbilang titik seperti pengguna sebenar."""
+    try:
+        for _ in range(max(1, hops)):
+            page.mouse.move(
+                random.randint(210, 1080),
+                random.randint(160, 620),
+                steps=random.randint(8, 18),
+            )
+            _human_delay(0.25, 0.75)
+    except Exception:
+        pass
+
+
+def _human_scroll_pattern(page: Any, down_steps: int = 3) -> None:
+    """Menatal ke bawah secara berperingkat dengan selingan undur kecil ke atas."""
+    try:
+        for idx in range(max(1, down_steps)):
+            page.mouse.wheel(0, random.randint(480, 920))
+            _human_delay(0.9, 2.0)
+            if idx > 0 and random.random() < 0.45:
+                _human_mouse_drift(page, hops=1)
+                page.mouse.wheel(0, -random.randint(140, 320))
+                _human_delay(0.7, 1.5)
+    except Exception:
+        pass
+
+
 def save_threads_session_to_redis(state_dict: Dict[str, Any]) -> Dict[str, Any]:
     """Menyimpan kuki + localStorage + userAgent Threads secara kekal ke Upstash Redis (F03)."""
     TEMP_T22_DIR.mkdir(parents=True, exist_ok=True)
@@ -963,6 +1014,8 @@ def capture_threads_session_interactive(min_wait_sec: int = 45, max_wait_sec: in
         page = context.new_page()
         try:
             page.goto(f"{THREADS_BASE_URL}/login", wait_until="domcontentloaded", timeout=45000)
+            resolve_cloudflare_turnstile(page)
+            _human_mouse_drift(page, hops=2)
             console.print(
                 f"[yellow]🔐 Sila log masuk ke akaun Threads anda secara manual. "
                 f"Pengesanan auto bermula selepas {min_wait_sec} saat...[/yellow]"
@@ -1119,8 +1172,11 @@ class ThreadsCamoufoxClient:
             return False
         try:
             page.goto(post_url, wait_until="domcontentloaded", timeout=35000)
-            _human_delay(2.0, 3.8)
-            page.mouse.move(random.randint(250, 950), random.randint(200, 580), steps=random.randint(8, 15))
+            resolve_cloudflare_turnstile(page, max_retries=4)
+            _human_delay(1.8, 3.4)
+            _human_mouse_drift(page, hops=2)
+            page.mouse.wheel(0, random.randint(120, 280))
+            _human_delay(0.6, 1.3)
 
             liked_clicked: bool = page.evaluate(
                 """() => {
@@ -1150,8 +1206,11 @@ class ThreadsCamoufoxClient:
             return "INVALID"
         try:
             page.goto(f"{THREADS_BASE_URL}/@{uname}", wait_until="domcontentloaded", timeout=35000)
-            _human_delay(2.2, 4.0)
-            page.mouse.move(random.randint(260, 980), random.randint(180, 540), steps=random.randint(8, 15))
+            resolve_cloudflare_turnstile(page, max_retries=4)
+            _human_delay(2.0, 3.6)
+            _human_mouse_drift(page, hops=2)
+            page.mouse.wheel(0, random.randint(180, 380))
+            _human_delay(0.8, 1.6)
 
             status: str = page.evaluate(
                 """() => {
@@ -1221,7 +1280,9 @@ class ThreadsCamoufoxClient:
             try:
                 # 1. Sahkan sesi aktif terlebih dahulu
                 page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=45000)
-                _human_delay(2.5, 4.2)
+                resolve_cloudflare_turnstile(page, max_retries=6)
+                _human_delay(2.2, 3.8)
+                _human_mouse_drift(page, hops=2)
                 if not _is_threads_logged_in(page, context):
                     self._save_diagnostic_snapshot(page, "session_expired")
                     return {
@@ -1233,17 +1294,15 @@ class ThreadsCamoufoxClient:
                 for kw_idx, (kw, default_tier, src_tag) in enumerate(keyword_plan, start=1):
                     keywords_checked += 1
                     if kw_idx > 1:
-                        page.mouse.move(random.randint(220, 1020), random.randint(180, 560), steps=10)
-                        _human_delay(2.5, 5.0)
+                        _human_mouse_drift(page, hops=2)
+                        _human_delay(3.0, 6.2)
 
                     search_url = f"{THREADS_BASE_URL}/search?q={quote(kw)}&serp_type=default"
                     console.print(f"[cyan]🔎 [{kw_idx}/{len(keyword_plan)}] Carian Threads: '{kw}' ({TIER_LABELS.get(default_tier, default_tier)})[/cyan]")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=40000)
-                    _human_delay(2.8, 4.6)
-
-                    for _ in range(random.randint(2, 3)):
-                        page.mouse.wheel(0, random.randint(550, 920))
-                        _human_delay(1.0, 2.0)
+                    resolve_cloudflare_turnstile(page, max_retries=4)
+                    _human_delay(2.6, 4.4)
+                    _human_scroll_pattern(page, down_steps=random.randint(2, 4))
 
                     posts_found = self._extract_visible_posts_from_page(page, keyword=kw, default_tier=default_tier)
                     store.record_keyword_usage(
@@ -1416,7 +1475,14 @@ class ThreadsCamoufoxClient:
                             elif f_res == "ALREADY_FOLLOWING":
                                 already_followed.add(uname)
 
-                        time.sleep(max(2.5, self.action_delay + random.uniform(-0.8, 1.5)))
+                        actions_so_far = liked_done + followed_done
+                        if actions_so_far > 0 and actions_so_far % 4 == 0:
+                            rest_s = random.uniform(8.5, 15.0)
+                            console.print(f"  [dim]☕ Rehat ritme manusia {rest_s:.1f}s selepas {actions_so_far} tindakan...[/dim]")
+                            _human_mouse_drift(page, hops=1)
+                            time.sleep(rest_s)
+                        else:
+                            time.sleep(max(2.5, self.action_delay + random.uniform(-0.8, 1.5)))
 
                     # FASA 2: Lengkapkan baki Follow daripada Kolam Calon Layak
                     if followed_done < target_follows and ranked_candidates:
