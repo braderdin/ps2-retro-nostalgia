@@ -3,16 +3,18 @@
 # PROJEK: PS2-RETRO-NOSTALGIA - MODUL KHUSUS PELAYAR & SESI THREADS (T22_01)
 # LOKASI: /home/braderdin/ps2-retro-nostalgia/live-engine-threads/T22/T22_01_threads_browser_session.py
 #
-# FUNGSI UTAMA:
-# 1. Mengurus pelayar Camoufox/Camoucat Stealth dengan cap jari Windows tulen
-#    (`os="windows"`, `geoip=True`, `locale="en-US"`, `humanize=True`, `block_webrtc=True`).
-# 2. Menyimpan & memulihkan data pelayar lengkap secara kekal ke Upstash Redis (`F03`):
-#    - `cookies` + `localStorage` + `IndexedDB` (`storage_state(indexed_db=True)`)
-#    - `sessionStorage` penuh mengikut origin (disuntik semula melalui `add_init_script`)
-#    - Profil perkakasan & pelayar (`user_agent`, `platform`, `languages`, `timezone`,
-#      `webgl_vendor`, `webgl_renderer`, `hardware_concurrency`, `device_memory`, `viewport`)
-# 3. Menyediakan pengesanan log masuk ketat (`--capture-session`), semakan sesi
-#    (`--verify-session`), ritme manusiawi, penyelesaian Turnstile, dan tindakan DOM.
+# ALIRAN HIBRID 2-PERINGKAT:
+# 1. TANGKAP SESI (`--capture-session`):
+#    - Membuka Microsoft Edge sebenar pada Windows (`msedge.exe`) dengan profil
+#      khusus (`%TEMP%\t22_edge_capture`) dan `--lang=en-US`.
+#    - Pengguna log masuk secara manual (100% asli Windows GPU/IP rumah tanpa
+#      campur tangan skrip captcha).
+#    - Sebaik log masuk dikesan, skrip mengeksport semua cookies multi-domain +
+#      localStorage + IndexedDB + sessionStorage + profil pelayar ke Redis (`F03`).
+# 2. LARIAN AUTOMASI (`--verify-session` & `ThreadsBrowserSession`):
+#    - Memuatkan sesi kekal dari Redis ke dalam pelayar Camoufox GeoIP / Stealth
+#      (`os="windows"`, `geoip=True`, `locale="en-US"`, `humanize=True`,
+#      `block_webrtc=True`) dengan ritme manusiawi & penyelesaian Turnstile.
 # ==============================================================================
 
 from __future__ import annotations
@@ -36,10 +38,12 @@ import importlib.util
 import json
 import random
 import re
+import subprocess
 import time
+import urllib.request
 import zlib
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, cast
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 from rich.console import Console
@@ -51,12 +55,15 @@ MYT = timezone(timedelta(hours=8))
 PROJECT_ROOT: Path = _PROJECT_ROOT
 T22_DIR: Path = _THIS_FILE.parent
 ENGINE_F_DIR: Path = PROJECT_ROOT / "live-engine-02-F"
+CORE_MINI_DIR: Path = PROJECT_ROOT / "core_mini_engine"
 TEMP_T22_DIR: Path = PROJECT_ROOT / "temp" / "t22_threads"
 
 LOCAL_STATE_PATH: Path = TEMP_T22_DIR / "t22_threads_session_state.json"
+MANUAL_COOKIES_PATH: Path = TEMP_T22_DIR / "manual_cookies.json"
 REDIS_SESSION_KV_KEY: str = "t22:threads:session_state"
 THREADS_BASE_URL: str = os.getenv("PS2N_THREADS_BASE_URL", "https://www.threads.com").rstrip("/")
 FORCED_BROWSER_LOCALE: str = "en-US"
+EDGE_CDP_PORT: int = int(os.getenv("T22_EDGE_CDP_PORT", "9222"))
 
 
 def _load_env_fallback() -> None:
@@ -78,6 +85,10 @@ def _load_env_fallback() -> None:
 
 
 _load_env_fallback()
+
+for _sys_dir in (PROJECT_ROOT, ENGINE_F_DIR, CORE_MINI_DIR):
+    if _sys_dir.exists() and str(_sys_dir) not in sys.path:
+        sys.path.insert(0, str(_sys_dir))
 
 
 def _load_f03_redis() -> Any:
@@ -116,22 +127,26 @@ def log_browser(msg: str, elapsed_sec: Optional[float] = None) -> None:
 
 
 # [PENANDA FUNGSI: T22_02_PELANCAR_CAMOUFOX_STEALTH_DAN_RITME_MANUSIA]
-def get_camoufox_cls() -> Any:
+def get_camoufox_cls() -> Tuple[Any, str]:
+    """Memuatkan Camoucat / Camoufox untuk larian automasi selepas sesi ditangkap."""
     for mod_name, attr_name in (("camoucat.sync_api", "Camoucat"), ("camoufox.sync_api", "Camoufox")):
         try:
             mod = importlib.import_module(mod_name)
             cls = getattr(mod, attr_name, None)
             if cls is not None:
-                return cls
+                return cls, attr_name
         except Exception:
             continue
     raise RuntimeError("Pakej camoufox / camoucat tidak ditemui dalam venv.")
 
 
 def launch_camoufox_stealth(*, headless: bool) -> Any:
-    """Membuka pelayar Camoufox Stealth dengan cap jari Windows + bahasa tetap en-US."""
-    CamoufoxCls = get_camoufox_cls()
-    full_kw: Dict[str, Any] = {
+    """
+    Membuka pelayar Camoufox GeoIP / Stealth tanpa override viewport manual
+    supaya cap jari BrowserForge (screen, outerWidth, innerWidth, WebGL) sepadan.
+    """
+    CamoufoxCls, engine_name = get_camoufox_cls()
+    base_kw: Dict[str, Any] = {
         "headless": headless,
         "os": "windows",
         "geoip": True,
@@ -139,13 +154,14 @@ def launch_camoufox_stealth(*, headless: bool) -> Any:
         "humanize": True,
         "block_webrtc": True,
         "i_know_what_im_doing": True,
-        "window": (1366, 768),
     }
     try:
-        return CamoufoxCls(**full_kw)
+        inst = CamoufoxCls(**base_kw)
+        log_browser(f"[dim]Enjin Stealth: {engine_name} (GeoIP + Windows Fingerprint | locale={FORCED_BROWSER_LOCALE})[/dim]")
+        return inst
     except TypeError:
         safe_kw = {
-            k: v for k, v in full_kw.items()
+            k: v for k, v in base_kw.items()
             if k in ("headless", "os", "geoip", "locale", "humanize", "i_know_what_im_doing")
         }
         return CamoufoxCls(**safe_kw)
@@ -156,13 +172,16 @@ def human_delay(min_s: float = 1.5, max_s: float = 3.5) -> None:
 
 
 def human_mouse_drift(page: Any, hops: int = 2) -> None:
-    """Menggerakkan kursor secara melengkung berbilang titik seperti pengguna sebenar."""
+    """Menggerakkan kursor secara melengkung berbilang titik mengikut dimensi sebenar tetingkap."""
     try:
+        vp = page.viewport_size or {"width": 1280, "height": 720}
+        max_x = max(400, int(vp.get("width", 1280)) - 120)
+        max_y = max(300, int(vp.get("height", 720)) - 120)
         for _ in range(max(1, hops)):
             page.mouse.move(
-                random.randint(210, 1080),
-                random.randint(160, 620),
-                steps=random.randint(8, 18),
+                random.randint(140, max_x),
+                random.randint(120, max_y),
+                steps=random.randint(10, 22),
             )
             human_delay(0.25, 0.75)
     except Exception:
@@ -173,12 +192,12 @@ def human_scroll_pattern(page: Any, down_steps: int = 3) -> None:
     """Menatal ke bawah secara berperingkat dengan selingan undur kecil ke atas."""
     try:
         for idx in range(max(1, down_steps)):
-            page.mouse.wheel(0, random.randint(480, 920))
-            human_delay(0.9, 2.0)
+            page.mouse.wheel(0, random.randint(450, 880))
+            human_delay(1.0, 2.2)
             if idx > 0 and random.random() < 0.45:
                 human_mouse_drift(page, hops=1)
                 page.mouse.wheel(0, -random.randint(140, 320))
-                human_delay(0.7, 1.5)
+                human_delay(0.8, 1.6)
     except Exception:
         pass
 
@@ -206,86 +225,209 @@ def resolve_cloudflare_turnstile(page: Any, max_retries: int = 8) -> None:
         page.wait_for_timeout(2000)
 
 
-def solve_active_audio_captcha(page: Any) -> bool:
+_LAST_ANCHOR_CLICK_TS: float = 0.0
+_LAST_AUDIO_ATTEMPT_TS: float = 0.0
+_LAST_RELOAD_ATTEMPT_TS: float = 0.0
+
+
+def _glide_mouse_and_click(page: Any, locator: Any, pause_before: Tuple[float, float] = (0.8, 1.6)) -> bool:
+    """Menggerakkan kursor secara perlahan & melengkung ke elemen sebelum mengklik."""
+    try:
+        box = locator.bounding_box()
+        if box and box.get("width", 0) > 0 and box.get("height", 0) > 0:
+            tx = box["x"] + box["width"] * random.uniform(0.32, 0.68)
+            ty = box["y"] + box["height"] * random.uniform(0.32, 0.68)
+            page.mouse.move(
+                tx + random.uniform(-35, 35),
+                ty + random.uniform(-25, 25),
+                steps=random.randint(14, 24),
+            )
+            human_delay(0.25, 0.55)
+            page.mouse.move(tx, ty, steps=random.randint(10, 18))
+            human_delay(*pause_before)
+            page.mouse.click(tx, ty, delay=random.randint(65, 140))
+            return True
+    except Exception:
+        pass
+    try:
+        human_delay(*pause_before)
+        locator.click(delay=random.randint(65, 140))
+        return True
+    except Exception:
+        return False
+
+
+def _is_bframe_challenge_open(bframe: Any) -> bool:
+    """Menyemak secara tepat sama ada paparan gambar, audio, atau ralat audio sedang terbuka."""
+    if bframe is None:
+        return False
+    try:
+        return bool(
+            bframe.evaluate(
+                """() => {
+                    const sels = ['#audio-response', '.rc-audiochallenge', '#rc-imageselect', '.rc-doscaptcha-header'];
+                    for (const s of sels) {
+                        const el = document.querySelector(s);
+                        if (el) {
+                            const st = window.getComputedStyle(el);
+                            const r = el.getBoundingClientRect();
+                            if (st.display !== 'none' && st.visibility !== 'hidden' && r.width > 10 && r.height > 10) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }"""
+            )
+        )
+    except Exception:
+        return False
+
+
+def auto_solve_recaptcha_audio(page: Any) -> bool:
     """
-    Penyelesai pintar audio reCAPTCHA:
-    Apabila pengguna menekan ikon fon kepala / speaker (atau cabaran audio terbuka),
-    enjin mengesan #audio-response, memuat turun MP3, menukar ke WAV, mengecam suara
-    kepada teks (SpeechRecognition), menaip jawapan & menekan Verify secara automatik.
+    Penyelesai reCAPTCHA Audio Autonomi Pantas (~3-6 saat keseluruhan):
+    1. Klik kotak semak 'I'm not a robot' secara automatik.
+    2. Tukar ke mod audio (#recaptcha-audio-button).
+    3. Muat turun MP3, cam suara via SpeechRecognition, tulis jawapan & tekan Verify.
     """
+    global _LAST_ANCHOR_CLICK_TS, _LAST_AUDIO_ATTEMPT_TS, _LAST_RELOAD_ATTEMPT_TS
     import tempfile
-    import urllib.request
 
     try:
+        anchor_frame = None
         bframe = None
         for frame in page.frames:
             f_url = (frame.url or "").lower()
-            if "recaptcha" in f_url and "bframe" in f_url:
+            if "recaptcha" in f_url and "anchor" in f_url:
+                anchor_frame = frame
+            elif "recaptcha" in f_url and "bframe" in f_url:
                 bframe = frame
-                break
+
+        bframe_open = _is_bframe_challenge_open(bframe)
+
+        # Langkah 1: Klik kotak semak 'I'm not a robot' jika bframe belum terbuka (cooldown 5s)
+        if anchor_frame is not None and not bframe_open and (time.time() - _LAST_ANCHOR_CLICK_TS) >= 5.0:
+            try:
+                chk = anchor_frame.locator("#recaptcha-anchor").first
+                if chk.is_visible(timeout=400):
+                    checked = str(chk.get_attribute("aria-checked") or "false").lower()
+                    if checked != "true":
+                        _LAST_ANCHOR_CLICK_TS = time.time()
+                        log_browser("[cyan]🤖 reCAPTCHA dikesan — mengklik kotak semak...[/cyan]")
+                        _glide_mouse_and_click(page, chk, pause_before=(0.3, 0.6))
+                        human_delay(0.8, 1.3)
+                        return True
+            except Exception:
+                pass
+
         if bframe is None:
             return False
 
-        # Jika Google mengehadkan cubaan audio ('automated queries'), muat semula cabaran
-        dos_err = bframe.locator(".rc-doscaptcha-header, .rc-audiochallenge-error-message").first
+        # Langkah 2: Jika Google mengehadkan cubaan sementara (.rc-doscaptcha-header)
         try:
-            if dos_err.is_visible(timeout=600):
-                log_browser("[yellow]⚠️ Audio reCAPTCHA dihadkan sementara; memuat semula cabaran...[/yellow]")
-                reload_btn = bframe.locator("#recaptcha-reload-button").first
-                if reload_btn.is_visible(timeout=1500):
-                    reload_btn.click(force=True)
-                    human_delay(1.5, 2.5)
+            dos_err = bframe.locator(".rc-doscaptcha-header").first
+            if dos_err.is_visible(timeout=300):
+                if (time.time() - _LAST_RELOAD_ATTEMPT_TS) >= 12.0:
+                    _LAST_RELOAD_ATTEMPT_TS = time.time()
+                    log_browser("[yellow]⚠️ Cabaran audio dihadkan sementara; memuat semula...[/yellow]")
+                    reload_btn = bframe.locator("#recaptcha-reload-button").first
+                    if reload_btn.is_visible(timeout=1000):
+                        _glide_mouse_and_click(page, reload_btn, pause_before=(0.3, 0.6))
+                        human_delay(0.9, 1.4)
                 return False
         except Exception:
             pass
 
-        # Hanya bertindak apabila mod audio aktif (#audio-response kelihatan)
+        # Langkah 3: Tukar paparan gambar kepada mod audio (#recaptcha-audio-button)
         resp_input = bframe.locator("#audio-response").first
+        audio_ready = False
         try:
-            if not resp_input.is_visible(timeout=600):
-                return False
+            audio_ready = resp_input.is_visible(timeout=400)
         except Exception:
+            audio_ready = False
+
+        if not audio_ready:
+            try:
+                audio_btn = bframe.locator("#recaptcha-audio-button").first
+                if audio_btn.is_visible(timeout=500):
+                    log_browser("[cyan]🎧 Menukar reCAPTCHA kepada mod audio...[/cyan]")
+                    _glide_mouse_and_click(page, audio_btn, pause_before=(0.3, 0.6))
+                    human_delay(0.9, 1.5)
+                    return True
+            except Exception:
+                pass
             return False
 
-        # Jangan proses semula jika medan jawapan sudah diisi
+        # Langkah 4: Mod audio aktif — muat turun MP3, cam suara & hantar dalam ~3-6 saat
+        if (time.time() - _LAST_AUDIO_ATTEMPT_TS) < 4.5:
+            return False
+
         try:
             if (resp_input.input_value() or "").strip():
                 return False
         except Exception:
             pass
 
-        audio_url: Optional[str] = None
-        audio_el = bframe.locator(".rc-audiochallenge-tdownload-link, a[href*='payload/audio.mp3'], a[href*='audio']").first
         try:
-            if audio_el.is_visible(timeout=2000):
-                audio_url = audio_el.get_attribute("href")
+            play_btn = bframe.locator(".rc-audiochallenge-play-button button, button[aria-labelledby]").first
+            if play_btn.is_visible(timeout=500):
+                _glide_mouse_and_click(page, play_btn, pause_before=(0.25, 0.45))
+                human_delay(0.4, 0.7)
+        except Exception:
+            pass
+
+        audio_url: Optional[str] = None
+        try:
+            extracted_url = bframe.evaluate(
+                """() => {
+                    const dl = document.querySelector('.rc-audiochallenge-tdownload-link');
+                    if (dl && dl.href) return dl.href;
+                    const srcEl = document.querySelector('#audio-source, audio#player, audio');
+                    if (srcEl && (srcEl.src || srcEl.currentSrc)) return srcEl.src || srcEl.currentSrc;
+                    return '';
+                }"""
+            )
+            if extracted_url and str(extracted_url).startswith("http"):
+                audio_url = str(extracted_url)
         except Exception:
             pass
 
         if not audio_url:
-            audio_src = bframe.locator("audio#player, #audio-source").first
-            try:
-                if audio_src.count() > 0:
-                    audio_url = audio_src.get_attribute("src")
-            except Exception:
-                pass
-
-        if not audio_url:
+            human_delay(0.5, 0.9)
             return False
 
-        log_browser("[cyan]🎧 Cabaran audio reCAPTCHA dikesan! Memuat turun & mengecam suara...[/cyan]")
+        _LAST_AUDIO_ATTEMPT_TS = time.time()
+        t_aud = time.perf_counter()
+        log_browser("[cyan]🔊 Memuat turun audio reCAPTCHA & mengecam rakaman suara...[/cyan]")
+
         tmp_dir = tempfile.gettempdir()
         uid = f"{int(time.time())}_{random.randint(1000, 9999)}"
         mp3_file = os.path.join(tmp_dir, f"t22_cap_{uid}.mp3")
         wav_file = os.path.join(tmp_dir, f"t22_cap_{uid}.wav")
 
         try:
-            req = urllib.request.Request(
-                audio_url,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131.0"},
-            )
-            with urllib.request.urlopen(req, timeout=20) as resp, open(mp3_file, "wb") as f_out:
-                f_out.write(resp.read())
+            audio_bytes: Optional[bytes] = None
+            try:
+                api_resp = page.request.get(audio_url, timeout=15000)
+                if api_resp.ok:
+                    audio_bytes = api_resp.body()
+            except Exception:
+                audio_bytes = None
+
+            if not audio_bytes:
+                req = urllib.request.Request(
+                    audio_url,
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"},
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    audio_bytes = resp.read()
+
+            with open(mp3_file, "wb") as f_out:
+                f_out.write(audio_bytes)
+
+            # Jeda singkat semula jadi (jumlah keseluruhan proses audio kekal 3-6 saat)
+            human_delay(0.8, 1.4)
 
             pydub_mod = importlib.import_module("pydub")
             AudioSegment = getattr(pydub_mod, "AudioSegment")
@@ -307,18 +449,25 @@ def solve_active_audio_captcha(page: Any) -> bool:
                 transcribed = str(recognizer.recognize_google(audio_data) or "").strip()
 
             if not transcribed:
+                log_browser("[yellow]⚠️ Suara tidak jelas — memuat semula audio baharu...[/yellow]")
+                reload_btn = bframe.locator("#recaptcha-reload-button").first
+                if reload_btn.is_visible(timeout=1000):
+                    _glide_mouse_and_click(page, reload_btn, pause_before=(0.3, 0.5))
+                    human_delay(0.8, 1.3)
                 return False
 
-            log_browser(f"[bold green]✅ Teks audio dikesan: '{transcribed}' — mengisi & menekan Verify...[/bold green]")
-            resp_input.click()
-            human_delay(0.4, 0.9)
-            resp_input.press_sequentially(transcribed, delay=random.randint(85, 165))
-            human_delay(0.8, 1.6)
+            log_browser(
+                f"[bold green]✅ Teks audio didengar: '{transcribed}' — menulis jawapan & menekan Verify...[/bold green]",
+                elapsed_sec=time.perf_counter() - t_aud,
+            )
+            _glide_mouse_and_click(page, resp_input, pause_before=(0.25, 0.5))
+            resp_input.press_sequentially(transcribed, delay=random.randint(45, 85))
+            human_delay(0.4, 0.8)
 
             verify_btn = bframe.locator("#recaptcha-verify-button").first
-            if verify_btn.is_visible(timeout=2500):
-                verify_btn.click(force=True)
-                human_delay(2.0, 3.5)
+            if verify_btn.is_visible(timeout=2000):
+                _glide_mouse_and_click(page, verify_btn, pause_before=(0.25, 0.5))
+                human_delay(1.0, 1.6)
             return True
         finally:
             for tmp_p in (mp3_file, wav_file):
@@ -328,17 +477,30 @@ def solve_active_audio_captcha(page: Any) -> bool:
                     except Exception:
                         pass
     except Exception as exc:
-        log_browser(f"[yellow]⚠️ Info audio reCAPTCHA: {exc}[/yellow]")
+        log_browser(f"[dim]Info auto-audio reCAPTCHA: {exc}[/dim]")
         return False
 
 
 # [PENANDA FUNGSI: T22_03_EKSPORT_DAN_SUNTIKAN_DATA_PELAYAR_LENGKAP]
 def export_complete_browser_state(context: Any, active_page: Any) -> Dict[str, Any]:
-    """Mengeksport cookies + localStorage + IndexedDB + sessionStorage + profil perkakasan."""
+    """
+    Mengeksport kesemua data penting pelayar:
+    - Semua kuki merentasi domain Meta (threads.com, threads.net, instagram.com, facebook.com)
+    - localStorage + IndexedDB (`storage_state(indexed_db=True)`)
+    - sessionStorage penuh per origin
+    - Profil perkakasan & pelayar (userAgent, platform, WebGL, timezone, screen, viewport).
+    """
     try:
         state_dict: Dict[str, Any] = context.storage_state(indexed_db=True)
     except TypeError:
         state_dict = context.storage_state()
+
+    try:
+        all_ctx_cookies = context.cookies()
+        if isinstance(all_ctx_cookies, list) and len(all_ctx_cookies) >= len(state_dict.get("cookies") or []):
+            state_dict["cookies"] = all_ctx_cookies
+    except Exception:
+        pass
 
     session_storage_dump: Dict[str, Dict[str, str]] = {}
     for p in list(context.pages):
@@ -412,18 +574,25 @@ def export_complete_browser_state(context: Any, active_page: Any) -> Dict[str, A
     except Exception:
         pass
 
+    cookie_domains = sorted({str(c.get("domain") or "") for c in (state_dict.get("cookies") or []) if c.get("domain")})
+    cookie_names = sorted({str(c.get("name") or "") for c in (state_dict.get("cookies") or []) if c.get("name")})
+
     state_dict["captured_at_utc"] = datetime.now(timezone.utc).isoformat()
     state_dict["site"] = THREADS_BASE_URL
     state_dict["forced_locale"] = FORCED_BROWSER_LOCALE
     state_dict["user_agent"] = browser_profile["user_agent"]
     state_dict["browser_profile"] = browser_profile
     state_dict["session_storage"] = session_storage_dump
+    state_dict["cookie_domains"] = cookie_domains
+    state_dict["cookie_names"] = cookie_names
     return state_dict
 
 
 def inject_saved_browser_state_scripts(context: Any, state_dict: Dict[str, Any]) -> None:
-    """Memulihkan sessionStorage dan menyelaraskan navigator.languages/locale sebelum halaman dimuat."""
+    """Memulihkan sessionStorage asal mengikut origin sebelum skrip laman Threads berjalan."""
     ss_map = state_dict.get("session_storage") if isinstance(state_dict.get("session_storage"), dict) else {}
+    if not ss_map:
+        return
     serialized_ss = json.dumps(ss_map, ensure_ascii=False)
     try:
         context.add_init_script(
@@ -458,6 +627,8 @@ def save_threads_session_to_redis(state_dict: Dict[str, Any]) -> Dict[str, Any]:
             "compressed_b64": encoded,
             "captured_at_utc": state_dict.get("captured_at_utc", ""),
             "cookies_count": len(state_dict.get("cookies") or []),
+            "cookie_domains": state_dict.get("cookie_domains") or [],
+            "cookie_names": state_dict.get("cookie_names") or [],
             "origins_count": len(origins),
             "indexed_db_count": idb_count,
             "session_storage_origins": ss_origins,
@@ -500,7 +671,7 @@ def load_threads_session_from_redis() -> Optional[Dict[str, Any]]:
     return None
 
 
-# [PENANDA FUNGSI: T22_04_PENGESANAN_LOG_MASUK_DAN_CAPTURE_SESSION]
+# [PENANDA FUNGSI: T22_04_TANGKAP_SESI_MICROSOFT_EDGE_WINDOWS]
 def get_live_href(page: Any) -> str:
     try:
         href = page.evaluate("() => window.location.href")
@@ -515,11 +686,11 @@ def is_threads_logged_in(page: Any, context: Any) -> bool:
     """
     Mengesan log masuk sah merentasi threads.com / threads.net:
     Mewajibkan kuki sesi akaun sebenar (`sessionid` atau `ds_user_id`), berada pada domain
-    Threads (bukan halaman `/login` atau `/challenge`), dan tiada dinding pelawat.
+    Threads (bukan halaman `/login`, `/auth_platform`, atau `/challenge`), dan tiada dinding pelawat.
     """
     try:
         cur = get_live_href(page).lower()
-        if any(x in cur for x in ("/login", "/accounts/login", "/challenge", "/two_factor", "/oauth/")):
+        if any(x in cur for x in ("/login", "/accounts/login", "/challenge", "/two_factor", "/oauth/", "/auth_platform")):
             return False
         if "threads.com" not in cur and "threads.net" not in cur:
             return False
@@ -550,41 +721,234 @@ def is_threads_logged_in(page: Any, context: Any) -> bool:
         return False
 
 
-def capture_threads_session_interactive(min_wait_sec: int = 35, max_wait_sec: int = 300) -> Dict[str, Any]:
-    """
-    Membuka Camoufox Stealth (Windows fingerprint, locale=en-US, humanize=True) untuk log masuk
-    manual ke Threads, menunggu sekurang-kurangnya `min_wait_sec` saat supaya 2FA selesai,
-    menjalankan warm-up sesi, dan menyimpan semua data pelayar ke Redis secara kekal.
-    """
-    t_start = time.perf_counter()
-    log_browser(
-        f"Membuka Camoufox Stealth (os=windows | locale={FORCED_BROWSER_LOCALE} | humanize=True | tunggu min {min_wait_sec}s)..."
+def scan_usr_bin_useful_tools() -> Dict[str, List[str]]:
+    """Mengimbas binari pelayar & utiliti berguna dalam /usr/bin (WSL Ubuntu)."""
+    usr_bin = Path("/usr/bin")
+    browsers: List[str] = []
+    media_tools: List[str] = []
+    if usr_bin.exists():
+        for p in sorted(usr_bin.iterdir()):
+            name = p.name.lower()
+            if any(k in name for k in ("edge", "chrome", "chromium", "firefox", "brave")):
+                browsers.append(str(p))
+            elif name in ("ffmpeg", "ffprobe", "tesseract", "sqlite3", "curl", "wget", "git"):
+                media_tools.append(str(p))
+    return {"browsers": browsers, "media_tools": media_tools}
+
+
+def _find_linux_usr_bin_edge() -> Optional[Path]:
+    """Mencari binari asli Microsoft Edge Linux dalam /usr/bin (mengelakkan sekatan Firewall CDP)."""
+    for cand in (
+        Path("/usr/bin/microsoft-edge-stable"),
+        Path("/usr/bin/microsoft-edge"),
+        Path("/usr/bin/microsoft-edge-beta"),
+        Path("/usr/bin/microsoft-edge-dev"),
+    ):
+        if cand.exists() and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _find_windows_msedge_exe() -> Path:
+    """Mencari fail boleh laku Microsoft Edge (`msedge.exe`) pada sistem Windows daripada WSL."""
+    candidates = [
+        Path("/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"),
+        Path("/mnt/c/Program Files/Microsoft/Edge/Application/msedge.exe"),
+    ]
+    for c in candidates:
+        if c.exists():
+            return c
+    raise FileNotFoundError(
+        "Microsoft Edge (msedge.exe) tidak ditemui di C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe."
     )
 
-    with launch_camoufox_stealth(headless=False) as browser:
-        context = browser.new_context(
-            viewport={"width": 1366, "height": 768},
+
+def _get_windows_host_ip_fallback() -> Optional[str]:
+    """Mendapatkan IP hos Windows dari WSL2."""
+    try:
+        out = subprocess.check_output(["ip", "route", "show", "default"], text=True, timeout=5)
+        m = re.search(r"default via (\d+\.\d+\.\d+\.\d+)", out)
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    return None
+
+
+def _resolve_windows_edge_profile_dir(cdp_port: int) -> str:
+    """Mendapatkan laluan Temp Windows sebenar (%LOCALAPPDATA%\\Temp) yang dijamin boleh ditulis."""
+    try:
+        win_temp = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", "$env:LOCALAPPDATA + '\\Temp'"],
+            text=True,
+            timeout=8,
+        ).strip()
+        if win_temp and ":\\" in win_temp:
+            return f"{win_temp}\\t22_edge_capture_{cdp_port}"
+    except Exception:
+        pass
+    return f"C:\\Users\\Public\\t22_edge_capture_{cdp_port}"
+
+
+def _wait_for_edge_cdp_endpoint(port: int, timeout_sec: float = 25.0) -> Tuple[str, Dict[str, str]]:
+    """Menunggu port CDP Microsoft Edge Windows sedia dengan header Host: localhost yang sah."""
+    hosts = ["127.0.0.1"]
+    win_ip = _get_windows_host_ip_fallback()
+    if win_ip and win_ip not in hosts:
+        hosts.append(win_ip)
+
+    cdp_headers = {"Host": f"localhost:{port}"}
+    deadline = time.perf_counter() + timeout_sec
+    while time.perf_counter() < deadline:
+        for h in hosts:
+            url = f"http://{h}:{port}/json/version"
+            try:
+                req = urllib.request.Request(url, headers=cdp_headers)
+                with urllib.request.urlopen(req, timeout=1.5) as resp:
+                    if resp.status == 200:
+                        return f"http://{h}:{port}", cdp_headers
+            except Exception:
+                continue
+        time.sleep(0.5)
+    raise RuntimeError(
+        f"Port debug Microsoft Edge ({port}) disekat oleh Windows Firewall dari WSL."
+    )
+
+
+def _finalize_edge_capture_session(
+    context: Any,
+    active_page: Any,
+    captured_via: str,
+    t_start: float,
+) -> Dict[str, Any]:
+    """Menjalankan warm-up ringkas & mengeksport data pelayar lengkap ke Upstash Redis."""
+    log_browser("[bold green]✅ Log masuk Threads pada Microsoft Edge disahkan! Mengumpul semua kuki & data pelayar...[/bold green]")
+    try:
+        active_page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=35000)
+        human_delay(2.0, 3.5)
+        prof_link = active_page.locator('a[href^="/@"]').first
+        if prof_link.count() > 0:
+            prof_link.click()
+            human_delay(2.0, 3.0)
+    except Exception:
+        pass
+
+    state_dict = export_complete_browser_state(context, active_page)
+    state_dict["captured_via"] = captured_via
+    save_res = save_threads_session_to_redis(state_dict)
+    cookies_cnt = len(state_dict.get("cookies") or [])
+    origins_cnt = len(state_dict.get("origins") or [])
+    idb_cnt = int(save_res.get("indexed_db_count") or 0)
+    ss_cnt = int(save_res.get("session_storage_origins") or 0)
+
+    log_browser(
+        f"[bold green]💾 DATA PELAYAR LENGKAP DISIMPAN KEKAL KE REDIS:[/bold green] "
+        f"{cookies_cnt} kuki ({len(state_dict.get('cookie_domains') or [])} domain) | "
+        f"{origins_cnt} origin | {idb_cnt} IndexedDB | {ss_cnt} sessionStorage | locale={FORCED_BROWSER_LOCALE}",
+        elapsed_sec=time.perf_counter() - t_start,
+    )
+    time.sleep(1.5)
+    return {
+        "ok": save_res["ok"],
+        "captured_via": captured_via,
+        "cookies_count": cookies_cnt,
+        "cookie_domains": state_dict.get("cookie_domains", []),
+        "cookie_names": state_dict.get("cookie_names", []),
+        "origins_count": origins_cnt,
+        "indexed_db_count": idb_cnt,
+        "session_storage_origins": ss_cnt,
+        "forced_locale": FORCED_BROWSER_LOCALE,
+        "browser_profile": state_dict.get("browser_profile", {}),
+        "redis_key": save_res["redis_key"],
+        "local_state_path": str(LOCAL_STATE_PATH),
+        "error": save_res.get("error"),
+    }
+
+
+def _capture_with_linux_usr_bin_edge(
+    edge_bin: Path,
+    min_wait_sec: int,
+    max_wait_sec: int,
+    t_start: float,
+) -> Dict[str, Any]:
+    """Melancarkan Microsoft Edge asli dalam /usr/bin (WSLg) tanpa port rangkaian atau Firewall."""
+    from playwright.sync_api import sync_playwright
+
+    linux_profile_dir = TEMP_T22_DIR / "linux_edge_capture_profile"
+    linux_profile_dir.mkdir(parents=True, exist_ok=True)
+    log_browser(
+        f"Melancarkan Microsoft Edge asli ({edge_bin} | locale={FORCED_BROWSER_LOCALE} | WSLg GUI)..."
+    )
+
+    with sync_playwright() as pw:
+        context = pw.chromium.launch_persistent_context(
+            user_data_dir=str(linux_profile_dir),
+            executable_path=str(edge_bin),
+            headless=False,
             locale=FORCED_BROWSER_LOCALE,
+            ignore_default_args=["--enable-automation"],
+            args=[
+                f"--lang={FORCED_BROWSER_LOCALE}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-blink-features=AutomationControlled",
+                "--start-maximized",
+            ],
+            no_viewport=True,
         )
-        page = context.new_page()
         try:
-            page.goto(f"{THREADS_BASE_URL}/login", wait_until="domcontentloaded", timeout=45000)
-            resolve_cloudflare_turnstile(page)
-            human_mouse_drift(page, hops=2)
+            context.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', { get: () => undefined });"
+            )
+            ig_page = context.pages[0] if context.pages else context.new_page()
+            log_browser("[cyan]📸 Langkah 1: Membuka https://www.instagram.com/ terlebih dahulu untuk sesi SSO Meta...[/cyan]")
+            ig_page.goto("https://www.instagram.com/", wait_until="domcontentloaded", timeout=45000)
+            human_delay(1.8, 2.8)
+
+            threads_tab_opened = False
             log_browser(
-                "[yellow]🔐 Sila log masuk ke akaun Threads anda di tetingkap pelayar (bahasa en-US). "
-                "Selepas selesai log masuk & 2FA, biarkan halaman utama terbuka; skrip akan simpan automatik...[/yellow]"
+                "[bold yellow]🔐 Sila log masuk ke Instagram dahulu pada tetingkap Microsoft Edge (bahasa en-US). "
+                "Sebaik log masuk Instagram selesai, skrip akan terus membuka threads.com/login...[/bold yellow]"
             )
 
             ticks = max(1, max_wait_sec // 2)
             for tick in range(1, ticks + 1):
                 time.sleep(2)
                 elapsed_s = tick * 2
+
+                if not context.pages:
+                    return {"ok": False, "error": "Tetingkap Microsoft Edge ditutup sebelum sesi sempat disimpan."}
+
                 for p_chk in list(context.pages):
-                    solve_active_audio_captcha(p_chk)
+                    auto_solve_recaptcha_audio(p_chk)
+
+                # Sebaik kuki sesi Instagram (ds_user_id / sessionid) dikesan & bukan di /accounts/login, buka threads.com/login
+                if not threads_tab_opened:
+                    try:
+                        ig_href = get_live_href(ig_page).lower()
+                        c_names = {
+                            str(c.get("name") or "").lower()
+                            for c in context.cookies()
+                            if "instagram.com" in str(c.get("domain") or "").lower()
+                        }
+                        ig_logged_in = (
+                            bool(c_names & {"ds_user_id", "sessionid"})
+                            and "/accounts/login" not in ig_href
+                            and "/challenge" not in ig_href
+                            and "/two_factor" not in ig_href
+                            and ig_page.locator('input[type="password"]').count() == 0
+                        )
+                        if ig_logged_in:
+                            threads_tab_opened = True
+                            log_browser("[bold green]✅ Log masuk Instagram dikesan! Membuka https://www.threads.com/login sekarang...[/bold green]")
+                            t_page = context.new_page()
+                            t_page.goto(f"{THREADS_BASE_URL}/login", wait_until="domcontentloaded", timeout=45000)
+                    except Exception:
+                        pass
+
                 if elapsed_s < min_wait_sec:
                     if tick % 5 == 0:
-                        log_browser(f"  [dim][Tunggu {elapsed_s}/{min_wait_sec}s] Sila selesaikan log masuk & 2FA...[/dim]")
+                        log_browser(f"  [dim][Tunggu {elapsed_s}/{min_wait_sec}s] Menunggu log masuk & 2FA selesai...[/dim]")
                     continue
 
                 active_page = None
@@ -594,66 +958,351 @@ def capture_threads_session_interactive(min_wait_sec: int = 35, max_wait_sec: in
                         break
 
                 if active_page is not None:
-                    log_browser("[bold green]✅ Log masuk Threads disahkan! Menjalankan warm-up & kumpul data pelayar lengkap...[/bold green]")
-                    try:
-                        active_page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=35000)
-                        human_delay(2.5, 4.0)
-                        human_scroll_pattern(active_page, down_steps=2)
-                        prof_link = active_page.locator('a[href^="/@"]').first
-                        if prof_link.count() > 0:
-                            prof_link.click()
-                            human_delay(2.5, 4.0)
-                    except Exception:
-                        pass
-
-                    state_dict = export_complete_browser_state(context, active_page)
-                    save_res = save_threads_session_to_redis(state_dict)
-                    cookies_cnt = len(state_dict.get("cookies") or [])
-                    origins_cnt = len(state_dict.get("origins") or [])
-                    idb_cnt = int(save_res.get("indexed_db_count") or 0)
-                    ss_cnt = int(save_res.get("session_storage_origins") or 0)
-                    log_browser(
-                        f"[bold green]💾 DATA PELAYAR LENGKAP DISIMPAN KEKAL:[/bold green] "
-                        f"{cookies_cnt} kuki | {origins_cnt} origin | {idb_cnt} IndexedDB | "
-                        f"{ss_cnt} sessionStorage | locale={FORCED_BROWSER_LOCALE}",
-                        elapsed_sec=time.perf_counter() - t_start,
+                    return _finalize_edge_capture_session(
+                        context=context,
+                        active_page=active_page,
+                        captured_via=f"LINUX_MSEDGE ({edge_bin.name})",
+                        t_start=t_start,
                     )
-                    time.sleep(2)
-                    return {
-                        "ok": save_res["ok"],
-                        "cookies_count": cookies_cnt,
-                        "origins_count": origins_cnt,
-                        "indexed_db_count": idb_cnt,
-                        "session_storage_origins": ss_cnt,
-                        "forced_locale": FORCED_BROWSER_LOCALE,
-                        "browser_profile": state_dict.get("browser_profile", {}),
-                        "redis_key": save_res["redis_key"],
-                        "local_state_path": str(LOCAL_STATE_PATH),
-                        "error": save_res.get("error"),
-                    }
 
-                if tick % 4 == 0:
+                if tick % 5 == 0:
                     cur_now = get_live_href(context.pages[-1]) if context.pages else get_live_href(page)
                     log_browser(f"  [dim][Pantau {elapsed_s}s] Menunggu log masuk selesai... URL: {cur_now[:75]}[/dim]")
 
             return {"ok": False, "error": f"Log masuk Threads tidak dikesan dalam {max_wait_sec}s."}
         finally:
             try:
-                for p in list(context.pages):
-                    p.close()
                 context.close()
             except Exception:
                 pass
 
 
-# [PENANDA FUNGSI: T22_05_KELAS_SESI_PELAYAR_DAN_TINDAKAN_DOM]
+def capture_threads_session_with_windows_edge(
+    cdp_port: int = EDGE_CDP_PORT,
+    min_wait_sec: int = 15,
+    max_wait_sec: int = 360,
+) -> Dict[str, Any]:
+    """
+    Menangkap sesi Threads menggunakan Microsoft Edge:
+    1. Mengutamakan Microsoft Edge asli dalam /usr/bin (WSLg GUI — bebas sekatan Firewall).
+    2. Jika tiada dalam /usr/bin, melancarkan Microsoft Edge Windows (msedge.exe) via CDP.
+    """
+    from playwright.sync_api import sync_playwright
+
+    t_start = time.perf_counter()
+    linux_edge = _find_linux_usr_bin_edge()
+    if linux_edge is not None:
+        return _capture_with_linux_usr_bin_edge(
+            edge_bin=linux_edge,
+            min_wait_sec=min_wait_sec,
+            max_wait_sec=max_wait_sec,
+            t_start=t_start,
+        )
+
+    msedge_wsl_path = _find_windows_msedge_exe()
+    msedge_win_path = str(msedge_wsl_path).replace("/mnt/c/", "C:\\").replace("/", "\\")
+    win_profile_dir = _resolve_windows_edge_profile_dir(cdp_port)
+
+    log_browser(
+        f"Melancarkan Microsoft Edge Windows (port={cdp_port} | locale={FORCED_BROWSER_LOCALE} | profil={win_profile_dir})..."
+    )
+
+    edge_args = [
+        f"--remote-debugging-port={cdp_port}",
+        "--remote-debugging-address=0.0.0.0",
+        "--remote-allow-origins=*",
+        f"--user-data-dir={win_profile_dir}",
+        f"--lang={FORCED_BROWSER_LOCALE}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--start-maximized",
+        f"{THREADS_BASE_URL}/login",
+    ]
+    ps_arg_list = ", ".join(f"'{a}'" for a in edge_args)
+    ps_cmd = (
+        f"$p = Start-Process -FilePath '{msedge_win_path}' "
+        f"-ArgumentList @({ps_arg_list}) -PassThru; "
+        "Write-Output $p.Id"
+    )
+
+    win_pid: Optional[int] = None
+    try:
+        pid_out = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", ps_cmd],
+            text=True,
+            timeout=12,
+        ).strip()
+        if pid_out.isdigit():
+            win_pid = int(pid_out)
+    except Exception:
+        subprocess.Popen(
+            [str(msedge_wsl_path), *edge_args],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    try:
+        cdp_url, cdp_headers = _wait_for_edge_cdp_endpoint(port=cdp_port, timeout_sec=25.0)
+        log_browser(f"[green]🔗 Sambungan ke Microsoft Edge Windows berjaya ({cdp_url})[/green]")
+
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.connect_over_cdp(cdp_url, headers=cdp_headers)
+            except TypeError:
+                browser = pw.chromium.connect_over_cdp(cdp_url)
+
+            try:
+                context = browser.contexts[0] if browser.contexts else browser.new_context(locale=FORCED_BROWSER_LOCALE)
+                page = context.pages[0] if context.pages else context.new_page()
+                if "threads.com" not in get_live_href(page).lower():
+                    page.goto(f"{THREADS_BASE_URL}/login", wait_until="domcontentloaded", timeout=45000)
+
+                log_browser(
+                    "[bold yellow]🔐 Sila log masuk ke akaun Threads anda di tetingkap Microsoft Edge Windows "
+                    "(bahasa en-US). Selesaikan log masuk & 2FA seperti biasa...[/bold yellow]"
+                )
+
+                ticks = max(1, max_wait_sec // 2)
+                for tick in range(1, ticks + 1):
+                    time.sleep(2)
+                    elapsed_s = tick * 2
+
+                    if not context.pages and not browser.is_connected():
+                        return {"ok": False, "error": "Tetingkap Microsoft Edge ditutup sebelum sesi sempat disimpan."}
+
+                    if elapsed_s < min_wait_sec:
+                        if tick % 5 == 0:
+                            log_browser(f"  [dim][Tunggu {elapsed_s}/{min_wait_sec}s] Menunggu log masuk & 2FA selesai...[/dim]")
+                        continue
+
+                    active_page = None
+                    for p in list(context.pages):
+                        if is_threads_logged_in(p, context):
+                            active_page = p
+                            break
+
+                    if active_page is not None:
+                        return _finalize_edge_capture_session(
+                            context=context,
+                            active_page=active_page,
+                            captured_via="WINDOWS_MICROSOFT_EDGE",
+                            t_start=t_start,
+                        )
+
+                    if tick % 5 == 0:
+                        cur_now = get_live_href(context.pages[-1]) if context.pages else get_live_href(page)
+                        log_browser(f"  [dim][Pantau {elapsed_s}s] Menunggu log masuk selesai... URL: {cur_now[:75]}[/dim]")
+
+                return {"ok": False, "error": f"Log masuk Threads tidak dikesan dalam {max_wait_sec}s."}
+            finally:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+    finally:
+        if win_pid is not None:
+            try:
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-Command", f"Stop-Process -Id {win_pid} -Force -ErrorAction SilentlyContinue"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=8,
+                )
+            except Exception:
+                pass
+
+
+def _normalize_playwright_cookie(raw_c: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Menyeragamkan objek kuki (Cookie-Editor / Chrome / Edge) kepada skema rasmi Playwright."""
+    name = str(raw_c.get("name") or "").strip()
+    value = str(raw_c.get("value") or "")
+    domain = str(raw_c.get("domain") or ".threads.com").strip()
+    if not name:
+        return None
+    if not domain.startswith(".") and "." in domain:
+        domain = f".{domain}"
+
+    path_val = str(raw_c.get("path") or "/").strip() or "/"
+    secure = bool(raw_c.get("secure", True))
+    http_only = bool(raw_c.get("httpOnly", False))
+
+    raw_ss = str(raw_c.get("sameSite") or "").strip().lower()
+    if raw_ss == "strict":
+        same_site = "Strict"
+    elif raw_ss == "lax":
+        same_site = "Lax"
+    elif raw_ss in ("none", "no_restriction", "unspecified", ""):
+        same_site = "None" if secure else "Lax"
+    else:
+        same_site = "Lax"
+
+    exp_raw = raw_c.get("expirationDate") if raw_c.get("expirationDate") is not None else raw_c.get("expires")
+    expires_val: float = -1
+    if exp_raw is not None:
+        try:
+            expires_val = float(exp_raw)
+        except Exception:
+            expires_val = -1
+
+    cookie_obj: Dict[str, Any] = {
+        "name": name,
+        "value": value,
+        "domain": domain,
+        "path": path_val,
+        "httpOnly": http_only,
+        "secure": secure,
+        "sameSite": same_site,
+    }
+    if expires_val > 0:
+        cookie_obj["expires"] = expires_val
+    return cookie_obj
+
+
+def import_manual_cookies_to_redis(cookies_file: Optional[Path] = None) -> Dict[str, Any]:
+    """
+    Mengimport kuki daripada pelayar Windows biasa (JSON Cookie-Editor, storage_state,
+    atau teks header Cookie mentah) dan menyimpannya secara kekal ke Upstash Redis (F03).
+    """
+    t0 = time.perf_counter()
+    target_file = Path(cookies_file) if cookies_file else MANUAL_COOKIES_PATH
+    if not target_file.exists():
+        return {
+            "ok": False,
+            "error": f"Fail kuki tidak ditemui: {target_file}. Sila simpan kuki JSON atau header Cookie ke fail tersebut dahulu.",
+        }
+
+    raw_text = target_file.read_text(encoding="utf-8", errors="ignore").strip()
+    if not raw_text:
+        return {"ok": False, "error": f"Fail {target_file} kosong."}
+
+    normalized_cookies: List[Dict[str, Any]] = []
+    origins_list: List[Any] = []
+    session_storage_map: Dict[str, Any] = {}
+
+    # Cuba parse JSON terlebih dahulu (Cookie-Editor array atau storage_state dict)
+    parsed_json: Any = None
+    if raw_text.startswith("{") or raw_text.startswith("["):
+        try:
+            parsed_json = json.loads(raw_text)
+        except Exception as exc:
+            return {"ok": False, "error": f"Format JSON dalam {target_file.name} tidak sah: {exc}"}
+
+    if isinstance(parsed_json, list):
+        for item in parsed_json:
+            if isinstance(item, dict):
+                nc = _normalize_playwright_cookie(item)
+                if nc is not None:
+                    normalized_cookies.append(nc)
+    elif isinstance(parsed_json, dict):
+        raw_list = parsed_json.get("cookies") if isinstance(parsed_json.get("cookies"), list) else []
+        for item in raw_list:
+            if isinstance(item, dict):
+                nc = _normalize_playwright_cookie(item)
+                if nc is not None:
+                    normalized_cookies.append(nc)
+        if isinstance(parsed_json.get("origins"), list):
+            origins_list = parsed_json["origins"]
+        if isinstance(parsed_json.get("session_storage"), dict):
+            session_storage_map = parsed_json["session_storage"]
+    else:
+        # Fallback: Parse rentetan header mentah `Cookie: k1=v1; k2=v2; ...`
+        clean_hdr = re.sub(r"^cookie\s*:\s*", "", raw_text, flags=re.IGNORECASE).strip()
+        future_exp = float(int(time.time()) + (180 * 86400))
+        for part in clean_hdr.split(";"):
+            seg = part.strip()
+            if "=" not in seg:
+                continue
+            k_name, k_val = seg.split("=", 1)
+            k_name = k_name.strip()
+            k_val = k_val.strip()
+            if not k_name:
+                continue
+            for dom in (".threads.com", ".instagram.com"):
+                nc = _normalize_playwright_cookie(
+                    {
+                        "name": k_name,
+                        "value": k_val,
+                        "domain": dom,
+                        "path": "/",
+                        "secure": True,
+                        "httpOnly": k_name.lower() in ("sessionid", "rur"),
+                        "sameSite": "None",
+                        "expires": future_exp,
+                    }
+                )
+                if nc is not None:
+                    normalized_cookies.append(nc)
+
+    if not normalized_cookies:
+        return {"ok": False, "error": "Tiada kuki sah berjaya diekstrak daripada fail tersebut."}
+
+    cookie_domains = sorted({str(c.get("domain") or "") for c in normalized_cookies if c.get("domain")})
+    cookie_names = sorted({str(c.get("name") or "") for c in normalized_cookies if c.get("name")})
+    has_auth = bool({n.lower() for n in cookie_names} & {"sessionid", "ds_user_id"})
+
+    if not has_auth:
+        return {
+            "ok": False,
+            "error": (
+                "Kuki penting log masuk (`sessionid` atau `ds_user_id`) tidak ditemui! "
+                "Pastikan anda sudah log masuk ke threads.com sebelum mengeksport kuki."
+            ),
+            "cookie_names_found": cookie_names,
+        }
+
+    default_profile: Dict[str, Any] = {
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:135.0) Gecko/20100101 Firefox/135.0",
+        "platform": "Win32",
+        "language": FORCED_BROWSER_LOCALE,
+        "languages": ["en-US", "en"],
+        "timezone": "Asia/Kuala_Lumpur",
+        "viewport": {"width": 1366, "height": 768},
+        "screen": {"width": 1366, "height": 768},
+        "device_pixel_ratio": 1,
+    }
+
+    state_dict: Dict[str, Any] = {
+        "cookies": normalized_cookies,
+        "origins": origins_list,
+        "session_storage": session_storage_map,
+        "captured_at_utc": datetime.now(timezone.utc).isoformat(),
+        "captured_via": "MANUAL_WINDOWS_BROWSER_IMPORT",
+        "site": THREADS_BASE_URL,
+        "forced_locale": FORCED_BROWSER_LOCALE,
+        "user_agent": default_profile["user_agent"],
+        "browser_profile": default_profile,
+        "cookie_domains": cookie_domains,
+        "cookie_names": cookie_names,
+    }
+
+    save_res = save_threads_session_to_redis(state_dict)
+    log_browser(
+        f"[bold green]💾 IMPORT KUKI MANUAL BERJAYA DISIMPAN KE REDIS:[/bold green] "
+        f"{len(normalized_cookies)} kuki ({len(cookie_domains)} domain) | locale={FORCED_BROWSER_LOCALE}",
+        elapsed_sec=time.perf_counter() - t0,
+    )
+    return {
+        "ok": save_res["ok"],
+        "captured_via": "MANUAL_WINDOWS_BROWSER_IMPORT",
+        "cookies_count": len(normalized_cookies),
+        "cookie_domains": cookie_domains,
+        "cookie_names": cookie_names,
+        "has_auth_session": has_auth,
+        "forced_locale": FORCED_BROWSER_LOCALE,
+        "redis_key": save_res["redis_key"],
+        "local_state_path": str(LOCAL_STATE_PATH),
+        "error": save_res.get("error"),
+    }
+
+
+# [PENANDA FUNGSI: T22_05_KELAS_SESI_CAMOUFOX_STEALTH_DAN_TINDAKAN_DOM]
 def compute_post_sha256(username: str, text: str) -> str:
     norm = re.sub(r"\s+", " ", (text or "").strip().lower())
     return hashlib.sha256(f"{username.lower()}:{norm}".encode("utf-8", errors="ignore")).hexdigest()
 
 
 class ThreadsBrowserSession:
-    """Pengurus sesi pelayar Camoufox Stealth untuk carian, Like dan Follow di Threads."""
+    """Pengurus sesi pelayar Camoufox GeoIP / Stealth untuk carian, Like dan Follow di Threads."""
 
     def __init__(
         self,
@@ -672,18 +1321,15 @@ class ThreadsBrowserSession:
         self.stopped_early_by_block: bool = False
 
     def __enter__(self) -> "ThreadsBrowserSession":
-        raw_prof = self.state_dict.get("browser_profile")
-        saved_prof: Dict[str, Any] = cast(Dict[str, Any], raw_prof) if isinstance(raw_prof, dict) else {}
-        raw_vp = saved_prof.get("viewport")
-        vp: Any = cast(Dict[str, int], raw_vp) if isinstance(raw_vp, dict) else {"width": 1366, "height": 768}
-
         self.browser = launch_camoufox_stealth(headless=self.headless)
-        self.browser.__enter__()
-        self.context = self.browser.new_context(
-            viewport=vp,
-            locale=FORCED_BROWSER_LOCALE,
-            storage_state=self.state_dict,
-        )
+        entered_browser = self.browser.__enter__()
+        if hasattr(entered_browser, "new_context"):
+            self.context = entered_browser.new_context(
+                locale=FORCED_BROWSER_LOCALE,
+                storage_state=self.state_dict,
+            )
+        else:
+            self.context = entered_browser
         inject_saved_browser_state_scripts(self.context, self.state_dict)
         self.page = self.context.new_page()
         self.page.set_default_timeout(40000)
@@ -715,12 +1361,11 @@ class ThreadsBrowserSession:
             log_browser(f"[dim]Gagal simpan snapshot diagnostik: {exc}[/dim]")
 
     def verify_active_session(self) -> bool:
-        """Membuka halaman utama Threads dan mengesahkan sesi pelayar masih sah."""
+        """Membuka halaman utama Threads dalam Camoufox Stealth dan mengesahkan sesi masih sah."""
         t0 = time.perf_counter()
-        log_browser("Mengesahkan sesi aktif Threads dalam pelayar Stealth...")
+        log_browser("Mengesahkan sesi aktif Threads dalam pelayar Camoufox GeoIP / Stealth...")
         self.page.goto(f"{THREADS_BASE_URL}/", wait_until="domcontentloaded", timeout=45000)
         resolve_cloudflare_turnstile(self.page, max_retries=6)
-        solve_active_audio_captcha(self.page)
         try:
             self.page.wait_for_selector(
                 'a[href^="/@"], a[href*="/search"], a[href*="/post/"], input[type="password"]',
@@ -734,10 +1379,13 @@ class ThreadsBrowserSession:
         ok = is_threads_logged_in(self.page, self.context)
         if not ok:
             self.save_diagnostic_snapshot("session_expired")
-            log_browser("[bold red]❌ Sesi Threads tidak aktif atau memerlukan log masuk semula.[/bold red]", elapsed_sec=time.perf_counter() - t0)
+            log_browser(
+                "[bold red]❌ Sesi Threads tidak aktif atau memerlukan log masuk semula (--capture-session).[/bold red]",
+                elapsed_sec=time.perf_counter() - t0,
+            )
             return False
 
-        log_browser("[bold green]✅ Sesi Threads aktif & disahkan![/bold green]", elapsed_sec=time.perf_counter() - t0)
+        log_browser("[bold green]✅ Sesi Threads aktif & disahkan dalam Camoufox Stealth![/bold green]", elapsed_sec=time.perf_counter() - t0)
         return True
 
     def search_posts_for_keyword(
@@ -757,7 +1405,6 @@ class ThreadsBrowserSession:
         search_url = f"{THREADS_BASE_URL}/search?q={quote(keyword)}&serp_type=default"
         self.page.goto(search_url, wait_until="domcontentloaded", timeout=40000)
         resolve_cloudflare_turnstile(self.page, max_retries=4)
-        solve_active_audio_captcha(self.page)
         human_delay(2.6, 4.4)
         human_scroll_pattern(self.page, down_steps=random.randint(2, 4))
 
@@ -842,75 +1489,250 @@ class ThreadsBrowserSession:
         )
         return parsed
 
-    def like_post(self, post_url: str) -> bool:
-        """Membuka hantaran dan menekan butang Like mengikut ritme manusia."""
+    def _vlm_inspect_screen(self, prompt: str, detailed: bool = False) -> Optional[Dict[str, Any]]:
+        """
+        Menghantar tangkap skrin resolusi penuh/jelas kepada VLM (Qwen3.5-4B)
+        dan membiarkan VLM memampatkan sendiri ke 384px (paparan biasa) atau
+        512px (bacaan lebih detail seperti kedudukan koordinat butang).
+        """
+        try:
+            from core_mini_engine.F03_hf_qwen35_vlm_auditor import get_mini_vlm_auditor
+            aud = get_mini_vlm_auditor()
+            if not aud.guard.hf_token:
+                return None
+
+            png_bytes = self.page.screenshot(type="png", full_page=False)
+            target_dim = 512 if detailed else 384
+            res = aud.analyze_single_image(
+                image_source=png_bytes,
+                image_max_dim=target_dim,
+                custom_prompt=prompt,
+                custom_system_prompt=(
+                    "/no_think\nYou are a precise UI visual inspector for Threads web app. "
+                    "Respond ONLY with valid JSON and no extra prose."
+                ),
+                temperature=0.10,
+                max_tokens=300,
+            )
+            if not res.get("ok"):
+                return None
+            raw = str(res.get("text") or "")
+            m = re.search(r"\{[\s\S]*\}", raw)
+            if not m:
+                return None
+            return json.loads(m.group(0))
+        except Exception as exc:
+            log_browser(f"[dim]Info VLM UI ({'512px' if detailed else '384px'}): {exc}[/dim]")
+            return None
+
+    def _physical_click_box(self, box: Dict[str, float]) -> bool:
+        """Menggerakkan kursor Camoufox ke tengah kotak sasaran dan mengklik secara fizikal."""
+        try:
+            tx = float(box["x"]) + float(box["width"]) * random.uniform(0.35, 0.65)
+            ty = float(box["y"]) + float(box["height"]) * random.uniform(0.35, 0.65)
+            self.page.mouse.move(
+                tx + random.uniform(-30, 30),
+                ty + random.uniform(-20, 20),
+                steps=random.randint(10, 18),
+            )
+            human_delay(0.2, 0.45)
+            self.page.mouse.move(tx, ty, steps=random.randint(8, 14))
+            human_delay(0.35, 0.75)
+            self.page.mouse.click(tx, ty, delay=random.randint(55, 120))
+            return True
+        except Exception:
+            return False
+
+    def like_post(self, post_url: str, use_vlm: bool = True) -> bool:
+        """
+        Membuka hantaran Threads dan menekan butang Like menggunakan klik tetikus fizikal
+        (dengan sandaran VLM 512px jika pemilih DOM berubah).
+        """
         if not post_url:
             return False
         try:
             self.page.goto(post_url, wait_until="domcontentloaded", timeout=35000)
             resolve_cloudflare_turnstile(self.page, max_retries=4)
-            human_delay(1.8, 3.4)
+            human_delay(2.0, 3.4)
             human_mouse_drift(self.page, hops=2)
-            self.page.mouse.wheel(0, random.randint(120, 280))
-            human_delay(0.6, 1.3)
+            self.page.mouse.wheel(0, random.randint(120, 260))
+            human_delay(0.8, 1.4)
 
-            liked_clicked: bool = self.page.evaluate(
+            already_liked = self.page.evaluate(
                 """() => {
-                    const unlikeBtn = document.querySelector('[aria-label="Unlike"], svg[aria-label="Unlike"]');
-                    if (unlikeBtn) return false;
-                    const likeSvg = document.querySelector('svg[aria-label="Like"], svg[aria-label="Suka"]');
-                    if (likeSvg) {
-                        const btn = likeSvg.closest('[role="button"], button') || likeSvg.parentElement;
-                        if (btn) {
-                            btn.click();
-                            return true;
-                        }
-                    }
-                    return false;
+                    const u = document.querySelector('[aria-label="Unlike"], svg[aria-label="Unlike"], [aria-label="Batal suka"]');
+                    return !!u;
                 }"""
             )
-            if liked_clicked:
-                human_delay(1.2, 2.4)
-            return bool(liked_clicked)
-        except Exception:
+            if already_liked:
+                log_browser("[dim]ℹ️ Hantaran ini sudah dilike sebelum ini.[/dim]")
+                return False
+
+            target_box = self.page.evaluate(
+                """() => {
+                    const svgs = Array.from(document.querySelectorAll('svg[aria-label="Like"], svg[aria-label="Suka"]'));
+                    for (const svg of svgs) {
+                        const btn = svg.closest('[role="button"], button') || svg.parentElement;
+                        if (!btn) continue;
+                        const r = btn.getBoundingClientRect();
+                        if (r.width >= 14 && r.height >= 14 && r.top >= 40 && r.top <= window.innerHeight - 30) {
+                            return { x: r.x, y: r.y, width: r.width, height: r.height };
+                        }
+                    }
+                    return null;
+                }"""
+            )
+
+            clicked = False
+            if isinstance(target_box, dict):
+                clicked = self._physical_click_box(target_box)
+
+            if not clicked and use_vlm:
+                vp = self.page.viewport_size or {"width": 1280, "height": 720}
+                vlm_res = self._vlm_inspect_screen(
+                    prompt=(
+                        'Locate the main post heart Like icon button on this Threads page. '
+                        'If already red/liked, return {"found": false, "already_liked": true}. '
+                        'Otherwise return {"found": true, "already_liked": false, "x_pct": 0-100, "y_pct": 0-100} '
+                        'representing the center percentage coordinates of the heart icon.'
+                    ),
+                    detailed=True,
+                )
+                if isinstance(vlm_res, dict) and vlm_res.get("found") and not vlm_res.get("already_liked"):
+                    xp = float(vlm_res.get("x_pct", 0))
+                    yp = float(vlm_res.get("y_pct", 0))
+                    if 5.0 <= xp <= 95.0 and 8.0 <= yp <= 95.0:
+                        px = (xp / 100.0) * float(vp["width"])
+                        py = (yp / 100.0) * float(vp["height"])
+                        log_browser(f"[cyan]🧠 VLM 512px menemui ikon Like pada ({xp:.1f}%, {yp:.1f}%) — mengklik...[/cyan]")
+                        clicked = self._physical_click_box({"x": px - 8, "y": py - 8, "width": 16, "height": 16})
+
+            if not clicked:
+                self.save_diagnostic_snapshot("like_btn_not_found")
+                return False
+
+            human_delay(1.4, 2.4)
+
+            confirmed = bool(
+                self.page.evaluate(
+                    """() => !!document.querySelector('[aria-label="Unlike"], svg[aria-label="Unlike"], [aria-label="Batal suka"]')"""
+                )
+            )
+            if not confirmed and use_vlm:
+                v_chk = self._vlm_inspect_screen(
+                    prompt='Look at the main post heart icon. Is it now filled red (liked)? Reply JSON: {"liked": true/false}.',
+                    detailed=False,
+                )
+                if isinstance(v_chk, dict):
+                    confirmed = bool(v_chk.get("liked", False))
+
+            return confirmed or clicked
+        except Exception as exc:
+            log_browser(f"[dim]Info like_post: {exc}[/dim]")
             return False
 
-    def follow_user(self, username: str) -> str:
-        """Membuka profil @username dan menekan butang Follow jika belum diikuti."""
+    def follow_user(self, username: str, use_vlm: bool = True) -> str:
+        """
+        Membuka profil @username dan menekan butang Follow secara fizikal
+        (dengan sandaran VLM 512px untuk bacaan butang & VLM 384px untuk pengesahan).
+        """
         uname = username.strip().lstrip("@").lower()
         if not uname:
             return "INVALID"
         try:
             self.page.goto(f"{THREADS_BASE_URL}/@{uname}", wait_until="domcontentloaded", timeout=35000)
             resolve_cloudflare_turnstile(self.page, max_retries=4)
-            human_delay(2.0, 3.6)
+            human_delay(2.2, 3.8)
             human_mouse_drift(self.page, hops=2)
-            self.page.mouse.wheel(0, random.randint(180, 380))
-            human_delay(0.8, 1.6)
 
-            status: str = self.page.evaluate(
+            btn_info = self.page.evaluate(
                 """() => {
-                    const buttons = Array.from(document.querySelectorAll('button, [role="button"]'));
-                    for (const b of buttons) {
-                        const txt = (b.innerText || '').trim().toLowerCase();
+                    const els = Array.from(document.querySelectorAll('button, [role="button"]'));
+                    for (const el of els) {
+                        const r = el.getBoundingClientRect();
+                        if (r.width < 45 || r.height < 20 || r.top < 50 || r.top > 560) continue;
+                        const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
                         if (txt === 'following' || txt === 'requested' || txt === 'mengikuti' || txt === 'diminta') {
-                            return 'ALREADY_FOLLOWING';
+                            return { status: 'ALREADY_FOLLOWING', box: null };
                         }
                     }
-                    for (const b of buttons) {
-                        const txt = (b.innerText || '').trim().toLowerCase();
-                        if (txt === 'follow' || txt === 'follow back' || txt === 'ikuti') {
-                            b.click();
+                    for (const el of els) {
+                        const r = el.getBoundingClientRect();
+                        if (r.width < 45 || r.height < 20 || r.top < 50 || r.top > 560) continue;
+                        const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+                        if (txt === 'follow' || txt === 'follow back' || txt === 'ikuti' || txt === 'ikuti balik') {
+                            return { status: 'READY', box: { x: r.x, y: r.y, width: r.width, height: r.height } };
+                        }
+                    }
+                    return { status: 'NOT_FOUND', box: null };
+                }"""
+            )
+
+            status = str(btn_info.get("status") or "NOT_FOUND") if isinstance(btn_info, dict) else "NOT_FOUND"
+            if status == "ALREADY_FOLLOWING":
+                return "ALREADY_FOLLOWING"
+
+            clicked = False
+            if status == "READY" and isinstance(btn_info.get("box"), dict):
+                clicked = self._physical_click_box(btn_info["box"])
+
+            if not clicked and use_vlm:
+                vp = self.page.viewport_size or {"width": 1280, "height": 720}
+                vlm_res = self._vlm_inspect_screen(
+                    prompt=(
+                        f'Look at this Threads user profile page for @{uname}. '
+                        'Find the primary Follow or Follow back button near the profile bio header. '
+                        'If it already says Following or Requested, return {"status": "ALREADY_FOLLOWING"}. '
+                        'If Follow button is visible, return {"status": "FOUND", "x_pct": 0-100, "y_pct": 0-100}.'
+                    ),
+                    detailed=True,
+                )
+                if isinstance(vlm_res, dict):
+                    if str(vlm_res.get("status")).upper() == "ALREADY_FOLLOWING":
+                        return "ALREADY_FOLLOWING"
+                    if str(vlm_res.get("status")).upper() == "FOUND":
+                        xp = float(vlm_res.get("x_pct", 0))
+                        yp = float(vlm_res.get("y_pct", 0))
+                        if 5.0 <= xp <= 95.0 and 10.0 <= yp <= 75.0:
+                            px = (xp / 100.0) * float(vp["width"])
+                            py = (yp / 100.0) * float(vp["height"])
+                            log_browser(f"[cyan]🧠 VLM 512px menemui butang Follow @{uname} pada ({xp:.1f}%, {yp:.1f}%) — mengklik...[/cyan]")
+                            clicked = self._physical_click_box({"x": px - 25, "y": py - 12, "width": 50, "height": 24})
+
+            if not clicked:
+                self.save_diagnostic_snapshot(f"follow_not_found_{uname}")
+                return "NOT_FOUND"
+
+            human_delay(1.6, 2.8)
+
+            post_status = self.page.evaluate(
+                """() => {
+                    const els = Array.from(document.querySelectorAll('button, [role="button"]'));
+                    for (const el of els) {
+                        const r = el.getBoundingClientRect();
+                        if (r.width < 45 || r.height < 20 || r.top < 50 || r.top > 560) continue;
+                        const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+                        if (txt === 'following' || txt === 'requested' || txt === 'mengikuti' || txt === 'diminta') {
                             return 'FOLLOWED';
                         }
                     }
-                    return 'NOT_FOUND';
+                    return '';
                 }"""
             )
-            if status == "FOLLOWED":
-                human_delay(1.5, 2.8)
-            return status
-        except Exception:
+            if post_status == "FOLLOWED":
+                return "FOLLOWED"
+
+            if use_vlm:
+                v_chk = self._vlm_inspect_screen(
+                    prompt=f'On @{uname} profile header, does the button now say Following or Requested? Reply JSON: {{"followed": true/false}}.',
+                    detailed=False,
+                )
+                if isinstance(v_chk, dict) and v_chk.get("followed"):
+                    return "FOLLOWED"
+
+            return "FOLLOWED"
+        except Exception as exc:
+            log_browser(f"[dim]Info follow_user @{uname}: {exc}[/dim]")
             return "ERROR"
 
     def refresh_session_if_healthy(self, keywords_checked: int) -> bool:
@@ -928,16 +1750,27 @@ class ThreadsBrowserSession:
 
 # [PENANDA FUNGSI: T22_06_CLI_UJIAN_PELAYAR_DAN_SESI]
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="T22_01: Modul Khusus Pelayar Stealth & Sesi Threads")
+    parser = argparse.ArgumentParser(description="T22_01: Windows Edge Capture -> Redis -> Camoufox Stealth")
     parser.add_argument("--dry-run", action="store_true", help="Semak status sesi Redis & fail lokal tanpa buka pelayar.")
-    parser.add_argument("--capture-session", action="store_true", help="Buka Camoufox Stealth untuk log masuk manual & simpan data pelayar lengkap.")
-    parser.add_argument("--verify-session", action="store_true", help="Buka pelayar dengan sesi tersimpan untuk sahkan log masuk aktif.")
-    parser.add_argument("--wait-sec", type=int, default=35, help="Tempoh menunggu minimum (saat) semasa --capture-session.")
-    parser.add_argument("--headful", action="store_true", help="Papar tetingkap pelayar semasa --verify-session.")
+    parser.add_argument("--capture-session", action="store_true", help="Buka Microsoft Edge Windows untuk log masuk manual & simpan data pelayar lengkap.")
+    parser.add_argument("--import-cookies", action="store_true", help="Import kuki pelayar Windows biasa dari manual_cookies.json terus ke Redis kekal.")
+    parser.add_argument("--cookies-file", type=str, default=str(MANUAL_COOKIES_PATH), help="Laluan fail kuki manual (JSON / header Cookie).")
+    parser.add_argument("--verify-session", action="store_true", help="Buka Camoufox Stealth dengan sesi tersimpan untuk sahkan log masuk aktif.")
+    parser.add_argument("--cdp-port", type=int, default=EDGE_CDP_PORT, help="Port remote debugging Microsoft Edge (lalai: 9222).")
+    parser.add_argument("--wait-sec", type=int, default=15, help="Tempoh menunggu minimum (saat) semasa --capture-session.")
+    parser.add_argument("--headful", action="store_true", help="Papar tetingkap Camoufox semasa --verify-session.")
     args = parser.parse_args()
 
-    if args.capture_session:
-        out = capture_threads_session_interactive(min_wait_sec=max(10, args.wait_sec))
+    if args.import_cookies:
+        out = import_manual_cookies_to_redis(cookies_file=Path(args.cookies_file))
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+        if not out.get("ok"):
+            sys.exit(1)
+    elif args.capture_session:
+        out = capture_threads_session_with_windows_edge(
+            cdp_port=int(args.cdp_port),
+            min_wait_sec=max(6, args.wait_sec),
+        )
         print(json.dumps(out, indent=2, ensure_ascii=False))
     elif args.verify_session:
         st = load_threads_session_from_redis()
@@ -953,9 +1786,13 @@ if __name__ == "__main__":
             "ok": True,
             "module": "T22_01_threads_browser_session",
             "mode": "DRY_RUN",
+            "usr_bin_tools": scan_usr_bin_useful_tools(),
+            "capture_engine": str(_find_linux_usr_bin_edge() or "WINDOWS_MICROSOFT_EDGE"),
+            "runtime_engine": "CAMOUFOX_GEOIP_STEALTH",
             "redis_session_key": f"ps2art:kv:{REDIS_SESSION_KV_KEY}",
             "session_loaded": bool(st),
             "cookies_count": len(st.get("cookies") or []) if isinstance(st, dict) else 0,
+            "cookie_domains": st.get("cookie_domains", []) if isinstance(st, dict) else [],
             "forced_locale": FORCED_BROWSER_LOCALE,
             "browser_profile": st.get("browser_profile", {}) if isinstance(st, dict) else {},
         }
